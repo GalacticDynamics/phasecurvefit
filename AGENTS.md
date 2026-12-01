@@ -25,7 +25,8 @@ Querying it is cheaper and more accurate than grepping. The rules:
   - `graphify explain "<symbol>"` — one symbol and its neighbours
   - `graphify path "<A>" "<B>"` — how two things connect
   - `graphify-out/GRAPH_REPORT.md` — hubs and subsystems, for broad architecture
-    review only
+    review only. It is not committed: `graphify update` writes it, so run that
+    first in a fresh clone
 
   Read source files for the lines a query has already located, not to find them.
 
