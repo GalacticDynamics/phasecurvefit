@@ -86,7 +86,7 @@ Day to day:
 - If a rebuild is refused because the graph would shrink — you deleted code —
   use `GRAPHIFY_FORCE=1 git commit ...`.
 - If the graph conflicts in a merge, rebuild rather than edit it:
-  `rm graphify-out/graph.json && PYTHONHASHSEED=0 graphify update . --force`.
+  `rm graphify-out/graph.json && PYTHONHASHSEED=0 graphify update . --force && git add graphify-out/graph.json`.
 - A changed `graph.json` in a pull request is generated output: one line,
   collapsed by GitHub, not reviewed.
 - The rebuild may rewrite the graph the first time you commit, and the weekly
