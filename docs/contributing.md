@@ -62,9 +62,8 @@ tracked file, so the repository cannot do this for you):
 
 ```bash
 uv tool install "graphifyy==0.9.119"
-PY="$(sed -n '1s/^#!//p' "$(command -v graphify)")"
 git config merge.graphify.name "graphify graph.json union merge"
-git config merge.graphify.driver "\"$PY\" -m graphify merge-driver %O %A %B"
+git config merge.graphify.driver "\"$(command -v graphify)\" merge-driver %O %A %B"
 ```
 
 Then query it:

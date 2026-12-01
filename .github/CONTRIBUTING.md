@@ -66,13 +66,14 @@ changed the graph merge cleanly:
 
 ```bash
 uv tool install "graphifyy==0.9.119"
-PY="$(sed -n '1s/^#!//p' "$(command -v graphify)")"
 git config merge.graphify.name "graphify graph.json union merge"
-git config merge.graphify.driver "\"$PY\" -m graphify merge-driver %O %A %B"
+git config merge.graphify.driver "\"$(command -v graphify)\" merge-driver %O %A %B"
 ```
 
 Git will not take a merge-driver command from a tracked file, which is why this
 is a per-clone step rather than something the repository can configure for you.
+The command uses the absolute path to `graphify` rather than the bare name, so
+merges also work in GUI git clients, where `PATH` is not your shell's.
 
 Then query it:
 
