@@ -492,9 +492,10 @@ result = pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer(config=config))
 
 ## Contributing
 
-Contributions are welcome — see [CONTRIBUTING.md](.github/CONTRIBUTING.md). The
-repository ships a queryable code graph for contributors and AI assistants:
-[CONTRIBUTING.md](.github/CONTRIBUTING.md#the-code-graph).
+Contributions are welcome — see
+[CONTRIBUTING.md](https://github.com/GalacticDynamics/phasecurvefit/blob/main/.github/CONTRIBUTING.md).
+The repository ships a queryable code graph for contributors and AI assistants:
+[CONTRIBUTING.md](https://github.com/GalacticDynamics/phasecurvefit/blob/main/.github/CONTRIBUTING.md#the-code-graph).
 
 ## Citation
 

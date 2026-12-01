@@ -81,8 +81,10 @@ Then query it:
 graphify query "how is the ordering parameter gamma assigned"
 graphify explain "MSTOrderer"            # one symbol and its neighbours
 graphify path "order" "PathAutoencoder"  # how two things connect
-open graphify-out/graph.html             # the clickable graph
 ```
+
+Building the graph also writes `graphify-out/graph.html`, a clickable version;
+open it in any browser.
 
 Day to day:
 
