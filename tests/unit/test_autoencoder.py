@@ -8,6 +8,7 @@ import pytest
 from jaxtyping import PRNGKeyArray
 
 import phasecurvefit as pcf
+from phasecurvefit._src.nn import autoencoder as ae_mod
 from phasecurvefit._src.nn.autoencoder import (
     compute_decoder_loss,
     train_ordering_and_track_net,
@@ -1014,3 +1015,128 @@ class TestPosteriorMembership:
         q = pcf.nn.posterior_membership(trained, ws, background_density=0.5)
         q_capped = pcf.nn.posterior_membership(capped, ws, background_density=0.5)
         assert jnp.allclose(q, q_capped, atol=1e-6)
+
+
+class TestVelocityAlignmentLoss:
+    """The Phase-3 velocity-alignment term, and the frame it is measured in."""
+
+    N = 40
+
+    @staticmethod
+    def _data():
+        """Build a stream with a large velocity offset and unequal component spreads.
+
+        Standardizing this data rotates each velocity direction, so a comparison
+        in standardized coordinates and one in physical coordinates disagree.
+        """
+        n = TestVelocityAlignmentLoss.N
+        t = jnp.linspace(0, 1, n)
+        pos = {"x": 10 * t, "y": 0.1 * t**2}
+        vel = {"x": 300.0 + 5 * t, "y": 1.0 + 0.5 * t}
+        normalizer = pcf.nn.StandardScalerNormalizer(pos, vel)
+        qs, ps = normalizer.transform(pos, vel)
+        return normalizer, pos, vel, jnp.concatenate([qs, ps], axis=1)
+
+    @staticmethod
+    def _grad(model, ws, *, lambda_q, lambda_p, key, membership=None):
+        n = ws.shape[0]
+        kw = {}
+        if membership is not None:
+            kw = {"membership": membership}
+        return eqx.filter_grad(compute_decoder_loss)(
+            model,
+            ws,
+            jnp.ones(n),
+            jnp.ones(n, dtype=bool),
+            lambda_q=lambda_q,
+            lambda_p=lambda_p,
+            member_threshold=0.0,
+            key=key,
+            **kw,
+        )
+
+    @staticmethod
+    def _norm(tree) -> float:
+        leaves = [x for x in jax.tree.leaves(tree) if eqx.is_array(x)]
+        return float(jnp.sqrt(sum(jnp.sum(x**2) for x in leaves)))
+
+    def test_alignment_gives_decoder_gradient(self, rng_key: PRNGKeyArray):
+        """With only the alignment term on, the decoder still gets a gradient.
+
+        Regression test: the tangent used to be wrapped in ``stop_gradient``, so
+        ``lambda_p`` only rescaled the position loss and the alignment term was
+        a constant.
+        """
+        normalizer, _, _, ws = self._data()
+        model = pcf.nn.PathAutoencoder.make(
+            normalizer, gamma_range=(0.0, 1.0), key=rng_key
+        )
+        grads = self._grad(model, ws, lambda_q=0.0, lambda_p=1.0, key=rng_key)
+
+        assert self._norm(grads.decoder) > 0
+
+    def test_alignment_does_not_move_the_encoder(self, rng_key: PRNGKeyArray):
+        """``gamma`` is held fixed, so the alignment term gives the encoder nothing."""
+        normalizer, _, _, ws = self._data()
+        model = pcf.nn.PathAutoencoder.make(
+            normalizer, gamma_range=(0.0, 1.0), key=rng_key
+        )
+        grads = self._grad(model, ws, lambda_q=0.0, lambda_p=1.0, key=rng_key)
+
+        assert self._norm(grads.encoder) == 0
+
+    def test_alignment_gives_decoder_gradient_mixture(self, rng_key: PRNGKeyArray):
+        """The mixture loss's alignment term reaches the decoder too."""
+        normalizer, _, _, ws = self._data()
+        model = pcf.nn.PathAutoencoder.make(
+            normalizer, gamma_range=(0.0, 1.0), key=rng_key
+        )
+        membership = pcf.nn.MixtureMembershipConfig(lambda_velocity=1.0)
+        model = eqx.tree_at(
+            lambda m: m.width,
+            model,
+            membership.make_width_net(key=rng_key),
+            is_leaf=lambda x: x is None,
+        )
+        off = pcf.nn.MixtureMembershipConfig(lambda_velocity=0.0)
+
+        with_vel = self._grad(
+            model, ws, lambda_q=1.0, lambda_p=1.0, key=rng_key, membership=membership
+        )
+        without = self._grad(
+            model, ws, lambda_q=1.0, lambda_p=1.0, key=rng_key, membership=off
+        )
+
+        diff = jax.tree.map(lambda a, b: a - b, with_vel.decoder, without.decoder)
+        assert self._norm(diff) > 0
+
+    def test_directions_are_physical(self, rng_key: PRNGKeyArray):
+        """Both unit directions are those of the physical vectors."""
+        normalizer, pos, vel, ws = self._data()
+        model = pcf.nn.PathAutoencoder.make(
+            normalizer, gamma_range=(0.0, 1.0), key=rng_key
+        )
+        gamma = jax.vmap(model.encoder, (0, None))(ws, None)[0]
+        frame = ae_mod._PhysicalFrame.from_normalizer(normalizer)
+
+        p_hat, t_hat = ae_mod._velocity_and_tangent_hats(model, ws, gamma, frame)
+
+        # Velocity: unit vector of the actual (uncentered) velocity.
+        v = jnp.stack([vel["x"], vel["y"]], axis=1)
+        assert jnp.allclose(
+            p_hat, v / jnp.linalg.norm(v, axis=1, keepdims=True), atol=1e-5
+        )
+
+        # Tangent: dq/dgamma of the decoder, pushed through the inverse transform.
+        def physical_q(g):
+            q_norm = model.decoder(g)[None]
+            q, _ = normalizer.inverse_transform(q_norm, jnp.zeros_like(q_norm))
+            return jnp.stack(list(q.values()), axis=-1)[0]
+
+        def tangent(g):
+            return jax.jvp(physical_q, (g,), (jnp.ones_like(g),))[1]
+
+        dq = jax.vmap(tangent)(gamma)
+        assert jnp.allclose(
+            t_hat, dq / jnp.linalg.norm(dq, axis=1, keepdims=True), atol=1e-5
+        )

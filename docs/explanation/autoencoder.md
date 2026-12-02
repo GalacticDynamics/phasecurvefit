@@ -30,6 +30,10 @@ autoencoder, from Appendix A.2 of Nibauer et al. (2022), fills both gaps.
    aligning the track with the velocities. The alignment weight ramps linearly from
    `lambda_p[0]` to `lambda_p[1]` over this phase, which keeps the track's direction
    consistent with the samples' motion.
+   The two directions are compared as physical vectors: the loss undoes the
+   standardization first, because centering and rescaling each velocity component
+   would otherwise rotate them. The ordering parameter is held fixed in this term, so
+   it moves the decoder and leaves the encoder alone.
 
 Each phase optimizes a different objective, so the training losses can be compared
 only within a phase, and the returned model holds the final epoch's weights.
