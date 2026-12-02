@@ -270,6 +270,7 @@ def decoder_loss(
     *,
     lambda_q: FLikeSz0 = 100,
     lambda_p: FLikeSz0 = 100,
+    sigma_q_obs: Real[Array, "N D"] | None = None,
 ) -> RSz0:
     r"""Loss for Param-Net decoder: position + momentum direction matching.
 
@@ -306,6 +307,11 @@ def decoder_loss(
         Weight for position reconstruction loss. Default: 1.0.
     lambda_p : float, optional
         Weight for momentum direction loss. Default: 100.0.
+    sigma_q_obs : Array, shape (N, D), optional
+        Per-axis position errors. Each axis of the position residual is divided
+        by its error, so a poorly measured tracer pulls on the track less. The
+        caller rescales them so the mean inverse variance is 1 and the loss
+        scale does not change. ``None`` (default) leaves the residual as it is.
 
     Returns
     -------
@@ -334,7 +340,10 @@ def decoder_loss(
 
     """
     # Spatial component
-    sq_spatial_dist = jnp.sum(jnp.square(qs_meas - qs_pred), axis=1)
+    resid = qs_meas - qs_pred
+    if sigma_q_obs is not None:
+        resid = resid / sigma_q_obs
+    sq_spatial_dist = jnp.sum(jnp.square(resid), axis=1)
     spatial_l2 = masked_mean(weights * sq_spatial_dist, mask)
 
     # Velocity Alignment

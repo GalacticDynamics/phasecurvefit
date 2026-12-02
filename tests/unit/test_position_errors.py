@@ -1,0 +1,392 @@
+"""Tests for per-tracer position errors in the track fit.
+
+The oracles are the ones the model implies. In the mixture each axis has
+variance ``sigma**2 + sigma_q_obs**2``, so the fitted ``sigma`` is the intrinsic
+width and falls when errors are given. Without the mixture a tracer's residual
+is weighted by its inverse variance, so two parallel lines with errors 0.1 and
+0.4 give a centre line at ``0.4**-2 / (0.1**-2 + 0.4**-2)`` of the way across.
+"""
+
+from typing import Any
+
+import jax
+import jax.numpy as jnp
+import jax.random as jr
+import numpy as np
+import pytest
+
+import phasecurvefit as pcf
+from phasecurvefit._src.checks import check_errors
+from phasecurvefit._src.nn import autoencoder as ae_mod
+from phasecurvefit._src.nn.membership import (
+    membership_responsibility,
+    mixture_membership_loss,
+)
+from phasecurvefit._src.nn.track_net import decoder_loss
+
+pytest.importorskip("scipy")
+
+
+def _two_lines(n: int = 100):
+    """Two parallel lines, y=0 and y=1, with x spacing 0.1."""
+    x = jnp.tile(jnp.linspace(0.0, 10.0, n), 2)
+    y = jnp.concatenate([jnp.zeros(n), jnp.ones(n)])
+    pos = {"x": x, "y": y}
+    vel = {"x": jnp.ones(2 * n), "y": jnp.zeros(2 * n)}
+    return pos, vel
+
+
+def _model(pos, vel, result):
+    return pcf.nn.PathAutoencoder.make(
+        normalizer=pcf.nn.StandardScalerNormalizer(pos, vel),
+        gamma_range=result.gamma_range,
+        key=jr.key(0),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Validation
+
+
+class TestCheckErrors:
+    """Tests for check_errors."""
+
+    def test_returns_float(self):
+        """Integer errors come back as floats."""
+        e = check_errors(jnp.ones((3, 2), dtype=int), (3, 2))
+        assert jnp.issubdtype(e.dtype, jnp.floating)
+
+    @pytest.mark.parametrize(
+        ("errors", "match"),
+        [
+            (jnp.ones(3), "shape"),
+            (jnp.ones((3, 3)), "shape"),
+            (jnp.array([[1.0, 0.0]] * 3), "positive"),
+            (jnp.array([[1.0, -1.0]] * 3), "positive"),
+            (jnp.array([[1.0, jnp.nan]] * 3), "positive"),
+            (jnp.array([[1.0, jnp.inf]] * 3), "positive"),
+        ],
+    )
+    def test_rejects(self, errors, match):
+        """Wrong shape, zero, negative and non-finite errors raise."""
+        with pytest.raises(ValueError, match=match):
+            check_errors(errors, (3, 2))
+
+
+# ---------------------------------------------------------------------------
+# Losses
+
+
+class TestMixtureLoss:
+    """mixture_membership_loss with sigma_q_obs."""
+
+    def _inputs(self):
+        qs_meas = jnp.array([[0.0, 0.0], [1.0, 0.0], [0.0, 3.0]])
+        qs_pred = jnp.array([[0.0, 0.0], [1.0, 0.0], [0.0, 0.0]])
+        prob = jnp.full(3, 0.9)
+        sigma = jnp.full(3, 0.1)
+        mask = jnp.ones(3, dtype=bool)
+        return qs_meas, qs_pred, prob, sigma, mask
+
+    def test_zero_errors_match_none(self):
+        """No error is the same likelihood as ``sigma_q_obs=None``."""
+        qs_meas, qs_pred, prob, sigma, mask = self._inputs()
+        kw: dict[str, Any] = {"log_bg_density": float(jnp.log(0.01))}
+        loss0, resp0 = mixture_membership_loss(
+            qs_meas, qs_pred, prob, sigma, mask, **kw
+        )
+        loss1, resp1 = mixture_membership_loss(
+            qs_meas, qs_pred, prob, sigma, mask, sigma_q_obs=jnp.zeros((3, 2)), **kw
+        )
+        np.testing.assert_allclose(loss1, loss0, rtol=1e-6)
+        np.testing.assert_allclose(resp1, resp0, rtol=1e-5, atol=1e-7)
+
+    def test_error_explains_the_residual(self):
+        """A star off the track is a member if its error is that large."""
+        qs_meas, qs_pred, prob, sigma, mask = self._inputs()
+        kw: dict[str, Any] = {"log_bg_density": float(jnp.log(0.01))}
+        small = jnp.full((3, 2), 0.1)
+        large = small.at[2].set(3.0)
+        _, resp_small = mixture_membership_loss(
+            qs_meas, qs_pred, prob, sigma, mask, sigma_q_obs=small, **kw
+        )
+        _, resp_large = mixture_membership_loss(
+            qs_meas, qs_pred, prob, sigma, mask, sigma_q_obs=large, **kw
+        )
+        assert resp_small[2] < 0.01
+        assert resp_large[2] > 0.5
+
+    def test_error_is_per_axis(self):
+        """An error along y does not explain a residual along x."""
+        qs_meas, qs_pred, prob, sigma, mask = self._inputs()
+        qs_meas = qs_meas.at[2].set(jnp.array([3.0, 0.0]))
+        kw: dict[str, Any] = {"log_bg_density": float(jnp.log(0.01))}
+        along_y = jnp.full((3, 2), 0.1).at[2, 1].set(3.0)
+        _, resp = mixture_membership_loss(
+            qs_meas, qs_pred, prob, sigma, mask, sigma_q_obs=along_y, **kw
+        )
+        assert resp[2] < 0.01
+
+
+class TestDecoderLoss:
+    """decoder_loss with sigma_q_obs."""
+
+    def _inputs(self):
+        qs_meas = jnp.array([[1.0, 0.0], [0.0, 2.0]])
+        qs_pred = jnp.zeros((2, 2))
+        t = jnp.zeros((2, 2))
+        return {
+            "qs_meas": qs_meas,
+            "weights": jnp.ones(2),
+            "qs_pred": qs_pred,
+            "t_hat": t,
+            "p_hat": t,
+            "mask": jnp.ones(2, dtype=bool),
+            "lambda_q": 1.0,
+            "lambda_p": 0.0,
+        }
+
+    def test_unit_errors_match_none(self):
+        """Errors of 1 leave the residual alone."""
+        kw = self._inputs()
+        np.testing.assert_allclose(
+            decoder_loss(**kw, sigma_q_obs=jnp.ones((2, 2))), decoder_loss(**kw)
+        )
+
+    def test_residual_is_divided_by_its_error(self):
+        """Each tracer's squared residual is divided by its error squared."""
+        kw = self._inputs()
+        err = jnp.array([[1.0, 1.0], [2.0, 2.0]])
+        # (1**2 / 1 + 2**2 / 4) / 2 tracers
+        np.testing.assert_allclose(decoder_loss(**kw, sigma_q_obs=err), 1.0)
+
+
+# ---------------------------------------------------------------------------
+# Normalizer
+
+
+class TestTransformErrors:
+    """StandardScalerNormalizer.transform_position_errors."""
+
+    def test_scales_without_centering(self):
+        """Errors are divided by the per-component std and not shifted."""
+        pos = {"x": jnp.array([0.0, 2.0, 4.0]), "y": jnp.array([10.0, 10.5, 11.0])}
+        vel = {"x": jnp.ones(3), "y": jnp.ones(3)}
+        norm = pcf.nn.StandardScalerNormalizer(pos, vel)
+        err = {"x": jnp.full(3, 0.5), "y": jnp.full(3, 0.5)}
+        got = norm.transform_position_errors(err)
+        np.testing.assert_allclose(got[:, 0], 0.5 / norm.q_std[0])
+        np.testing.assert_allclose(got[:, 1], 0.5 / norm.q_std[1])
+
+    def test_quantity_errors_use_their_unit(self):
+        """Errors in a different unit from the positions are converted."""
+        u = pytest.importorskip("unxt")
+        x = jnp.array([0.0, 2.0, 4.0])
+        pos = {"x": u.Q(x, "kpc"), "y": u.Q(x, "kpc")}
+        vel = {"x": u.Q(jnp.ones(3), "km/s"), "y": u.Q(jnp.ones(3), "km/s")}
+        norm = pcf.nn.StandardScalerNormalizer(pos, vel)
+        plain = pcf.nn.StandardScalerNormalizer(
+            {"x": x, "y": x}, {"x": jnp.ones(3), "y": jnp.ones(3)}
+        )
+        err_pc = {
+            "x": u.Q(jnp.full(3, 500.0), "pc"),
+            "y": u.Q(jnp.full(3, 500.0), "pc"),
+        }
+        err_kpc = {"x": jnp.full(3, 0.5), "y": jnp.full(3, 0.5)}
+        np.testing.assert_allclose(
+            norm.transform_position_errors(err_pc),
+            plain.transform_position_errors(err_kpc),
+            rtol=1e-5,
+        )
+
+
+# ---------------------------------------------------------------------------
+# End to end
+
+
+def _joint_config(**kw):
+    return pcf.nn.TrainingConfig(
+        n_epochs_encoder=400,
+        n_epochs_decoder=300,
+        n_epochs_both=300,
+        batch_size=200,
+        show_pbar=False,
+        freeze_encoder_final_training=True,
+        **kw,
+    )
+
+
+class TestTrainAutoencoderErrors:
+    """train_autoencoder takes position_errors."""
+
+    def test_weighted_centre_line(self):
+        """Without the mixture the track follows the inverse-variance centre."""
+        pos, vel = _two_lines()
+        result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel)
+        err = {
+            "x": jnp.full(200, 0.1),
+            "y": jnp.concatenate([jnp.full(100, 0.1), jnp.full(100, 0.4)]),
+        }
+        ae, _, losses = pcf.nn.train_autoencoder(
+            _model(pos, vel, result),
+            result,
+            config=_joint_config(),
+            position_errors=err,
+            key=jr.key(1),
+        )
+        assert bool(jnp.all(jnp.isfinite(losses)))
+        y = ae(jnp.linspace(-0.8, 0.8, 9))["y"]
+        np.testing.assert_allclose(y, 0.4**-2 / (0.1**-2 + 0.4**-2), atol=0.12)
+
+    def test_equal_normalized_errors_reweight_nothing(self):
+        """Errors that are equal in the normalized frame equal no errors."""
+        pos, vel = _two_lines()
+        result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel)
+        std = pcf.nn.StandardScalerNormalizer(pos, vel).q_std
+        err = {"x": jnp.full(200, 0.3 * std[0]), "y": jnp.full(200, 0.3 * std[1])}
+        kw = {"config": _joint_config(), "key": jr.key(1)}
+        a, _, la = pcf.nn.train_autoencoder(_model(pos, vel, result), result, **kw)
+        b, _, lb = pcf.nn.train_autoencoder(
+            _model(pos, vel, result), result, position_errors=err, **kw
+        )
+        np.testing.assert_allclose(lb, la, rtol=1e-4)
+        g = jnp.linspace(-0.8, 0.8, 9)
+        np.testing.assert_allclose(b(g)["y"], a(g)["y"], atol=1e-4)
+
+    def test_mixture_width_is_intrinsic(self):
+        """With the mixture, errors lower the fitted width by their share of it."""
+        n = 400
+        k1, k2 = jr.split(jr.key(7))
+        x = jnp.linspace(0.0, 10.0, n)
+        # intrinsic width 0.1, measurement error 0.28: total about 0.3
+        y = 0.1 * jr.normal(k1, (n,)) + 0.28 * jr.normal(k2, (n,))
+        pos = {"x": x, "y": y}
+        vel = {"x": jnp.ones(n), "y": jnp.zeros(n)}
+        err = {"x": jnp.full(n, 1e-3), "y": jnp.full(n, 0.28)}
+        result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel)
+        cfg = _joint_config(
+            membership=pcf.nn.MixtureMembershipConfig(
+                sigma_ceiling=(4.0, 2.0), sigma_init=1.0, background_density=1e-6
+            )
+        )
+        widths = []
+        for errors in (None, err):
+            ae, _, losses = pcf.nn.train_autoencoder(
+                _model(pos, vel, result),
+                result,
+                config=cfg,
+                position_errors=errors,
+                key=jr.key(1),
+            )
+            assert bool(jnp.all(jnp.isfinite(losses)))
+            g = jnp.linspace(-0.5, 0.5, 11)
+            widths.append(float(jnp.mean(jax.vmap(ae.model.width)(g))))
+        without, with_errors = widths
+        assert with_errors < 0.7 * without
+
+    @pytest.mark.parametrize(
+        ("errors", "match"),
+        [
+            ({"x": jnp.ones(200)}, "same keys"),
+            ({"x": jnp.ones(200), "y": jnp.ones(200), "z": jnp.ones(200)}, "same keys"),
+            ({"x": jnp.ones(200), "y": jnp.zeros(200)}, "positive"),
+            ({"x": jnp.ones(200), "y": jnp.ones(5)}, "(shape|broadcast|stack)"),
+        ],
+    )
+    def test_rejects_bad_errors(self, errors, match):
+        """Wrong keys, non-positive values and wrong lengths raise."""
+        pos, vel = _two_lines()
+        result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel)
+        with pytest.raises((ValueError, TypeError), match=match):
+            pcf.nn.train_autoencoder(
+                _model(pos, vel, result),
+                result,
+                config=_joint_config(),
+                position_errors=errors,
+                key=jr.key(1),
+            )
+
+
+class TestPosteriorMembership:
+    """posterior_membership with sigma_q_obs."""
+
+    def test_error_joins_the_width(self):
+        """With errors the posterior uses the width sqrt(sigma^2 + e^2)."""
+        pos, vel = _two_lines()
+        result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel)
+        cfg = _joint_config(
+            membership=pcf.nn.MixtureMembershipConfig(
+                sigma_ceiling=(4.0, 1.0), sigma_init=0.3
+            )
+        )
+        ae, _, _ = pcf.nn.train_autoencoder(
+            _model(pos, vel, result), result, config=cfg, key=jr.key(1)
+        )
+        qs, ps = ae.model.normalizer.transform(pos, vel)
+        ws = jnp.concatenate([qs, ps], axis=1)
+        none = ae_mod.posterior_membership(ae.model, ws, background_density=0.5)
+        zero = ae_mod.posterior_membership(
+            ae.model, ws, background_density=0.5, sigma_q_obs=jnp.zeros((200, 2))
+        )
+        np.testing.assert_allclose(zero, none, atol=1e-5)
+
+        # The same error on both axes is an isotropic width sqrt(sigma^2 + e^2).
+        e = 0.4
+        gamma, prob = jax.vmap(ae.model.encoder, (0, None))(ws, None)
+        resid = ws[:, :2] - jax.vmap(ae.model.decoder, (0, None))(gamma, None)
+        sigma = jax.vmap(ae.model.width)(gamma)
+        want = membership_responsibility(
+            prob,
+            jnp.sum(jnp.square(resid), axis=1),
+            jnp.sqrt(sigma**2 + e**2),
+            log_bg_density=jnp.log(0.5),
+            n_dims=2,
+        )
+        got = ae_mod.posterior_membership(
+            ae.model, ws, background_density=0.5, sigma_q_obs=jnp.full((200, 2), e)
+        )
+        np.testing.assert_allclose(got, want, rtol=1e-4, atol=1e-6)
+
+
+class TestFitTrack:
+    """fit_track and bootstrap_track take position_errors."""
+
+    def _data(self):
+        ang = jnp.linspace(0.0, jnp.pi, 60)
+        pos = {"x": 5.0 * jnp.cos(ang), "y": 5.0 * jnp.sin(ang)}
+        vel = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
+        err = {"x": jnp.full(60, 0.1), "y": jnp.full(60, 0.1)}
+        cfg = pcf.nn.TrainingConfig(
+            n_epochs_encoder=5, n_epochs_decoder=5, n_epochs_both=5, show_pbar=False
+        )
+        return pos, vel, err, cfg
+
+    def test_fit_track(self):
+        """fit_track runs with errors and returns finite losses."""
+        pos, vel, err, cfg = self._data()
+        _, fitted, losses = pcf.fit_track(
+            pos,
+            vel,
+            key=jr.key(0),
+            n_prototypes=12,
+            position_errors=err,
+            training_config=cfg,
+        )
+        assert bool(jnp.all(jnp.isfinite(losses)))
+        assert fitted.model.normalizer.n_spatial_dims == 2
+
+    def test_bootstrap_track(self):
+        """bootstrap_track resamples the errors with their tracers."""
+        pos, vel, err, cfg = self._data()
+        ens = pcf.bootstrap_track(
+            pos,
+            vel,
+            key=jr.key(0),
+            n_samples=2,
+            n_prototypes=12,
+            position_errors=err,
+            training_config=cfg,
+        )
+        assert ens.reference.track_range is not None
+        gamma = jnp.linspace(*ens.reference.track_range, 5)
+        assert ens.offsets(gamma).shape == (2, 5, 2)

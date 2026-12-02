@@ -1,6 +1,7 @@
 """Input checks: ``ValueError`` on concrete inputs, ``eqx.error_if`` when traced."""
 
 __all__: tuple[str, ...] = (
+    "check_errors",
     "check_nan_policy",
     "check_velocities",
     "check_weights",
@@ -84,4 +85,26 @@ def check_weights(weights: object, n_obs: int, /) -> jax.Array:
     )
     return value_error_if(
         w, ~jnp.any(w > 0), "weights must have at least one positive entry."
+    )
+
+
+def check_errors(errors: object, shape: tuple[int, int], /) -> jax.Array:
+    """Validate per-observation position errors and return them as a float array.
+
+    ``errors`` must have shape ``(n_obs, n_dims)`` and be finite and strictly
+    positive: they are 1-sigma measurement errors, and a zero would make the
+    inverse-variance weighting infinite.
+    """
+    e = jnp.asarray(errors)
+    if e.shape != shape:
+        msg = (
+            f"position_errors must have shape {shape}, one error per observation "
+            f"and position component; got {e.shape}."
+        )
+        raise ValueError(msg)
+    e = e.astype(jnp.result_type(e.dtype, float))
+    return value_error_if(
+        e,
+        ~jnp.all(jnp.isfinite(e) & (e > 0)),
+        "position_errors must be finite and positive.",
     )

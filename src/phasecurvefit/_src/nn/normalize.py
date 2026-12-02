@@ -34,6 +34,12 @@ class AbstractNormalizer(ReprMixin, metaclass=abc.ABCMeta):
         """Transform the data using the fitted normalizer."""
 
     @abc.abstractmethod
+    def transform_position_errors(
+        self, errors: VectorComponents
+    ) -> Float[Array, "N D"]:
+        """Rescale position errors to the normalized frame (no centering)."""
+
+    @abc.abstractmethod
     def inverse_transform(
         self, qs: Float[Array, "N D"], ps: Float[Array, "N D"]
     ) -> tuple[ArrayComponents, ArrayComponents]:
@@ -118,6 +124,13 @@ class StandardScalerNormalizer(AbstractNormalizer):
         out_ps = (out_ps - self.p_mean) / self.p_std
 
         return out_qs, out_ps
+
+    @plum.dispatch
+    def transform_position_errors(
+        self, errors: VectorComponents
+    ) -> Float[Array, "N D"]:
+        """Divide position errors by the per-component scale: they don't shift."""
+        return jnp.stack([errors[k] for k in self.q_comps], axis=1) / self.q_std
 
     def inverse_transform(
         self, qs: Float[Array, "N D"], ps: Float[Array, "N D"]

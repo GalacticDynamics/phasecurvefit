@@ -397,6 +397,14 @@ def transform(
     return norm_qs.ustrip(""), norm_ps.ustrip("")  # type: ignore[attr-defined]  # quaxed returns Quantities
 
 
+@StandardScalerNormalizer.transform_position_errors.dispatch  # type: ignore[attr-defined, untyped-decorator]  # plum method, typed as the def
+def transform_position_errors(
+    self: "StandardScalerNormalizer", errors: VectorQComponents
+) -> Float[Array, "N D"]:
+    es = qnp.stack([errors[k] for k in self.q_comps], axis=1)  # type: ignore[misc]  # quaxed takes Quantities
+    return (es / self.q_std).ustrip("")  # type: ignore[attr-defined]  # quaxed returns Quantities
+
+
 @_chord_values.dispatch  # type: ignore[attr-defined, untyped-decorator]  # plum Function, typed as the def
 def _chord_values_quantity(chord: AbcQ, /) -> Float[Array, " N"]:
     # Training uses only ratios of the chord (s / s_total), so any one length
