@@ -537,6 +537,22 @@ def _log_foreground_density(r2: FSzN, sigma: FSzN, n_dims: int, /) -> FSzN:
     )
 
 
+def _log_foreground_density_obs(
+    resid: Float[Array, "N D"], sigma: FSzN, sigma_q_obs: Float[Array, "N D"], /
+) -> FSzN:
+    r"""Log stream density with per-axis measurement errors folded in.
+
+    Each axis has variance $\sigma^2 + \sigma_{\mathrm{obs},n,d}^2$: the intrinsic
+    stream width plus that tracer's own measurement error, so $\sigma$ stays the
+    intrinsic width. With ``sigma_q_obs == 0`` this is `_log_foreground_density`.
+    """
+    var = jnp.square(sigma)[:, None] + jnp.square(sigma_q_obs)
+    n_dims = resid.shape[1]
+    return -0.5 * jnp.sum(jnp.square(resid) / var + jnp.log(var), axis=1) - (
+        0.5 * n_dims * jnp.log(2 * jnp.pi)
+    )
+
+
 def membership_responsibility(
     prob: FSzN,
     r2: FSzN,
@@ -622,6 +638,7 @@ def mixture_membership_loss(
     log_bg_density: float,
     rampup: FSz0 | float = 1.0,
     weights: FSzN | None = None,
+    sigma_q_obs: Float[Array, "N D"] | None = None,
 ) -> tuple[FSz0, FSzN]:
     r"""Negative log-likelihood of the stream/background mixture.
 
@@ -671,6 +688,13 @@ def mixture_membership_loss(
         stars, so it scales that star's term in the loss. It does not change the
         star's responsibility, which depends only on where the star is. ``None``
         (default) weighs every star equally.
+    sigma_q_obs : Array, shape (N, D), optional
+        1-sigma measurement error of each star's position, per axis, in the same
+        (normalised) frame as ``qs_meas``. Each axis then has variance
+        $\sigma_n^2 + \sigma_{\mathrm{obs},n,d}^2$, so ``sigma`` is the stream's
+        intrinsic width and a poorly measured star is neither pulled hard onto
+        the track nor mistaken for background. ``None`` (default) means no
+        measurement error.
 
     Returns
     -------
@@ -712,14 +736,20 @@ def mixture_membership_loss(
     """
     n_dims = qs_meas.shape[1]
 
-    r2 = jnp.sum(jnp.square(qs_meas - qs_pred), axis=-1)
+    resid = qs_meas - qs_pred
+    r2 = jnp.sum(jnp.square(resid), axis=-1)
 
     # Warm-up: pull the membership towards 1 early on, so the track can fit
     # before the model is allowed to disown anything. See `membership_rampup`.
     prob_eff = 1.0 - jnp.asarray(rampup) * (1.0 - prob)
     prob_eff = jnp.clip(prob_eff, _EPS, 1.0 - _EPS)
 
-    log_fg = jnp.log(prob_eff) + _log_foreground_density(r2, sigma, n_dims)
+    log_density = (
+        _log_foreground_density(r2, sigma, n_dims)
+        if sigma_q_obs is None
+        else _log_foreground_density_obs(resid, sigma, sigma_q_obs)
+    )
+    log_fg = jnp.log(prob_eff) + log_density
     log_bg = jnp.log1p(-prob_eff) + log_bg_density
 
     log_like = jnp.logaddexp(log_fg, log_bg)
