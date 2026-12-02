@@ -1140,3 +1140,32 @@ class TestVelocityAlignmentLoss:
         assert jnp.allclose(
             t_hat, dq / jnp.linalg.norm(dq, axis=1, keepdims=True), atol=1e-5
         )
+
+    def test_frame_needs_a_normalizer(self, rng_key: PRNGKeyArray):
+        """With no normalizer and no explicit frame, the loss says what is missing."""
+        normalizer, _, _, ws = self._data()
+        model = pcf.nn.PathAutoencoder.make(
+            normalizer, gamma_range=(0.0, 1.0), key=rng_key
+        )
+        model = eqx.tree_at(lambda m: m.normalizer, model, None)
+
+        with pytest.raises(ValueError, match="normalizer"):
+            self._grad(model, ws, lambda_q=0.0, lambda_p=1.0, key=rng_key)
+
+    def test_frame_from_quantity_normalizer(self):
+        """A normalizer fitted on Quantities gives the same frame as bare arrays."""
+        u = pytest.importorskip("unxt")
+        _, pos, vel, _ = self._data()
+        bare = ae_mod._PhysicalFrame.from_normalizer(
+            pcf.nn.StandardScalerNormalizer(pos, vel)
+        )
+        quantity = ae_mod._PhysicalFrame.from_normalizer(
+            pcf.nn.StandardScalerNormalizer(
+                {k: u.Q(v, "kpc") for k, v in pos.items()},
+                {k: u.Q(v, "kpc/Myr") for k, v in vel.items()},
+            )
+        )
+
+        assert jnp.allclose(quantity.q_scale, bare.q_scale)
+        assert jnp.allclose(quantity.p_loc, bare.p_loc)
+        assert jnp.allclose(quantity.p_scale, bare.p_scale)
