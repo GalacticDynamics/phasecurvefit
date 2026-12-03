@@ -55,12 +55,7 @@ from .track_net import (
 from .trainer import EqxScanTrainer, eqx_step
 from phasecurvefit._src.checks import check_weights
 from phasecurvefit._src.custom_types import FLikeSz0, FSz0, FSzN
-from phasecurvefit._src.optional_deps import OptDeps
 from phasecurvefit._src.orderers.result import OrderingResult
-
-if OptDeps.UNXT.installed:
-    import unxt as u
-    from unxt.quantity import AllowValue
 
 
 class PathAutoencoder(AbstractAutoencoder):
@@ -522,20 +517,16 @@ class _PhysicalFrame(eqx.Module):
                 "physical directions; pass `frame=` when `model.normalizer` is None."
             )
             raise ValueError(msg)
-        zero = jnp.zeros((1, normalizer.n_spatial_dims))
-        stack = quax.quaxify(jnp.stack)  # Quantities in, Quantity out
+        D = normalizer.n_spatial_dims
+        probe = jnp.array([[0.0] * D, [1.0] * D])  # the origin and (1, ..., 1)
+        qs, ps = normalizer.inverse_transform(probe, probe)
 
-        def at(x: Array, /) -> list[Any]:
-            """Physical (q, p) of the standardized point ``x``, one entry per column."""
-            qs, ps = normalizer.inverse_transform(x, x)
-            return [stack(list(d.values()), axis=1)[0] for d in (qs, ps)]
-
-        (q0, p0), (q1, p1) = at(zero), at(zero + 1)
-        # Stacking puts each pair in one unit, which is all the directions need.
-        q: Any = stack([q0, q1])
-        p: Any = stack([p0, p1])
-        if OptDeps.UNXT.installed:
-            q, p = u.ustrip(AllowValue, q), u.ustrip(AllowValue, p)
+        # Stacking puts each array in one unit. A `Quantity` keeps its unit as a
+        # static field, so its only leaf is the value in that unit, and a bare
+        # array is its own only leaf. Only directions are used, so units drop out.
+        stack = quax.quaxify(jnp.stack)
+        q = jtu.leaves(stack(list(qs.values()), axis=1))[0]
+        p = jtu.leaves(stack(list(ps.values()), axis=1))[0]
         return cls(q_scale=q[1] - q[0], p_loc=p[0], p_scale=p[1] - p[0])
 
 
@@ -852,7 +843,7 @@ class PathAutoencoderTrainer(EqxScanTrainer):
 
     """
 
-    lambda_p_range: tuple[float, float] = (0.1, 0.5)
+    lambda_p_range: tuple[float, float] = EncoderDecoderTrainingConfig.lambda_p
     """``(start, stop)`` for the $\\lambda_p$ ramp."""
 
     membership: MixtureMembershipConfig | None = None

@@ -4,6 +4,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import optax
 import pytest
 from jaxtyping import PRNGKeyArray
 
@@ -1052,8 +1053,7 @@ class TestVelocityAlignmentLoss:
 
     @staticmethod
     def _norm(tree) -> float:
-        leaves = [x for x in jax.tree.leaves(tree) if eqx.is_array(x)]
-        return float(jnp.sqrt(sum(jnp.sum(x**2) for x in leaves)))
+        return float(optax.global_norm(eqx.filter(tree, eqx.is_array)))
 
     def test_alignment_gives_decoder_gradient(self, rng_key: PRNGKeyArray):
         """With only the alignment term on, the decoder still gets a gradient.
