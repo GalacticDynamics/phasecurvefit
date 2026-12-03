@@ -17,8 +17,9 @@ on a mock stream with injected interlopers.
 
 ## Turn it on
 
-Membership modelling is opt-in: with `membership=None`, the default, training is
-unchanged. Pass a {class}`~phasecurvefit.nn.MixtureMembershipConfig` in the
+Membership modelling is opt-in: with `membership=None`, the default, training keeps
+the three-phase classifier loss, whose velocity term changed in v0.5 ([](../reference/migration/v0.4-to-v0.5.md)).
+Pass a {class}`~phasecurvefit.nn.MixtureMembershipConfig` in the
 {class}`~phasecurvefit.nn.TrainingConfig`. Here the data are 200 points on an arc
 with 10 interlopers scattered around it. The epoch counts are small to keep the
 example fast; use the defaults, or more, on real data.
