@@ -1025,7 +1025,7 @@ class TestVelocityAlignmentLoss:
     def _data():
         """Build a stream with a velocity offset and unequal component spreads.
 
-        Standardizing this data rotates each velocity direction, so a comparison
+        Standardizing this data changes each velocity direction, so a comparison
         in standardized coordinates and one in physical coordinates disagree.
         """
         n = 40
@@ -1346,7 +1346,7 @@ class TestVelocityAlignmentLoss:
         assert not jnp.allclose(loss(frame, mixture), loss(identity, mixture))
 
     def test_zero_tangent_gives_finite_gradients(self, rng_key: PRNGKeyArray):
-        """A decoder with a zero tangent leaves the alignment loss finite."""
+        """A decoder with a zero tangent gives finite gradients through the loss."""
         model, frame, ws = self._setup(rng_key)
         zeros = jax.tree.map(
             lambda x: jnp.zeros_like(x) if eqx.is_array(x) else x, model.decoder

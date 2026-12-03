@@ -342,7 +342,7 @@ ax.legend()
 plt.show()
 ```
 
-**What to look for:** the interlopers are dark (low posterior), while the stream stays bright. The counts printed above give 30 of 30 interlopers below 0.5 and 7969 of 8000 stream stars at or above it. The 31 genuine stars below 0.5 are stars far from the track, where the stream is broader than a single width allows.
+**What to look for:** the interlopers are dark (low posterior), while the stream stays bright. The counts printed above give 30 of 30 interlopers below 0.5 and 7969 of 8000 stream stars at or above it. The 31 genuine stars below 0.5 are the ones described in the paragraph above the figure.
 
 ## Takeaways
 
