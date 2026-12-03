@@ -517,8 +517,9 @@ class _PhysicalFrame(eqx.Module):
         """
         if normalizer is None:
             msg = (
-                "the velocity-alignment loss needs the normalizer to compare "
-                "physical directions; pass `frame=` when `model.normalizer` is None."
+                "the velocity-alignment loss needs `model.normalizer` to compare "
+                "physical directions, and it is None. Give the model a normalizer; "
+                "`compute_decoder_loss` also accepts `frame=`."
             )
             raise ValueError(msg)
         D = normalizer.n_spatial_dims
