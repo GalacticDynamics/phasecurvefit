@@ -518,3 +518,20 @@ class TestPhysicalFrame:
 
         assert jnp.allclose(frame.q_scale[0], 3 * frame.q_scale[1])
         assert jnp.allclose(frame.p_scale[0], 3 * frame.p_scale[1])
+
+    def test_mixed_compatible_units_give_the_same_direction_in_either_order(self):
+        """Compatible units of different size give one direction in either order."""
+        s = jnp.linspace(0.0, 1.0, 30)
+        q = {"x": u.Q(10 * s, "kpc"), "y": u.Q(2 * s**2, "kpc")}
+        v = {"x": u.Q(100 + 50 * s, "km/s"), "y": u.Q(20 + 30 * s, "pc/Myr")}
+
+        def direction(order):
+            qs, vs = ({k: d[k] for k in order} for d in (q, v))
+            normalizer = pcf.nn.StandardScalerNormalizer(qs, vs)
+            frame = _PhysicalFrame.from_normalizer(normalizer)
+            _, ps = normalizer.transform(qs, vs)
+            p = ps * frame.p_scale + frame.p_loc
+            p = p / jnp.linalg.norm(p, axis=1, keepdims=True)
+            return p[:, [order.index("x"), order.index("y")]]
+
+        assert jnp.allclose(direction(("x", "y")), direction(("y", "x")), atol=1e-5)
