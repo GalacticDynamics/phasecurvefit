@@ -1227,6 +1227,22 @@ class TestVelocityAlignmentLoss:
 
         assert jnp.allclose(p_hat, p_flip, atol=1e-6)
 
+    def test_mixture_alignment_term_is_below_antiparallel(self, rng_key: PRNGKeyArray):
+        """The mixture alignment term is a weighted mean of ``2 - 2|cos|``, below 2.
+
+        An inverted sign would put it above 2, since the distance for the other sign
+        is ``2 + 2|cos|``.
+        """
+        model, frame, ws = self._setup(rng_key, mixture=True)
+        on = pcf.nn.MixtureMembershipConfig(lambda_velocity=1.0)
+        off = pcf.nn.MixtureMembershipConfig(lambda_velocity=0.0)
+
+        term = self._alignment_loss(
+            model, ws, rng_key, frame, on
+        ) - self._alignment_loss(model, ws, rng_key, frame, off)
+
+        assert 0.0 <= term < 2.0
+
     def test_mixture_alignment_ignores_the_sign_of_the_velocity(
         self, rng_key: PRNGKeyArray
     ):

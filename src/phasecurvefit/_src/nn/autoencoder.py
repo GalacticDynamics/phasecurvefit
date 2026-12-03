@@ -231,8 +231,9 @@ class EncoderDecoderTrainingConfig:
     membership: MixtureMembershipConfig | None = None
     r"""Opt in to mixture-model membership (outlier rejection).
 
-    ``None`` (the default) keeps the existing classifier-style membership loss,
-    bit-for-bit. Supply a `MixtureMembershipConfig` to model the data as a
+    ``None`` (the default) keeps the existing classifier-style membership loss.
+    Its velocity term changed in v0.5 (see the v0.4 to v0.5 migration guide).
+    Supply a `MixtureMembershipConfig` to model the data as a
     stream + background mixture in the sense of Hogg, Bovy & Lang (2010), §3, so
     that membership becomes a *posterior* driven by the reconstruction residual
     rather than a label inherited from the orderer.
@@ -323,7 +324,8 @@ class TrainingConfig:
     membership: MixtureMembershipConfig | None = None
     r"""Opt in to mixture-model membership (outlier rejection).
 
-    ``None`` (the default) preserves the existing behaviour exactly. Supply a
+    ``None`` (the default) keeps the classifier-style membership path, whose
+    velocity term changed in v0.5 (see the v0.4 to v0.5 migration guide). Supply a
     `MixtureMembershipConfig` to model the field as a stream + background mixture
     (Hogg, Bovy & Lang 2010, §3) so that membership is a calibrated posterior
     driven by the distance from the fitted track.
