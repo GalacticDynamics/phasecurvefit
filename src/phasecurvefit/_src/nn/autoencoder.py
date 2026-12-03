@@ -216,7 +216,7 @@ class EncoderDecoderTrainingConfig:
     lambda_q: float = 1.0
     """Weight for spatial reconstruction loss."""
 
-    lambda_p: tuple[float, float] = (1.0, 5.0)
+    lambda_p: tuple[float, float] = (0.1, 0.5)
     """Weight schedule (start, stop) for velocity alignment loss."""
 
     member_threshold: float = 0.5

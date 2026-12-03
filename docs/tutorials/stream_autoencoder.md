@@ -305,8 +305,8 @@ kpc/Myr carry comparable weight. Results are converted back to physical units.
 | 2. decoder | 100 | decoder (encoder frozen) | reproduce a running mean of the ordered stars' positions, as a warm start |
 | 3. joint | 200 | both | put every member star close to the track at its own $\gamma$, *and* align the track's direction with the stars' velocities |
 
-In phase 3 the weight on velocity alignment, $\lambda_p$, ramps linearly from 1 to
-5. We keep the `TrainingConfig` in a variable so we can refer to the phase lengths
+In phase 3 the weight on velocity alignment, $\lambda_p$, ramps linearly from 0.1
+to 0.5. We keep the `TrainingConfig` in a variable so we can refer to the phase lengths
 when reading the loss curve.
 
 ```{code-cell} ipython3

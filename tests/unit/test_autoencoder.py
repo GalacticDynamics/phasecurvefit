@@ -204,7 +204,7 @@ class TestTrainingConfig:
         assert config.batch_size == 100
         assert config.lambda_prob == 1.0
         assert config.lambda_q == 1.0
-        assert config.lambda_p == (1.0, 5.0)
+        assert config.lambda_p == (0.1, 0.5)
         assert config.member_threshold == 0.5
         assert config.weight_by_density is False
         assert config.freeze_encoder_final_training is None
