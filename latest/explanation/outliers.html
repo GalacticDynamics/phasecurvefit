@@ -305,6 +305,7 @@ document.write(`
 <li class="toctree-l2"><a class="reference internal" href="../reference/api.html">API Reference</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/options.html">Options and defaults</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/result.html">The ordering result</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.4-to-v0.5.html">Migrating from v0.4 to v0.5</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.3-to-v0.4.html">Migrating from v0.3 to v0.4</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.2-to-v0.3.html">Migrating from v0.2 to v0.3</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.1-to-v0.2.html">Migrating from v0.1 to v0.2</a></li>
@@ -626,7 +627,8 @@ has a large residual, and the cheapest move is to call the whole dataset backgro
 <span class="math notranslate nohighlight">\(\pi_n \to 0\)</span>. Once <span class="math notranslate nohighlight">\(\pi_n = 0\)</span> the stream component carries no weight, no gradient
 reaches the decoder, the track drifts, residuals grow, and <span class="math notranslate nohighlight">\(\pi\)</span> stays at zero. With
 outliers 20 widths away, a mixture without a warm-up pushed the median member residual
-to about 8, against a true width of 0.15, and rejected all 400 genuine members.
+to about 8, against a true width of 0.15, and rejected all 400 genuine members
+(measured with v0.4).
 <code class="docutils literal notranslate"><span class="pre">warmup_frac</span></code> prevents this the way EM is usually initialized: it fits the track first,
 with membership held near 1, and only then lets the model reject stars. In the loss,
 <span class="math notranslate nohighlight">\(\pi^{\mathrm{eff}}_n = 1 - w(t)\,(1 - \pi_n)\)</span>, so at <span class="math notranslate nohighlight">\(w = 0\)</span> it is a plain Gaussian fit
@@ -638,12 +640,12 @@ to the track.</p>
 fitted, <span class="math notranslate nohighlight">\(\gamma\)</span> can move under the track during the warm-up, before the width and
 the membership have settled. The track then drifts off the stream, and once the
 warm-up ends the fit calls every star background. On the outlier tutorial’s data,
-ordered with the default pipeline, this happened on 3 of 5 training seeds.</p>
+ordered with the default pipeline, this happened on 3 of 5 training seeds, measured with v0.4.</p>
 <p>So with mixture membership the encoder is frozen during the joint phase by default.
 The trunk and the <span class="math notranslate nohighlight">\(\gamma\)</span> head keep the weights from the first phase, which fixes
 <span class="math notranslate nohighlight">\(\gamma\)</span>, and the membership head keeps training on the frozen features, so the prior
 can still learn which stars to reject. On the same data and seeds, none of the fits
-collapsed, and every one rejected all 25 interlopers.</p>
+collapsed, and every one rejected all 25 interlopers (also measured with v0.4).</p>
 </section>
 <section id="what-it-does-not-fix">
 <h2>What it does not fix<a class="headerlink" href="#what-it-does-not-fix" title="Link to this heading">#</a></h2>

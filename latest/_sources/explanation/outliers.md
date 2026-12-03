@@ -100,7 +100,8 @@ has a large residual, and the cheapest move is to call the whole dataset backgro
 $\pi_n \to 0$. Once $\pi_n = 0$ the stream component carries no weight, no gradient
 reaches the decoder, the track drifts, residuals grow, and $\pi$ stays at zero. With
 outliers 20 widths away, a mixture without a warm-up pushed the median member residual
-to about 8, against a true width of 0.15, and rejected all 400 genuine members.
+to about 8, against a true width of 0.15, and rejected all 400 genuine members
+(measured with v0.4).
 `warmup_frac` prevents this the way EM is usually initialized: it fits the track first,
 with membership held near 1, and only then lets the model reject stars. In the loss,
 $\pi^{\mathrm{eff}}_n = 1 - w(t)\,(1 - \pi_n)$, so at $w = 0$ it is a plain Gaussian fit
@@ -112,13 +113,13 @@ A third failure comes from the encoder. If it keeps training while the mixture i
 fitted, $\gamma$ can move under the track during the warm-up, before the width and
 the membership have settled. The track then drifts off the stream, and once the
 warm-up ends the fit calls every star background. On the outlier tutorial's data,
-ordered with the default pipeline, this happened on 3 of 5 training seeds.
+ordered with the default pipeline, this happened on 3 of 5 training seeds, measured with v0.4.
 
 So with mixture membership the encoder is frozen during the joint phase by default.
 The trunk and the $\gamma$ head keep the weights from the first phase, which fixes
 $\gamma$, and the membership head keeps training on the frozen features, so the prior
 can still learn which stars to reject. On the same data and seeds, none of the fits
-collapsed, and every one rejected all 25 interlopers.
+collapsed, and every one rejected all 25 interlopers (also measured with v0.4).
 
 ## What it does not fix
 

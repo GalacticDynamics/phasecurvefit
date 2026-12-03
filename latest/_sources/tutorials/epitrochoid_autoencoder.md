@@ -301,7 +301,7 @@ The autoencoder's decoder has to bend sharply around five tight loops, so we giv
 it more capacity and time than the defaults: one more hidden layer
 (`track_depth=4`, default 3) and twice as many decoder-only epochs
 (`n_epochs_decoder=200`, default 100). To keep this page fast we halve the joint
-phase (`n_epochs_both=100`, default 200), which leaves the track the same.
+phase (`n_epochs_both=100`, default 200). With v0.4 this left the track the same, and I have not repeated that comparison with v0.5.
 
 ```{code-cell} ipython3
 key, model_key, train_key = jr.split(key, 3)

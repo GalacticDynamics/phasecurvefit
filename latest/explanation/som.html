@@ -305,6 +305,7 @@ document.write(`
 <li class="toctree-l2"><a class="reference internal" href="../reference/api.html">API Reference</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/options.html">Options and defaults</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/result.html">The ordering result</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.4-to-v0.5.html">Migrating from v0.4 to v0.5</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.3-to-v0.4.html">Migrating from v0.3 to v0.4</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.2-to-v0.3.html">Migrating from v0.2 to v0.3</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.1-to-v0.2.html">Migrating from v0.1 to v0.2</a></li>
@@ -710,7 +711,7 @@ mixture were off. The SOM’s input is meant to be a sample of a curve, and a fi
 calls most of it background has fitted the box instead. On the mask this keeps all
 1071 pixels. The contaminated arc ended with <span class="math notranslate nohighlight">\(\pi\)</span> between 0.76 and 1 at every level
 of background in the table of <a class="reference internal" href="../how-to/som.html"><span class="std std-doc">Refine an ordering with a self-organizing map</span></a>, and the four streams of
-<a class="reference internal" href="autoencoder.html"><span class="std std-doc">The autoencoder</span></a> between 0.96 and 1, so none of them changed. I tried two other
+<a class="reference internal" href="autoencoder.html"><span class="std std-doc">The autoencoder</span></a> between 0.96 and 1 (measured with v0.4), so none of them changed. I tried two other
 fixes. A flat background over a field 1.5 times wider on each axis kept every pixel
 of the mask, but at 120 and 240 background samples the arc’s backbone error grew from
 0.038 to 0.14 and from 0.16 to 0.71. Holding <span class="math notranslate nohighlight">\(\pi\)</span> at 0.5 or more in the M-step still

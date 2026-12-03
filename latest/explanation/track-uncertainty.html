@@ -305,6 +305,7 @@ document.write(`
 <li class="toctree-l2"><a class="reference internal" href="../reference/api.html">API Reference</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/options.html">Options and defaults</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/result.html">The ordering result</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.4-to-v0.5.html">Migrating from v0.4 to v0.5</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.3-to-v0.4.html">Migrating from v0.3 to v0.4</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.2-to-v0.3.html">Migrating from v0.2 to v0.3</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.1-to-v0.2.html">Migrating from v0.1 to v0.2</a></li>
@@ -623,15 +624,18 @@ the weighted loss is a pseudo-likelihood and its curvature isn’t an uncertaint
 posterior over it is Gaussian, and the Laplace approximation is exact. HMC on the
 last layer would sample the same distribution, so it was not run separately.
 Full-network HMC, VI, MC dropout, SWAG and a GP on the residuals were not run. They
-all leave the ordering, membership and <span class="math notranslate nohighlight">\(\gamma\)</span> fixed, and the measurements below
-show that the decoder alone carries only part of the variance.</p>
+all leave the ordering, membership and <span class="math notranslate nohighlight">\(\gamma\)</span> fixed, and the v0.4 measurements
+below show that the decoder alone carries only part of the variance.</p>
 </section>
 <section id="measured-calibration">
 <h2>Measured calibration<a class="headerlink" href="#measured-calibration" title="Link to this heading">#</a></h2>
 <p>The test data are a sine-shaped arc, <span class="math notranslate nohighlight">\(x = 10 s\)</span>, <span class="math notranslate nohighlight">\(y = 2 \sin(1.5 \pi s)\)</span>, with 400
 samples, a Gaussian width of 0.2 across the track, and velocities along it. There
 were 12 independent datasets and 20 members per ensemble, with the default
-<a class="reference internal" href="../reference/api.html#phasecurvefit.nn.TrainingConfig" title="phasecurvefit.nn.TrainingConfig"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrainingConfig</span></code></a>. At 46 points along the true curve, I took
+<a class="reference internal" href="../reference/api.html#phasecurvefit.nn.TrainingConfig" title="phasecurvefit.nn.TrainingConfig"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrainingConfig</span></code></a> of v0.4, whose <code class="docutils literal notranslate"><span class="pre">lambda_p</span></code> ramp was
+<code class="docutils literal notranslate"><span class="pre">(1.0,</span> <span class="pre">5.0)</span></code>. In v0.4 the velocity term had no gradient, and v0.5 changes both that and
+the default ramp (see <a class="reference internal" href="../reference/migration/v0.4-to-v0.5.html"><span class="std std-doc">Migrating from v0.4 to v0.5</span></a>), so I have not
+re-measured these numbers with v0.5. At 46 points along the true curve, I took
 each member’s signed offset along the true normal, and counted the true curve as
 covered when the offset 0 lay inside the central 68% or 95% of the members. The
 prototypes are in <code class="docutils literal notranslate"><span class="pre">prototypes/track_uncertainty/</span></code> in the repository.</p>
@@ -666,7 +670,7 @@ prototypes are in <code class="docutils literal notranslate"><span class="pre">p
 </tbody>
 </table>
 </div>
-<p>The bootstrap row is <a class="reference internal" href="../reference/api.html#phasecurvefit.bootstrap_track" title="phasecurvefit.bootstrap_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">bootstrap_track()</span></code></a> as it ships. The other two
+<p>The bootstrap row is <a class="reference internal" href="../reference/api.html#phasecurvefit.bootstrap_track" title="phasecurvefit.bootstrap_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">bootstrap_track()</span></code></a> as it shipped in v0.4. The other two
 rows were measured on an earlier version of the pipeline, before
 <a class="reference internal" href="../reference/api.html#phasecurvefit.fit_track" title="phasecurvefit.fit_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">fit_track()</span></code></a> used a <a class="reference internal" href="../reference/api.html#phasecurvefit.som.SOMMixture" title="phasecurvefit.som.SOMMixture"><code class="xref py py-class docutils literal notranslate"><span class="pre">SOMMixture</span></code></a> by
 default. On that version a bootstrap built from weights instead of rows covered 0.59
@@ -681,7 +685,7 @@ too narrow.</p>
 </section>
 <section id="what-the-bootstrap-misses">
 <h2>What the bootstrap misses<a class="headerlink" href="#what-the-bootstrap-misses" title="Link to this heading">#</a></h2>
-<p>The bootstrap gets the variance right. Its spread at each point averaged 0.028, and
+<p>The numbers in this section were measured with v0.4, like those above. The bootstrap gets the variance right. Its spread at each point averaged 0.028, and
 the scatter of a single fit across the 12 datasets averaged 0.030. The coverage falls
 short because of bias. The fit’s mean offset from the true curve had an rms of 0.022,
 close to the spread, and it was largest where the track bends, 0.047 at <span class="math notranslate nohighlight">\(s = 0.83\)</span>,

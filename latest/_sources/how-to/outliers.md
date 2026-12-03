@@ -17,8 +17,9 @@ on a mock stream with injected interlopers.
 
 ## Turn it on
 
-Membership modelling is opt-in: with `membership=None`, the default, training is
-unchanged. Pass a {class}`~phasecurvefit.nn.MixtureMembershipConfig` in the
+Membership modelling is opt-in: with `membership=None`, the default, training keeps
+the three-phase classifier loss, whose velocity term changed in v0.5 ([](../reference/migration/v0.4-to-v0.5.md)).
+Pass a {class}`~phasecurvefit.nn.MixtureMembershipConfig` in the
 {class}`~phasecurvefit.nn.TrainingConfig`. Here the data are 200 points on an arc
 with 10 interlopers scattered around it. The epoch counts are small to keep the
 example fast; use the defaults, or more, on real data.
@@ -103,6 +104,10 @@ explains why).
 
 ## What to expect
 
+These numbers were measured with v0.4, whose default `lambda_p` ramp was
+`(1.0, 5.0)` and whose velocity term had no gradient. I have not repeated them with
+v0.5 ([](../reference/migration/v0.4-to-v0.5.md)).
+
 On a synthetic arc of 400 members with width $\sigma = 0.15$, plus 30 outliers
 displaced across the track, thresholding the posterior at 0.5 gave:
 
@@ -145,7 +150,8 @@ member, so the faint pixels at the edges of the curve stay members
 
 On the density-field tutorial's image, with pixels of 0.1 and three bright blobs
 added, ordered with `RidgeOrderer() | SOMOrderer(n_prototypes=30)` and trained with
-these settings, thresholding the posterior at 0.5 kept every pixel on the curve. It
+these settings (also measured with v0.4), thresholding the posterior at 0.5 kept
+every pixel on the curve. It
 rejected every pixel of the two blobs 2.0 and 3.2 from the curve. The third blob's
 centre is 0.59 from the curve, inside its half-width of 0.63 there, and the blob
 stayed a member.

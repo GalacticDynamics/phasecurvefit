@@ -305,6 +305,7 @@ document.write(`
 <li class="toctree-l2"><a class="reference internal" href="../reference/api.html">API Reference</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/options.html">Options and defaults</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/result.html">The ordering result</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.4-to-v0.5.html">Migrating from v0.4 to v0.5</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.3-to-v0.4.html">Migrating from v0.3 to v0.4</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.2-to-v0.3.html">Migrating from v0.2 to v0.3</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.1-to-v0.2.html">Migrating from v0.1 to v0.2</a></li>
@@ -536,8 +537,9 @@ outliers and how the mixture model fixes it. The
 on a mock stream with injected interlopers.</p>
 <section id="turn-it-on">
 <h2>Turn it on<a class="headerlink" href="#turn-it-on" title="Link to this heading">#</a></h2>
-<p>Membership modelling is opt-in: with <code class="docutils literal notranslate"><span class="pre">membership=None</span></code>, the default, training is
-unchanged. Pass a <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.MixtureMembershipConfig" title="phasecurvefit.nn.MixtureMembershipConfig"><code class="xref py py-class docutils literal notranslate"><span class="pre">MixtureMembershipConfig</span></code></a> in the
+<p>Membership modelling is opt-in: with <code class="docutils literal notranslate"><span class="pre">membership=None</span></code>, the default, training keeps
+the three-phase classifier loss, whose velocity term changed in v0.5 (<a class="reference internal" href="../reference/migration/v0.4-to-v0.5.html"><span class="std std-doc">Migrating from v0.4 to v0.5</span></a>).
+Pass a <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.MixtureMembershipConfig" title="phasecurvefit.nn.MixtureMembershipConfig"><code class="xref py py-class docutils literal notranslate"><span class="pre">MixtureMembershipConfig</span></code></a> in the
 <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.TrainingConfig" title="phasecurvefit.nn.TrainingConfig"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrainingConfig</span></code></a>. Here the data are 200 points on an arc
 with 10 interlopers scattered around it. The epoch counts are small to keep the
 example fast; use the defaults, or more, on real data.</p>
@@ -632,6 +634,9 @@ explains why).</p>
 </section>
 <section id="what-to-expect">
 <h2>What to expect<a class="headerlink" href="#what-to-expect" title="Link to this heading">#</a></h2>
+<p>These numbers were measured with v0.4, whose default <code class="docutils literal notranslate"><span class="pre">lambda_p</span></code> ramp was
+<code class="docutils literal notranslate"><span class="pre">(1.0,</span> <span class="pre">5.0)</span></code> and whose velocity term had no gradient. I have not repeated them with
+v0.5 (<a class="reference internal" href="../reference/migration/v0.4-to-v0.5.html"><span class="std std-doc">Migrating from v0.4 to v0.5</span></a>).</p>
 <p>On a synthetic arc of 400 members with width <span class="math notranslate nohighlight">\(\sigma = 0.15\)</span>, plus 30 outliers
 displaced across the track, thresholding the posterior at 0.5 gave:</p>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -704,7 +709,8 @@ member, so the faint pixels at the edges of the curve stay members
 (<a class="reference internal" href="../explanation/density-fields.html"><span class="std std-doc">Density fields</span></a> derives why).</p>
 <p>On the density-field tutorial’s image, with pixels of 0.1 and three bright blobs
 added, ordered with <code class="docutils literal notranslate"><span class="pre">RidgeOrderer()</span> <span class="pre">|</span> <span class="pre">SOMOrderer(n_prototypes=30)</span></code> and trained with
-these settings, thresholding the posterior at 0.5 kept every pixel on the curve. It
+these settings (also measured with v0.4), thresholding the posterior at 0.5 kept
+every pixel on the curve. It
 rejected every pixel of the two blobs 2.0 and 3.2 from the curve. The third blob’s
 centre is 0.59 from the curve, inside its half-width of 0.63 there, and the blob
 stayed a member.</p>

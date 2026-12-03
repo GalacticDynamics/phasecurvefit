@@ -305,6 +305,7 @@ document.write(`
 <li class="toctree-l2"><a class="reference internal" href="../reference/api.html">API Reference</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/options.html">Options and defaults</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/result.html">The ordering result</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.4-to-v0.5.html">Migrating from v0.4 to v0.5</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.3-to-v0.4.html">Migrating from v0.3 to v0.4</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.2-to-v0.3.html">Migrating from v0.2 to v0.3</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../reference/migration/v0.1-to-v0.2.html">Migrating from v0.1 to v0.2</a></li>
@@ -620,7 +621,7 @@ samples thin out at each end:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<img alt="../_images/7fb2ae84c04625d9cf4f1eb33f9b873c68bc2b50f4982d09602a536544b072ad.png" src="../_images/7fb2ae84c04625d9cf4f1eb33f9b873c68bc2b50f4982d09602a536544b072ad.png" />
+<img alt="../_images/33aaa84e1565ad31f679e91223809c26e2aa4735623e95245d109ba4e94e7e2f.png" src="../_images/33aaa84e1565ad31f679e91223809c26e2aa4735623e95245d109ba4e94e7e2f.png" />
 </div>
 </div>
 <p>Training runs in three phases with different objectives, so compare <code class="docutils literal notranslate"><span class="pre">losses</span></code> only
@@ -641,7 +642,7 @@ phase:</p>
     <span class="n">batch_size</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
     <span class="n">lambda_prob</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span>  <span class="c1"># membership loss weight</span>
     <span class="n">lambda_q</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span>  <span class="c1"># spatial reconstruction loss weight</span>
-    <span class="n">lambda_p</span><span class="o">=</span><span class="p">(</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">150.0</span><span class="p">),</span>  <span class="c1"># velocity alignment weight, ramped over phase 3</span>
+    <span class="n">lambda_p</span><span class="o">=</span><span class="p">(</span><span class="mf">0.1</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">),</span>  <span class="c1"># velocity alignment weight, ramped over phase 3</span>
     <span class="n">show_pbar</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="n">result</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">losses</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">train_autoencoder</span><span class="p">(</span>
@@ -653,7 +654,9 @@ phase:</p>
 </div>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">lambda_p</span></code> is the <code class="docutils literal notranslate"><span class="pre">(start,</span> <span class="pre">stop)</span></code> of the velocity-alignment ramp in the joint
-phase. A higher stop value, 100 to 150, enforces stronger alignment.</p></li>
+phase. Larger values weight the velocity term more. On the mock stream of the
+<a class="reference internal" href="../reference/migration/v0.4-to-v0.5.html"><span class="std std-doc">migration guide</span></a>, the ramps <code class="docutils literal notranslate"><span class="pre">(0.3,</span> <span class="pre">1.5)</span></code>
+and <code class="docutils literal notranslate"><span class="pre">(1.0,</span> <span class="pre">5.0)</span></code> also moved the track away from the stars. The defaults are <code class="docutils literal notranslate"><span class="pre">(0.1,</span> <span class="pre">0.5)</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">n_epochs_encoder</span></code> defaults to 800. A few hundred gives a quicker, rougher fit.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">batch_size</span></code>: larger batches are more stable but use more memory.</p></li>
 </ul>

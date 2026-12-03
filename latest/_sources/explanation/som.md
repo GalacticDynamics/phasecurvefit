@@ -185,7 +185,7 @@ mixture were off. The SOM's input is meant to be a sample of a curve, and a fit 
 calls most of it background has fitted the box instead. On the mask this keeps all
 1071 pixels. The contaminated arc ended with $\pi$ between 0.76 and 1 at every level
 of background in the table of [](../how-to/som.md), and the four streams of
-[](autoencoder.md) between 0.96 and 1, so none of them changed. I tried two other
+[](autoencoder.md) between 0.96 and 1 (measured with v0.4), so none of them changed. I tried two other
 fixes. A flat background over a field 1.5 times wider on each axis kept every pixel
 of the mask, but at 120 and 240 background samples the arc's backbone error grew from
 0.038 to 0.14 and from 0.16 to 0.71. Holding $\pi$ at 0.5 or more in the M-step still

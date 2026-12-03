@@ -305,8 +305,8 @@ kpc/Myr carry comparable weight. Results are converted back to physical units.
 | 2. decoder | 100 | decoder (encoder frozen) | reproduce a running mean of the ordered stars' positions, as a warm start |
 | 3. joint | 200 | both | put every member star close to the track at its own $\gamma$, *and* align the track's direction with the stars' velocities |
 
-In phase 3 the weight on velocity alignment, $\lambda_p$, ramps linearly from 1 to
-5. We keep the `TrainingConfig` in a variable so we can refer to the phase lengths
+In phase 3 the weight on velocity alignment, $\lambda_p$, ramps linearly from 0.1
+to 0.5. We keep the `TrainingConfig` in a variable so we can refer to the phase lengths
 when reading the loss curve.
 
 ```{code-cell} ipython3
@@ -371,10 +371,11 @@ compared within a phase**, never across a boundary:
   quantity (track error), computed by a freshly initialised decoder.
 - **The jump at the start of phase 3** is another switch, to an objective that
   adds a velocity-alignment term.
-- **The slow rise through phase 3** is the $\lambda_p$ ramp. The velocity term is
-  weighted 5× more heavily at the end of the phase than at the start, so the same
-  model error reports a larger loss. A rising curve here does not mean the model
-  is getting worse.
+- **Phase 3**, in the plot above, starts near 1 and falls by about two orders of
+  magnitude within about 50 epochs. After that the curve is noisy, and the last
+  epoch can read higher than earlier ones. The weight on the velocity term,
+  $\lambda_p$, ramps from 0.1 to 0.5 over the phase. The exact loss values depend
+  on the seed and the data.
 
 **Which weights does the final model use?** Those from the last epoch of the last
 phase, marked by the arrow. `train_autoencoder` does not keep a "best loss"
