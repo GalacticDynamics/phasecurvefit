@@ -1396,6 +1396,26 @@ class TestVelocityAlignmentLoss:
         leaves = [x for x in jax.tree.leaves(grads) if eqx.is_array(x)]
         assert all(jnp.all(jnp.isfinite(x)) for x in leaves)
 
+    def test_zero_velocity_gives_finite_loss_and_gradients(self, rng_key: PRNGKeyArray):
+        """A star with exactly zero velocity keeps the loss and gradients finite."""
+        model, frame, ws = self._setup(rng_key)
+        # An identity frame makes the physical velocity equal the standardized one.
+        identity = ae_mod._PhysicalFrame(
+            jnp.ones_like(frame.q_scale),
+            jnp.zeros_like(frame.p_loc),
+            jnp.ones_like(frame.p_scale),
+        )
+        ws = ws.at[0, len(frame.q_scale) :].set(0.0)
+
+        loss = self._alignment_loss(model, ws, rng_key, identity)
+        grads = eqx.filter_grad(
+            lambda m: self._alignment_loss(m, ws, rng_key, identity)
+        )(model)
+
+        leaves = [x for x in jax.tree.leaves(grads) if eqx.is_array(x)]
+        assert jnp.isfinite(loss)
+        assert all(jnp.all(jnp.isfinite(x)) for x in leaves)
+
     def test_unit_rows_values(self):
         """Non-zero rows get unit length and zero rows stay zero."""
         rows = jnp.array([[0.0, 0.0], [3.0, 4.0]])
