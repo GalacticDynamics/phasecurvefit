@@ -496,7 +496,8 @@ class _PhysicalFrame(eqx.Module):
 
     The fields are plain arrays, so the frame can cross the ``jit`` boundary of
     the training loop. The normalizer object is stripped from the model there,
-    because it compares by identity and would make every call a cache miss.
+    because it compares by identity, so a new one for each call would miss the jit
+    cache.
     """
 
     q_scale: Float[Array, " D"]
