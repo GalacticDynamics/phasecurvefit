@@ -61,7 +61,7 @@ changed the graph merge cleanly (git will not take a merge-driver command from a
 tracked file, so the repository cannot do this for you):
 
 ```bash
-uv tool install "graphifyy==0.9.119"
+uv tool install "graphifyy==0.9.125"
 git config merge.graphify.name "graphify graph.json union merge"
 git config merge.graphify.driver "\"$(command -v graphify)\" merge-driver %O %A %B"
 ```

@@ -65,7 +65,7 @@ release and register the merge driver once per clone, so two branches that both
 changed the graph merge cleanly:
 
 ```bash
-uv tool install "graphifyy==0.9.119"
+uv tool install "graphifyy==0.9.125"
 git config merge.graphify.name "graphify graph.json union merge"
 git config merge.graphify.driver "\"$(command -v graphify)\" merge-driver %O %A %B"
 ```

@@ -42,7 +42,7 @@ Querying it is cheaper and more accurate than grepping. The rules:
   Do not rebuild on the strength of it.
 - Use the pinned release, the one in `.pre-commit-config.yaml`, so your rebuild
   clusters the same way the hook does:
-  `uvx --from graphifyy==0.9.119 graphify ...`.
+  `uvx --from graphifyy==0.9.125 graphify ...`.
 - `graphify-out/graph.json` is generated. Do not read it directly, do not review
   it in a diff, and do not hand-resolve a conflict in it: rebuild it instead.
 - A rebuild that rewrites the graph in this checkout is **expected** if the
