@@ -1011,7 +1011,8 @@ def train_ordering_and_track_net(
 
     # The normalizer is a plain object that compares by identity, so inside
     # the jitted training loop it would make every call a cache miss. Training
-    # works on normalized data and never uses it; put it back afterwards.
+    # works on normalized data, and the loss needs only the `frame` of arrays
+    # built from the normalizer; the normalizer itself is put back afterwards.
     normalizer = model.normalizer
     frame = _PhysicalFrame.from_normalizer(normalizer)
     model = eqx.tree_at(lambda m: m.normalizer, model, None)
