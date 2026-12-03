@@ -60,8 +60,9 @@ The default pipeline orders every sample it is given, interlopers included. An
 interloper beyond the end of a stream lands at the end of the ordering, so the encoder
 learns to map it to the most extreme $\gamma$, and the decoder bends the end of the
 track out to reach it. On a gapped stream of width 0.2 with 4% interlopers (the
-reproducer in issue #224), the two interlopers ordered last got $\gamma$ of 0.92 and
-0.94, while no member went past 0.65, and the track ran 5.3 off the true curve.
+reproducer in issue #224, measured with v0.4), the two interlopers ordered last got
+$\gamma$ of 0.92 and 0.94, while no member went past 0.65, and the track ran 5.3 off
+the true curve.
 
 Two things guard against this.
 
