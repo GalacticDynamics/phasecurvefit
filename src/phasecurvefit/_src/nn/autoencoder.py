@@ -472,10 +472,14 @@ def posterior_membership(
 
 def _unit_rows(x: Float[Array, "N D"], /) -> Float[Array, "N D"]:
     """Normalise each row to unit length; zero rows stay zero."""
-    norm = jnp.linalg.norm(x, axis=1, keepdims=True)
-    nonzero = norm > 0
-    # Divide by a safe denominator so zero rows never form x / 0 (NaN).
-    return jnp.where(nonzero, x / jnp.where(nonzero, norm, 1), jnp.zeros_like(x))
+    # The norm is built by hand because `jnp.linalg.norm` has a NaN gradient at
+    # zero. The inner `where` keeps `sqrt` and the division away from 0 in the
+    # backward pass too, which matters now that the tangent carries gradient.
+    sq = jnp.sum(jnp.square(x), axis=1, keepdims=True)
+    nonzero = sq > 0
+    return jnp.where(
+        nonzero, x / jnp.sqrt(jnp.where(nonzero, sq, 1)), jnp.zeros_like(x)
+    )
 
 
 class _PhysicalFrame(eqx.Module):
@@ -544,6 +548,11 @@ def _velocity_and_tangent_hats(
     Both are directions in physical coordinates: standardizing rescales each
     component differently, which rotates a direction. $\gamma$ is held fixed, so
     the alignment term moves the decoder and gives the encoder no gradient.
+
+    The sign of $\hat{p}$ is chosen per star to agree with $\hat{t}$, so the term
+    measures how parallel the two are. The direction in which $\gamma$ runs is
+    arbitrary for many orderings, and a track that runs against the velocities
+    is as good a fit as one that runs along them.
     """
     D = ws.shape[1] // 2
 
@@ -552,7 +561,9 @@ def _velocity_and_tangent_hats(
 
     dq_dgamma = jax.vmap(tangent)(jax.lax.stop_gradient(gamma)) * frame.q_scale
     ps = ws[:, D:] * frame.p_scale + frame.p_loc
-    return _unit_rows(ps), _unit_rows(dq_dgamma)
+    p_hat, t_hat = _unit_rows(ps), _unit_rows(dq_dgamma)
+    sign = jnp.where(jnp.sum(p_hat * t_hat, axis=1, keepdims=True) < 0, -1.0, 1.0)
+    return sign * p_hat, t_hat
 
 
 def _mixture_decoder_loss(
@@ -663,8 +674,8 @@ def compute_decoder_loss(
     The loss combines two terms:
 
     1. Spatial reconstruction: L2 distance between measured and predicted positions
-    2. Velocity alignment: Alignment between velocity direction and decoder
-       tangent, both as directions in physical coordinates (see
+    2. Velocity alignment: Alignment (up to sign) between velocity direction and
+       decoder tangent, both as directions in physical coordinates (see
        `_velocity_and_tangent_hats`). Gradient reaches the decoder through the
        tangent; $\gamma$ is held fixed there, so the encoder gets none from this
        term.
@@ -838,7 +849,7 @@ class PathAutoencoderTrainer(EqxScanTrainer):
 
     """
 
-    lambda_p_range: tuple[float, float] = (1.0, 5.0)
+    lambda_p_range: tuple[float, float] = (0.1, 0.5)
     """``(start, stop)`` for the $\\lambda_p$ ramp."""
 
     membership: MixtureMembershipConfig | None = None

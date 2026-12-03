@@ -371,10 +371,10 @@ compared within a phase**, never across a boundary:
   quantity (track error), computed by a freshly initialised decoder.
 - **The jump at the start of phase 3** is another switch, to an objective that
   adds a velocity-alignment term.
-- **The slow rise through phase 3** is the $\lambda_p$ ramp. The velocity term is
-  weighted 5× more heavily at the end of the phase than at the start, so the same
-  model error reports a larger loss. A rising curve here does not mean the model
-  is getting worse.
+- **Phase 3** starts near 1 and falls to a few $10^{-3}$. Its weight on the velocity
+  term, $\lambda_p$, ramps from 0.1 to 0.5 over the phase, so the objective itself
+  changes slowly while the loss falls, and single epochs can spike. Read the trend,
+  not one epoch.
 
 **Which weights does the final model use?** Those from the last epoch of the last
 phase, marked by the arrow. `train_autoencoder` does not keep a "best loss"

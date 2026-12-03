@@ -1116,11 +1116,11 @@ class TestVelocityAlignmentLoss:
 
         p_hat, t_hat = ae_mod._velocity_and_tangent_hats(model, ws, gamma, frame)
 
-        # Velocity: unit vector of the actual (uncentered) velocity.
+        # Velocity: parallel to the actual (uncentered) velocity, up to the sign
+        # chosen to agree with the tangent.
         v = jnp.stack([vel["x"], vel["y"]], axis=1)
-        assert jnp.allclose(
-            p_hat, v / jnp.linalg.norm(v, axis=1, keepdims=True), atol=1e-5
-        )
+        v_hat = v / jnp.linalg.norm(v, axis=1, keepdims=True)
+        assert jnp.allclose(jnp.abs(jnp.sum(p_hat * v_hat, axis=1)), 1.0, atol=1e-5)
 
         # Tangent: dq/dgamma of the decoder, pushed through the inverse transform.
         def physical_q(g):
@@ -1135,6 +1135,33 @@ class TestVelocityAlignmentLoss:
         assert jnp.allclose(
             t_hat, dq / jnp.linalg.norm(dq, axis=1, keepdims=True), atol=1e-5
         )
+
+    def test_alignment_ignores_the_direction_of_gamma(self, rng_key: PRNGKeyArray):
+        """Reversing every velocity leaves the unit directions the loss compares.
+
+        A reversed ordering has the track running against the velocities. The
+        alignment term must not fight the position loss over that.
+        """
+        normalizer, _, _, ws = self._data()
+        model = pcf.nn.PathAutoencoder.make(
+            normalizer, gamma_range=(0.0, 1.0), key=rng_key
+        )
+        gamma = jax.vmap(model.encoder, (0, None))(ws, None)[0]
+        frame = ae_mod._PhysicalFrame.from_normalizer(normalizer)
+        flipped = ae_mod._PhysicalFrame(frame.q_scale, -frame.p_loc, -frame.p_scale)
+
+        p_hat, t_hat = ae_mod._velocity_and_tangent_hats(model, ws, gamma, frame)
+        p_flip, t_flip = ae_mod._velocity_and_tangent_hats(model, ws, gamma, flipped)
+
+        assert jnp.allclose(p_hat, p_flip, atol=1e-6)
+        assert jnp.allclose(t_hat, t_flip, atol=1e-6)
+
+    def test_unit_rows_gradient_is_finite_at_zero(self):
+        """A zero row has a finite gradient, so a flat tangent cannot give NaN."""
+        rows = jnp.array([[0.0, 0.0], [1.0, 2.0]])
+        grad = jax.grad(lambda s: jnp.sum(ae_mod._unit_rows(s * rows)))(1.0)
+
+        assert jnp.isfinite(grad)
 
     def test_frame_needs_a_normalizer(self, rng_key: PRNGKeyArray):
         """With no normalizer and no explicit frame, the loss says what is missing."""
