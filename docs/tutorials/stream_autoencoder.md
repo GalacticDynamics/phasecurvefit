@@ -371,10 +371,11 @@ compared within a phase**, never across a boundary:
   quantity (track error), computed by a freshly initialised decoder.
 - **The jump at the start of phase 3** is another switch, to an objective that
   adds a velocity-alignment term.
-- **Phase 3** starts near 1 and falls by about two orders of magnitude within about
-  50 epochs. After that the curve is noisy, and the last epoch can read higher than
-  earlier ones. The weight on the velocity term, $\lambda_p$, ramps from 0.1 to 0.5
-  over the phase. The exact values depend on the run.
+- **Phase 3**, in the plot above, starts near 1 and falls by about two orders of
+  magnitude within about 50 epochs. After that the curve is noisy, and the last
+  epoch can read higher than earlier ones. The weight on the velocity term,
+  $\lambda_p$, ramps from 0.1 to 0.5 over the phase. The exact values depend on the
+  run.
 
 **Which weights does the final model use?** Those from the last epoch of the last
 phase, marked by the arrow. `train_autoencoder` does not keep a "best loss"
