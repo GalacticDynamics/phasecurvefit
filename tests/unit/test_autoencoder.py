@@ -1424,6 +1424,15 @@ class TestVelocityAlignmentLoss:
 
         assert jnp.allclose(unit, jnp.array([[0.0, 0.0], [0.6, 0.8]]))
 
+    def test_unit_rows_propagates_nan(self):
+        """A NaN row stays NaN and does not become a zero direction."""
+        rows = jnp.array([[jnp.nan, 1.0], [3.0, 4.0]])
+
+        unit = ae_mod._unit_rows(rows)
+
+        assert jnp.all(jnp.isnan(unit[0]))
+        assert jnp.allclose(unit[1], jnp.array([0.6, 0.8]))
+
     def test_training_passes_the_physical_frame(
         self, rng_key: PRNGKeyArray, monkeypatch: pytest.MonkeyPatch
     ):

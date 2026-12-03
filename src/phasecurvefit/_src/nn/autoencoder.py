@@ -474,7 +474,7 @@ def posterior_membership(
 
 
 def _unit_rows(x: Float[Array, "N D"], /) -> Float[Array, "N D"]:
-    """Normalise each row to unit length; zero rows stay zero."""
+    """Normalise each row to unit length; zero rows stay zero and NaN rows stay NaN."""
     # The norm is built by hand because `jnp.linalg.norm` has a NaN gradient at
     # zero. The inner `where` keeps `sqrt` and the division away from 0 in the
     # backward pass too, which matters now that the tangent carries gradient.
@@ -482,7 +482,7 @@ def _unit_rows(x: Float[Array, "N D"], /) -> Float[Array, "N D"]:
     # forward-mode derivative at a zero row is NaN or very large, depending on
     # `min_norm`.
     sq = jnp.sum(jnp.square(x), axis=1, keepdims=True)
-    nonzero = sq > 0
+    nonzero = sq != 0  # not `> 0`, which would turn a NaN row into a zero direction
     return jnp.where(
         nonzero, x / jnp.sqrt(jnp.where(nonzero, sq, 1)), jnp.zeros_like(x)
     )
