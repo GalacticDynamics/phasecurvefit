@@ -1097,6 +1097,27 @@ class TestVelocityAlignmentLoss:
 
         assert self._norm(grads.encoder) == 0
 
+    def test_mixture_alignment_does_not_move_the_encoder(self, rng_key: PRNGKeyArray):
+        """In the mixture loss too, the alignment term gives the encoder nothing."""
+        normalizer, _, _, ws = self._data()
+        model = self._mixture_model(normalizer, rng_key)
+        on = pcf.nn.MixtureMembershipConfig(lambda_velocity=1.0)
+        off = pcf.nn.MixtureMembershipConfig(lambda_velocity=0.0)
+
+        def encoder_grad(membership):
+            return self._grad(
+                model,
+                ws,
+                lambda_q=1.0,
+                lambda_p=1.0,
+                key=rng_key,
+                membership=membership,
+            ).encoder
+
+        diff = jax.tree.map(lambda a, b: a - b, encoder_grad(on), encoder_grad(off))
+
+        assert self._norm(diff) < 1e-6
+
     def test_alignment_gives_decoder_gradient_mixture(self, rng_key: PRNGKeyArray):
         """The mixture loss's alignment term reaches the decoder too."""
         normalizer, _, _, ws = self._data()
@@ -1257,10 +1278,11 @@ class TestVelocityAlignmentLoss:
         assert jnp.allclose(loss, flipped, atol=1e-6)
 
     def test_losses_pick_the_closer_sign(self, rng_key: PRNGKeyArray):
-        """With the closer sign, the squared unit-vector distance is below 2.
+        """With the closer signs, the mean squared unit-vector distance is below 2.
 
         The distance is 2 - 2|cos| for the closer sign and 2 + 2|cos| for the
-        other, so a mean below 2 means every star was given the closer one.
+        other, so inverting the rule puts the mean above 2. The per-star check is
+        in ``test_velocity_direction_agrees_with_the_tangent``.
         """
         normalizer, _, _, ws = self._data()
         model = self._mixture_model(normalizer, rng_key)
