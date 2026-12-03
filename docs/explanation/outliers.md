@@ -112,13 +112,13 @@ A third failure comes from the encoder. If it keeps training while the mixture i
 fitted, $\gamma$ can move under the track during the warm-up, before the width and
 the membership have settled. The track then drifts off the stream, and once the
 warm-up ends the fit calls every star background. On the outlier tutorial's data,
-ordered with the default pipeline, this happened on 3 of 5 training seeds.
+ordered with the default pipeline, this happened on 3 of 5 training seeds, measured with v0.4.
 
 So with mixture membership the encoder is frozen during the joint phase by default.
 The trunk and the $\gamma$ head keep the weights from the first phase, which fixes
 $\gamma$, and the membership head keeps training on the frozen features, so the prior
 can still learn which stars to reject. On the same data and seeds, none of the fits
-collapsed, and every one rejected all 25 interlopers.
+collapsed, and every one rejected all 25 interlopers (also measured with v0.4).
 
 ## What it does not fix
 

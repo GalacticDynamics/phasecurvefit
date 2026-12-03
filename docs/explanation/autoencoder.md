@@ -98,7 +98,7 @@ further than without it.
 
 The mixture model of [](outliers.md) also removes the hook, but it is not on by
 default. On the clean loop it rejected between a quarter and three fifths of the
-genuine members on three of six seeds (issue #257).
+genuine members on three of six seeds (issue #257, measured with v0.4).
 
 ## References
 
