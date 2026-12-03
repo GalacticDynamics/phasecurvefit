@@ -51,8 +51,8 @@ The decoder's last layer is linear, so with a Gaussian likelihood and prior the
 posterior over it is Gaussian, and the Laplace approximation is exact. HMC on the
 last layer would sample the same distribution, so it was not run separately.
 Full-network HMC, VI, MC dropout, SWAG and a GP on the residuals were not run. They
-all leave the ordering, membership and $\gamma$ fixed, and the measurements below
-show that the decoder alone carries only part of the variance.
+all leave the ordering, membership and $\gamma$ fixed, and the v0.4 measurements
+below show that the decoder alone carries only part of the variance.
 
 ## Measured calibration
 
