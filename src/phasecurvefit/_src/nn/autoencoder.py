@@ -493,8 +493,8 @@ class _PhysicalFrame(eqx.Module):
     where the offset $q_{\rm loc}$ drops out, so only ``q_scale`` is stored.
 
     The fields are plain arrays, so the frame can cross the ``jit`` boundary of
-    the training loop, where the normalizer object itself cannot (it is stripped
-    from the model there).
+    the training loop. The normalizer object is stripped from the model there,
+    because it compares by identity and would make every call a cache miss.
     """
 
     q_scale: Float[Array, " D"]

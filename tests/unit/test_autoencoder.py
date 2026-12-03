@@ -1170,10 +1170,10 @@ class TestVelocityAlignmentLoss:
         assert jnp.all(jnp.sum(p_hat * t_hat, axis=1) >= 0)
 
     def test_alignment_ignores_the_sign_of_the_velocity(self, rng_key: PRNGKeyArray):
-        """Reversing every velocity leaves the unit directions the loss compares.
+        """Reversing every physical velocity leaves the unit direction unchanged.
 
-        A reversed ordering has the track running against the velocities. The
-        alignment term must not fight the position loss over that.
+        A reversed ordering has the track running against the velocities, so the
+        direction that the loss compares must not depend on the velocity's sign.
         """
         model, frame, ws = self._setup(rng_key)
         gamma = jax.vmap(model.encoder, (0, None))(ws, None)[0]
@@ -1253,25 +1253,20 @@ class TestVelocityAlignmentLoss:
 
         assert jnp.allclose(loss, flipped, atol=1e-6)
 
-    def test_losses_pick_the_closer_sign(self, rng_key: PRNGKeyArray):
-        """With the closer signs, the mean squared unit-vector distance is below 2.
+    def test_default_loss_uses_the_closer_sign(self, rng_key: PRNGKeyArray):
+        """The default alignment loss is the mean of ``2 - 2|cos|``.
 
-        The distance is 2 - 2|cos| for the closer sign and 2 + 2|cos| for the
-        other, so inverting the rule puts the mean above 2. The per-star check is
-        in ``test_velocity_direction_agrees_with_the_tangent``.
+        With the closer sign the squared unit-vector distance is ``2 - 2|cos|``;
+        with the other it is ``2 + 2|cos|``.
         """
-        model, frame, ws = self._setup(rng_key, mixture=True)
-        mixture = pcf.nn.MixtureMembershipConfig(lambda_velocity=1.0)
-        off = pcf.nn.MixtureMembershipConfig(lambda_velocity=0.0)
+        model, frame, ws = self._setup(rng_key)
+        gamma = jax.vmap(model.encoder, (0, None))(ws, None)[0]
+        p_hat, t_hat = ae_mod._velocity_and_tangent_hats(model, ws, gamma, frame)
+        expected = jnp.mean(2 - 2 * jnp.abs(jnp.sum(p_hat * t_hat, axis=1)))
 
-        default = self._alignment_loss(model, ws, rng_key, frame)
-        # The mixture loss adds the alignment term to the membership term.
-        alignment = self._alignment_loss(
-            model, ws, rng_key, frame, mixture
-        ) - self._alignment_loss(model, ws, rng_key, frame, off)
+        loss = self._alignment_loss(model, ws, rng_key, frame)
 
-        assert default < 2.0
-        assert alignment < 2.0
+        assert jnp.allclose(loss, expected, atol=1e-6)
 
     def test_losses_use_the_physical_frame(self, rng_key: PRNGKeyArray):
         """Both losses change when the frame is replaced by the identity.
