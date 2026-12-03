@@ -4,6 +4,8 @@ These tests verify that the local-flow walk works correctly with unxt Quantity i
 and that unit system information flows properly through the state tuple.
 """
 
+from typing import Any
+
 import pytest
 
 try:
@@ -19,6 +21,7 @@ import jax.tree_util as jtu
 
 import phasecurvefit as pcf
 from phasecurvefit._src.algorithm import StateMetadata
+from phasecurvefit._src.nn.autoencoder import _PhysicalFrame
 from phasecurvefit._src.strategies import KDTree
 
 pytestmark = pytest.mark.skipif(not HAS_UNXT, reason="unxt not installed")
@@ -484,3 +487,32 @@ class TestEpitrochoidExample:
         # (though not guaranteed on a small test case)
         assert jumps_no_mom >= 0
         assert jumps_with_mom >= 0
+
+
+class TestPhysicalFrame:
+    """The autoencoder's velocity-alignment frame, built from Quantity statistics."""
+
+    @staticmethod
+    def _frame(*, quantity, order=("y", "x")):
+        x = jnp.arange(5.0)
+        pos: dict[str, Any] = {k: (3 if k == "y" else 1) * x for k in order}
+        vel: dict[str, Any] = dict(pos)
+        if quantity:
+            pos = {k: u.Q(v, "kpc") for k, v in pos.items()}
+            vel = {k: u.Q(v, "kpc/Myr") for k, v in vel.items()}
+        return _PhysicalFrame.from_normalizer(pcf.nn.StandardScalerNormalizer(pos, vel))
+
+    def test_matches_the_bare_frame(self):
+        """Quantity statistics give the same frame as bare arrays."""
+        bare, quantity = self._frame(quantity=False), self._frame(quantity=True)
+
+        assert jnp.allclose(quantity.q_scale, bare.q_scale)
+        assert jnp.allclose(quantity.p_loc, bare.p_loc)
+        assert jnp.allclose(quantity.p_scale, bare.p_scale)
+
+    def test_keeps_the_component_order(self):
+        """The frame follows the normalizer's column order, not sorted key order."""
+        frame = self._frame(quantity=True)  # "y" listed first
+
+        assert jnp.allclose(frame.q_scale[0], 3 * frame.q_scale[1])
+        assert jnp.allclose(frame.p_scale[0], 3 * frame.p_scale[1])

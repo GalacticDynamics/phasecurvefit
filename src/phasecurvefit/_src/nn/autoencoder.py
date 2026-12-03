@@ -680,6 +680,10 @@ def compute_decoder_loss(
     normalized to unit length. This represents the predicted direction of the
     stream at each point.
 
+    The ``frame`` keyword maps the standardized data back to physical coordinates for
+    the alignment term. When omitted it is read off ``model.normalizer``, so a model
+    whose normalizer has been stripped, as inside the training loop, needs it passed.
+
     Membership
     ----------
     By default membership is handled by `loss_mismember`, which penalises the
