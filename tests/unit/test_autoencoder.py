@@ -1020,8 +1020,6 @@ class TestPosteriorMembership:
 class TestVelocityAlignmentLoss:
     """The Phase-3 velocity-alignment term, and the frame it is measured in."""
 
-    N = 40
-
     @staticmethod
     def _data():
         """Build a stream with a large velocity offset and unequal component spreads.
@@ -1029,7 +1027,7 @@ class TestVelocityAlignmentLoss:
         Standardizing this data rotates each velocity direction, so a comparison
         in standardized coordinates and one in physical coordinates disagree.
         """
-        n = TestVelocityAlignmentLoss.N
+        n = 40
         t = jnp.linspace(0, 1, n)
         pos = {"x": 10 * t, "y": 0.1 * t**2}
         vel = {"x": 300.0 + 5 * t, "y": 1.0 + 0.5 * t}
@@ -1040,9 +1038,6 @@ class TestVelocityAlignmentLoss:
     @staticmethod
     def _grad(model, ws, *, lambda_q, lambda_p, key, membership=None):
         n = ws.shape[0]
-        kw = {}
-        if membership is not None:
-            kw = {"membership": membership}
         return eqx.filter_grad(compute_decoder_loss)(
             model,
             ws,
@@ -1052,7 +1047,7 @@ class TestVelocityAlignmentLoss:
             lambda_p=lambda_p,
             member_threshold=0.0,
             key=key,
-            **kw,
+            membership=membership,
         )
 
     @staticmethod
@@ -1140,17 +1135,6 @@ class TestVelocityAlignmentLoss:
         assert jnp.allclose(
             t_hat, dq / jnp.linalg.norm(dq, axis=1, keepdims=True), atol=1e-5
         )
-
-    def test_frame_needs_a_normalizer(self, rng_key: PRNGKeyArray):
-        """With no normalizer and no explicit frame, the loss says what is missing."""
-        normalizer, _, _, ws = self._data()
-        model = pcf.nn.PathAutoencoder.make(
-            normalizer, gamma_range=(0.0, 1.0), key=rng_key
-        )
-        model = eqx.tree_at(lambda m: m.normalizer, model, None)
-
-        with pytest.raises(ValueError, match="normalizer"):
-            self._grad(model, ws, lambda_q=0.0, lambda_p=1.0, key=rng_key)
 
     def test_frame_from_quantity_normalizer(self):
         """A normalizer fitted on Quantities gives the same frame as bare arrays."""

@@ -493,21 +493,13 @@ class _PhysicalFrame(eqx.Module):
     p_scale: Float[Array, " D"]
 
     @classmethod
-    def from_normalizer(
-        cls, normalizer: AbstractNormalizer | None, /
-    ) -> "_PhysicalFrame":
+    def from_normalizer(cls, normalizer: AbstractNormalizer, /) -> "_PhysicalFrame":
         """Read the frame off a normalizer that is affine in each component.
 
         This holds for `StandardScalerNormalizer`. It is found by sending the
         standardized origin and the point (1, ..., 1) through
         ``normalizer.inverse_transform``.
         """
-        if normalizer is None:
-            msg = (
-                "the velocity-alignment loss needs the normalizer to compare "
-                "physical directions; pass `frame=` when `model.normalizer` is None."
-            )
-            raise ValueError(msg)
         zero = jnp.zeros((1, normalizer.n_spatial_dims))
         q0, p0 = normalizer.inverse_transform(zero, zero)
         q1, p1 = normalizer.inverse_transform(zero + 1, zero + 1)
@@ -537,18 +529,9 @@ def _velocity_and_tangent_hats(
 ) -> tuple[Float[Array, "N D"], Float[Array, "N D"]]:
     r"""Return the unit velocity $\hat{p}$ and unit decoder tangent $\hat{t}$.
 
-    Both are directions in physical coordinates, not in the standardized ones
-    the networks work in. Standardizing centers each velocity component and
-    scales each component by its own spread, which rotates a direction. So the
-    velocity is mapped back to $p = \tilde p\,s_p + \mu_p$ and the tangent
-    to $\partial q/\partial\gamma = s_q\,\partial\tilde q/\partial\gamma$,
-    each component carrying its own scale. The tangent comes from a forward-mode
-    JVP through the decoder.
-
-    $\gamma$ is held fixed (``stop_gradient``) so that the encoder cannot lower
-    the loss by moving a star along the track. Gradient does reach the decoder
-    parameters through $\partial q/\partial\gamma$: that is what pulls the
-    decoded track's direction toward the stars' velocities.
+    Both are directions in physical coordinates: standardizing rescales each
+    component differently, which rotates a direction. $\gamma$ is held fixed, so
+    the alignment term moves the decoder and gives the encoder no gradient.
     """
     D = ws.shape[1] // 2
 
@@ -703,9 +686,7 @@ def compute_decoder_loss(
         raise ValueError(msg)
     D = ws.shape[1] // 2
 
-    # The alignment term compares physical directions. In training the model's
-    # normalizer is stripped (see `train_ordering_and_track_net`), so the frame
-    # is passed in; called directly, it is read off the model's normalizer.
+    # In training the normalizer is stripped from the model, so the frame is passed in.
     if frame is None:
         frame = _PhysicalFrame.from_normalizer(model.normalizer)
 
