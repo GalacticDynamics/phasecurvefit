@@ -51,15 +51,18 @@ The decoder's last layer is linear, so with a Gaussian likelihood and prior the
 posterior over it is Gaussian, and the Laplace approximation is exact. HMC on the
 last layer would sample the same distribution, so it was not run separately.
 Full-network HMC, VI, MC dropout, SWAG and a GP on the residuals were not run. They
-all leave the ordering, membership and $\gamma$ fixed, and the measurements below
-show that the decoder alone carries only part of the variance.
+all leave the ordering, membership and $\gamma$ fixed, and the v0.4 measurements
+below show that the decoder alone carries only part of the variance.
 
 ## Measured calibration
 
 The test data are a sine-shaped arc, $x = 10 s$, $y = 2 \sin(1.5 \pi s)$, with 400
 samples, a Gaussian width of 0.2 across the track, and velocities along it. There
 were 12 independent datasets and 20 members per ensemble, with the default
-{class}`~phasecurvefit.nn.TrainingConfig`. At 46 points along the true curve, I took
+{class}`~phasecurvefit.nn.TrainingConfig` of v0.4, whose `lambda_p` ramp was
+`(1.0, 5.0)`. In v0.4 the velocity term had no gradient, and v0.5 changes both that and
+the default ramp (see [](../reference/migration/v0.4-to-v0.5.md)), so I have not
+re-measured these numbers with v0.5. At 46 points along the true curve, I took
 each member's signed offset along the true normal, and counted the true curve as
 covered when the offset 0 lay inside the central 68% or 95% of the members. The
 prototypes are in `prototypes/track_uncertainty/` in the repository.
@@ -70,7 +73,7 @@ prototypes are in `prototypes/track_uncertainty/` in the repository.
 | seed ensemble | 0.36 | 0.56 | 0.015 | 8.8 s |
 | last-layer Laplace | 0.38 | 0.66 | 0.018 | 1.9 s on top of one fit |
 
-The bootstrap row is {func}`~phasecurvefit.bootstrap_track` as it ships. The other two
+The bootstrap row is {func}`~phasecurvefit.bootstrap_track` as it shipped in v0.4. The other two
 rows were measured on an earlier version of the pipeline, before
 {func}`~phasecurvefit.fit_track` used a {class}`~phasecurvefit.som.SOMMixture` by
 default. On that version a bootstrap built from weights instead of rows covered 0.59
@@ -87,7 +90,7 @@ too narrow.
 
 ## What the bootstrap misses
 
-The bootstrap gets the variance right. Its spread at each point averaged 0.028, and
+The numbers in this section were measured with v0.4, like those above. The bootstrap gets the variance right. Its spread at each point averaged 0.028, and
 the scatter of a single fit across the 12 datasets averaged 0.030. The coverage falls
 short because of bias. The fit's mean offset from the true curve had an rms of 0.022,
 close to the spread, and it was largest where the track bends, 0.047 at $s = 0.83$,

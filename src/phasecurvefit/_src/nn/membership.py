@@ -749,8 +749,8 @@ class MixtureMembershipConfig:
     swap the classifier-style membership loss for the generative mixture model
     of Hogg, Bovy & Lang (2010), §3.
 
-    Leaving ``membership=None`` (the default) preserves the existing behaviour
-    exactly.
+    Leaving ``membership=None`` (the default) keeps the classifier-style loss, whose
+    velocity term changed in v0.5.
 
     Attributes
     ----------

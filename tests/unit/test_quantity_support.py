@@ -1,8 +1,12 @@
-"""Tests for Quantity support in the local-flow walk.
+"""Tests for Quantity support in the local-flow walk and the autoencoder's frame.
 
 These tests verify that the local-flow walk works correctly with unxt Quantity inputs
-and that unit system information flows properly through the state tuple.
+and that unit system information flows properly through the state tuple. The last
+class checks that the autoencoder's physical frame, built from a normalizer fitted on
+Quantities, matches the one built from bare arrays.
 """
+
+from typing import Any
 
 import pytest
 
@@ -19,6 +23,7 @@ import jax.tree_util as jtu
 
 import phasecurvefit as pcf
 from phasecurvefit._src.algorithm import StateMetadata
+from phasecurvefit._src.nn.autoencoder import _PhysicalFrame
 from phasecurvefit._src.strategies import KDTree
 
 pytestmark = pytest.mark.skipif(not HAS_UNXT, reason="unxt not installed")
@@ -484,3 +489,49 @@ class TestEpitrochoidExample:
         # (though not guaranteed on a small test case)
         assert jumps_no_mom >= 0
         assert jumps_with_mom >= 0
+
+
+class TestPhysicalFrame:
+    """The autoencoder's velocity-alignment frame, built from Quantity statistics."""
+
+    @staticmethod
+    def _frame(*, quantity, order=("y", "x")):
+        x = jnp.arange(5.0)
+        pos: dict[str, Any] = {k: (3 if k == "y" else 1) * x for k in order}
+        vel: dict[str, Any] = dict(pos)
+        if quantity:
+            pos = {k: u.Q(v, "kpc") for k, v in pos.items()}
+            vel = {k: u.Q(v, "kpc/Myr") for k, v in vel.items()}
+        return _PhysicalFrame.from_normalizer(pcf.nn.StandardScalerNormalizer(pos, vel))
+
+    def test_matches_the_bare_frame(self):
+        """Quantity statistics give the same frame as bare arrays."""
+        bare, quantity = self._frame(quantity=False), self._frame(quantity=True)
+
+        assert jnp.allclose(quantity.q_scale, bare.q_scale)
+        assert jnp.allclose(quantity.p_loc, bare.p_loc)
+        assert jnp.allclose(quantity.p_scale, bare.p_scale)
+
+    def test_keeps_the_component_order(self):
+        """Quantities: the frame follows the normalizer's column order, not sorted."""
+        frame = self._frame(quantity=True)  # "y" listed first
+
+        assert jnp.allclose(frame.q_scale[0], 3 * frame.q_scale[1])
+        assert jnp.allclose(frame.p_scale[0], 3 * frame.p_scale[1])
+
+    def test_mixed_compatible_units_give_the_same_direction_in_either_order(self):
+        """Compatible units of different size give one direction in either order."""
+        s = jnp.linspace(0.0, 1.0, 30)
+        q = {"x": u.Q(10 * s, "kpc"), "y": u.Q(2 * s**2, "kpc")}
+        v = {"x": u.Q(100 + 50 * s, "km/s"), "y": u.Q(20 + 30 * s, "pc/Myr")}
+
+        def direction(order):
+            qs, vs = ({k: d[k] for k in order} for d in (q, v))
+            normalizer = pcf.nn.StandardScalerNormalizer(qs, vs)
+            frame = _PhysicalFrame.from_normalizer(normalizer)
+            _, ps = normalizer.transform(qs, vs)
+            p = ps * frame.p_scale + frame.p_loc
+            p = p / jnp.linalg.norm(p, axis=1, keepdims=True)
+            return p[:, [order.index("x"), order.index("y")]]
+
+        assert jnp.allclose(direction(("x", "y")), direction(("y", "x")), atol=1e-5)

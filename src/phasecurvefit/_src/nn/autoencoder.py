@@ -20,6 +20,7 @@ import jax.random as jr
 import jax.tree as jtu
 import optax
 import plum
+import quax
 from jaxtyping import Array, Bool, Float, Int, Key, PRNGKeyArray, PyTree
 
 from jaxmore.nn import masked_mean
@@ -216,7 +217,7 @@ class EncoderDecoderTrainingConfig:
     lambda_q: float = 1.0
     """Weight for spatial reconstruction loss."""
 
-    lambda_p: tuple[float, float] = (1.0, 5.0)
+    lambda_p: tuple[float, float] = (0.1, 0.5)
     """Weight schedule (start, stop) for velocity alignment loss."""
 
     member_threshold: float = 0.5
@@ -230,8 +231,9 @@ class EncoderDecoderTrainingConfig:
     membership: MixtureMembershipConfig | None = None
     r"""Opt in to mixture-model membership (outlier rejection).
 
-    ``None`` (the default) keeps the existing classifier-style membership loss,
-    bit-for-bit. Supply a `MixtureMembershipConfig` to model the data as a
+    ``None`` (the default) keeps the existing classifier-style membership loss.
+    Its velocity term changed in v0.5 (see the v0.4 to v0.5 migration guide).
+    Supply a `MixtureMembershipConfig` to model the data as a
     stream + background mixture in the sense of Hogg, Bovy & Lang (2010), §3, so
     that membership becomes a *posterior* driven by the reconstruction residual
     rather than a label inherited from the orderer.
@@ -322,7 +324,8 @@ class TrainingConfig:
     membership: MixtureMembershipConfig | None = None
     r"""Opt in to mixture-model membership (outlier rejection).
 
-    ``None`` (the default) preserves the existing behaviour exactly. Supply a
+    ``None`` (the default) keeps the classifier-style membership path, whose
+    velocity term changed in v0.5 (see the v0.4 to v0.5 migration guide). Supply a
     `MixtureMembershipConfig` to model the field as a stream + background mixture
     (Hogg, Bovy & Lang 2010, §3) so that membership is a calibrated posterior
     driven by the distance from the fitted track.
@@ -471,31 +474,100 @@ def posterior_membership(
 
 
 def _unit_rows(x: Float[Array, "N D"], /) -> Float[Array, "N D"]:
-    """Normalise each row to unit length; zero rows stay zero."""
-    norm = jnp.linalg.norm(x, axis=1, keepdims=True)
-    nonzero = norm > 0
-    # Divide by a safe denominator so zero rows never form x / 0 (NaN).
-    return jnp.where(nonzero, x / jnp.where(nonzero, norm, 1), jnp.zeros_like(x))
+    """Normalise each row to unit length; zero rows stay zero and NaN rows stay NaN."""
+    # The norm is built by hand because `jnp.linalg.norm` has a NaN gradient at
+    # zero. The inner `where` keeps `sqrt` and the division away from 0 in the
+    # backward pass too, which matters now that the tangent carries gradient.
+    # An unguarded quotient by `optax.safe_norm` does not do this either: its
+    # forward-mode derivative at a zero row is NaN or very large, depending on
+    # `min_norm`.
+    sq = jnp.sum(jnp.square(x), axis=1, keepdims=True)
+    nonzero = sq != 0  # not `> 0`, which would turn a NaN row into a zero direction
+    return jnp.where(
+        nonzero, x / jnp.sqrt(jnp.where(nonzero, sq, 1)), jnp.zeros_like(x)
+    )
+
+
+class _PhysicalFrame(eqx.Module):
+    r"""The part of the standardization map the velocity-alignment loss needs.
+
+    Standardized and physical values are related, per component, by
+    $q = q_{\rm scale}\,\tilde q + q_{\rm loc}$ and $p = p_{\rm scale}\,\tilde p +
+    p_{\rm loc}$. The loss uses $p$ itself, so it needs both ``p_scale`` and
+    ``p_loc``. It uses $q$ only through the tangent $\partial q/\partial\gamma$,
+    where the offset $q_{\rm loc}$ drops out, so only ``q_scale`` is stored.
+
+    The fields are plain arrays, so the frame can cross the ``jit`` boundary of
+    the training loop. The normalizer object is stripped from the model there,
+    because it compares by identity, so a new one for each call would miss the jit
+    cache.
+    """
+
+    q_scale: Float[Array, " D"]
+    p_loc: Float[Array, " D"]
+    p_scale: Float[Array, " D"]
+
+    @classmethod
+    def from_normalizer(
+        cls, normalizer: AbstractNormalizer | None, /
+    ) -> "_PhysicalFrame":
+        """Read the frame off a normalizer that is affine in each component.
+
+        This holds for `StandardScalerNormalizer`. It is found by sending the
+        standardized origin and the point (1, ..., 1) through
+        ``normalizer.inverse_transform``.
+        """
+        if normalizer is None:
+            msg = (
+                "the velocity-alignment loss needs `model.normalizer` to compare "
+                "physical directions, and it is None. Give the model a normalizer; "
+                "`compute_decoder_loss` also accepts `frame=`."
+            )
+            raise ValueError(msg)
+        D = normalizer.n_spatial_dims
+        probe = jnp.array([[0.0] * D, [1.0] * D])  # the origin and (1, ..., 1)
+        qs, ps = normalizer.inverse_transform(probe, probe)
+
+        # Stacking converts every component to the first one's unit, so the frame
+        # is a vector in one common unit. Only its direction is used, and that does
+        # not depend on which common unit it is. (Components of different dimensions,
+        # such as kpc and deg, cannot be standardized together in the first place.)
+        # A `Quantity` keeps its unit as a static field, so its only leaf is the
+        # value in that unit, and a bare array is its own only leaf.
+        stack = quax.quaxify(jnp.stack)
+        q = jtu.leaves(stack(list(qs.values()), axis=1))[0]
+        p = jtu.leaves(stack(list(ps.values()), axis=1))[0]
+        return cls(q_scale=q[1] - q[0], p_loc=p[0], p_scale=p[1] - p[0])
 
 
 def _velocity_and_tangent_hats(
     model: PathAutoencoder,
     ws: Float[Array, "N TwoF"],
     gamma: Float[Array, " N"],
+    frame: _PhysicalFrame,
     /,
 ) -> tuple[Float[Array, "N D"], Float[Array, "N D"]]:
     r"""Return the unit velocity $\hat{p}$ and unit decoder tangent $\hat{t}$.
 
-    $\hat{t}$ is $\partial q / \partial \gamma$ (forward-mode JVP through the
-    decoder), normalised and gradient-stopped: it is a fixed target direction.
+    Both are directions in physical coordinates: standardizing rescales each
+    component differently, which changes a direction. $\gamma$ is held fixed, so
+    the alignment term moves the decoder and gives the encoder no gradient.
+
+    The sign of $\hat{p}$ is chosen per star to agree with $\hat{t}$, so the term
+    measures how parallel the two are. The direction in which $\gamma$ runs is
+    arbitrary for many orderings, and a track that runs against the velocities
+    is as good a fit as one that runs along them.
     """
     D = ws.shape[1] // 2
 
     def tangent(g: FSz0) -> Float[Array, " D"]:
         return jax.jvp(model.decoder, (g,), (jnp.ones_like(g),))[1]
 
-    dq_dgamma = jax.vmap(tangent)(jax.lax.stop_gradient(gamma))
-    return _unit_rows(ws[:, D:]), _unit_rows(jax.lax.stop_gradient(dq_dgamma))
+    dq_dgamma = jax.vmap(tangent)(jax.lax.stop_gradient(gamma)) * frame.q_scale
+    ps = ws[:, D:] * frame.p_scale + frame.p_loc
+    p_hat, t_hat = _unit_rows(ps), _unit_rows(dq_dgamma)
+    sign = jnp.where(jnp.sum(p_hat * t_hat, axis=1, keepdims=True) < 0, -1.0, 1.0)
+    return sign * p_hat, t_hat
 
 
 def _mixture_decoder_loss(
@@ -510,6 +582,7 @@ def _mixture_decoder_loss(
     log_bg_density: float,
     sigma_ceil: FSz0,
     rampup: FSz0,
+    frame: _PhysicalFrame,
     key: PRNGKeyArray,
 ) -> FSz0:
     r"""Mixture-model loss: reconstruction, membership, and width, jointly.
@@ -566,7 +639,7 @@ def _mixture_decoder_loss(
         return nll
 
     # ---- velocity alignment, weighted by posterior membership ----
-    ps_hat, t_hat = _velocity_and_tangent_hats(model, ws, gamma)
+    ps_hat, t_hat = _velocity_and_tangent_hats(model, ws, gamma, frame)
 
     sq_tangent = jnp.sum(jnp.square(t_hat - ps_hat), axis=1)
 
@@ -595,6 +668,7 @@ def compute_decoder_loss(
     log_bg_density: float = 0.0,
     sigma_ceil: FSz0 | float = 1.0,
     rampup: FSz0 | float = 1.0,
+    frame: _PhysicalFrame | None = None,
 ) -> FSz0:
     r"""Compute the Phase 3 (joint encoder + decoder) loss.
 
@@ -604,12 +678,20 @@ def compute_decoder_loss(
     The loss combines two terms:
 
     1. Spatial reconstruction: L2 distance between measured and predicted positions
-    2. Velocity alignment: Alignment between velocity direction and decoder tangent
+    2. Velocity alignment: Alignment (up to sign) between velocity direction and
+       decoder tangent, both as directions in physical coordinates (see
+       `_velocity_and_tangent_hats`). Gradient reaches the decoder through the
+       tangent; $\gamma$ is held fixed there, so the encoder gets none from this
+       term.
 
     The decoder tangent $\hat{t}$ is computed from $\frac{\partial q}{\partial
     \gamma}$, the Jacobian of the decoder output with respect to $\gamma$,
     normalized to unit length. This represents the predicted direction of the
     stream at each point.
+
+    The ``frame`` keyword maps the standardized data back to physical coordinates for
+    the alignment term. When omitted it is read off ``model.normalizer``, so a model
+    whose normalizer has been stripped, as inside the training loop, needs it passed.
 
     Membership
     ----------
@@ -635,6 +717,10 @@ def compute_decoder_loss(
         raise ValueError(msg)
     D = ws.shape[1] // 2
 
+    # In training the normalizer is stripped from the model, so the frame is passed in.
+    if frame is None:
+        frame = _PhysicalFrame.from_normalizer(model.normalizer)
+
     # ---- opt-in: generative mixture membership (Hogg, Bovy & Lang 2010, §3) ----
     if membership is not None:
         return _mixture_decoder_loss(
@@ -647,6 +733,7 @@ def compute_decoder_loss(
             log_bg_density=log_bg_density,
             sigma_ceil=jnp.asarray(sigma_ceil, dtype=float),
             rampup=jnp.asarray(rampup, dtype=float),
+            frame=frame,
             key=key,
         )
 
@@ -678,7 +765,7 @@ def compute_decoder_loss(
     # on an empty mask -- which would poison the epoch loss. See `_path_loss`.
     member_mask = mask & is_member
 
-    ps_hat, t_hat = _velocity_and_tangent_hats(model, ws, gamma_predict)
+    ps_hat, t_hat = _velocity_and_tangent_hats(model, ws, gamma_predict, frame)
 
     def _path_loss() -> FSz0:
         return decoder_loss(
@@ -770,7 +857,7 @@ class PathAutoencoderTrainer(EqxScanTrainer):
 
     """
 
-    lambda_p_range: tuple[float, float] = (1.0, 5.0)
+    lambda_p_range: tuple[float, float] = EncoderDecoderTrainingConfig.lambda_p
     """``(start, stop)`` for the $\\lambda_p$ ramp."""
 
     membership: MixtureMembershipConfig | None = None
@@ -933,8 +1020,10 @@ def train_ordering_and_track_net(
 
     # The normalizer is a plain object that compares by identity, so inside
     # the jitted training loop it would make every call a cache miss. Training
-    # works on normalized data and never uses it; put it back afterwards.
+    # works on normalized data, and the loss needs only the `frame` of arrays
+    # built from the normalizer; the normalizer itself is put back afterwards.
     normalizer = model.normalizer
+    frame = _PhysicalFrame.from_normalizer(normalizer)
     model = eqx.tree_at(lambda m: m.normalizer, model, None)
 
     trainer = PathAutoencoderTrainer(
@@ -946,6 +1035,7 @@ def train_ordering_and_track_net(
             member_threshold=config.member_threshold,
             membership=membership,
             log_bg_density=log_bg_density,
+            frame=frame,
         ),
         loss_agg_fn=masked_mean,
         filter_spec=filter_spec,

@@ -107,7 +107,7 @@ config = pcf.nn.TrainingConfig(
     batch_size=100,
     lambda_prob=1.0,  # membership loss weight
     lambda_q=1.0,  # spatial reconstruction loss weight
-    lambda_p=(1.0, 150.0),  # velocity alignment weight, ramped over phase 3
+    lambda_p=(0.1, 0.5),  # velocity alignment weight, ramped over phase 3
     show_pbar=False,
 )
 result, _, losses = pcf.nn.train_autoencoder(
@@ -116,7 +116,9 @@ result, _, losses = pcf.nn.train_autoencoder(
 ```
 
 - `lambda_p` is the `(start, stop)` of the velocity-alignment ramp in the joint
-  phase. A higher stop value, 100 to 150, enforces stronger alignment.
+  phase. Larger values weight the velocity term more. On the mock stream of the
+  [migration guide](../reference/migration/v0.4-to-v0.5.md), the ramps `(0.3, 1.5)`
+  and `(1.0, 5.0)` also moved the track away from the stars. The defaults are `(0.1, 0.5)`.
 - `n_epochs_encoder` defaults to 800. A few hundred gives a quicker, rougher fit.
 - `batch_size`: larger batches are more stable but use more memory.
 

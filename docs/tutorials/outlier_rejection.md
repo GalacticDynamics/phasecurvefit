@@ -435,7 +435,8 @@ membership = pcf.nn.MixtureMembershipConfig(
     sigma_ceiling=(0.5, 0.1),  # anneal the width ceiling down
     warmup_frac=0.3,  # fit the track before rejecting anything
 )
-# 500 joint epochs, down from 1000 to keep this page fast, flag the same stars.
+# 500 joint epochs, down from 1000 to keep this page fast, flagged the same stars
+# with v0.4.
 config = pcf.nn.TrainingConfig(n_epochs_both=500, membership=membership)
 result, opt_states, losses = pcf.nn.train_autoencoder(
     model, walkresult, config=config, key=train_key
@@ -452,7 +453,7 @@ print(f"outliers flagged (posterior < 0.5): {int((~members[out]).sum())}/{N_OUTL
 print(f"genuine members wrongly cut       : {int((~members[~out]).sum())}/{N_MEMBER}")
 ```
 
-Leaving `membership=None` (the default) preserves the existing behaviour exactly.
+Leaving `membership=None` (the default) keeps the three-phase classifier path. Its velocity term changed in v0.5 (see the [migration guide](../reference/migration/v0.4-to-v0.5.md)).
 
 See the [outlier-rejection explanation](../explanation/outliers.md) for the full argument, and Hogg, Bovy & Lang (2010),
 [arXiv:1008.4686](https://arxiv.org/abs/1008.4686), §3 for the statistics.
