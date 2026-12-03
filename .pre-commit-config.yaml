@@ -142,7 +142,7 @@ repos:
         # interpreter cannot install this hook. Pinned to the repository's own
         # Python (.python-version).
         language_version: python3.12
-        additional_dependencies: ["graphifyy==0.9.119"]
+        additional_dependencies: ["graphifyy==0.9.125"]
         # PYTHONHASHSEED=0 pins community numbering; --force makes the rebuild
         # full rather than incremental, so it matches a fresh-clone build.
         entry: env PYTHONHASHSEED=0 graphify update . --force
