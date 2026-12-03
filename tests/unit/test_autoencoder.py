@@ -1131,22 +1131,15 @@ class TestVelocityAlignmentLoss:
         diff = jax.tree.map(lambda a, b: a - b, with_vel.decoder, without.decoder)
         assert self._norm(diff) > 0
 
-    def test_directions_are_physical(self, rng_key: PRNGKeyArray):
-        """Both unit directions are those of the physical vectors."""
-        _, _, vel, _ = self._data()
-        model, frame, ws = self._setup(rng_key)
+    @staticmethod
+    def _physical_directions(model, vel, gamma):
+        """Return unit velocity and unit tangent, computed without the frame.
+
+        The tangent is the decoder's ``dq/dgamma`` pushed through the normalizer's
+        ``inverse_transform``.
+        """
         normalizer = model.normalizer
-        gamma = jax.vmap(model.encoder, (0, None))(ws, None)[0]
 
-        p_hat, t_hat = ae_mod._velocity_and_tangent_hats(model, ws, gamma, frame)
-
-        # Velocity: parallel to the actual (uncentered) velocity, up to the sign
-        # chosen to agree with the tangent.
-        v = jnp.stack([vel["x"], vel["y"]], axis=1)
-        v_hat = v / jnp.linalg.norm(v, axis=1, keepdims=True)
-        assert jnp.allclose(jnp.abs(jnp.sum(p_hat * v_hat, axis=1)), 1.0, atol=1e-5)
-
-        # Tangent: dq/dgamma of the decoder, pushed through the inverse transform.
         def physical_q(g):
             q_norm = model.decoder(g)[None]
             q, _ = normalizer.inverse_transform(q_norm, jnp.zeros_like(q_norm))
@@ -1155,10 +1148,38 @@ class TestVelocityAlignmentLoss:
         def tangent(g):
             return jax.jvp(physical_q, (g,), (jnp.ones_like(g),))[1]
 
+        v = jnp.stack([vel["x"], vel["y"]], axis=1)
         dq = jax.vmap(tangent)(gamma)
-        assert jnp.allclose(
-            t_hat, dq / jnp.linalg.norm(dq, axis=1, keepdims=True), atol=1e-5
+        return (
+            v / jnp.linalg.norm(v, axis=1, keepdims=True),
+            dq / jnp.linalg.norm(dq, axis=1, keepdims=True),
         )
+
+    def test_directions_are_physical(self, rng_key: PRNGKeyArray):
+        """Both unit directions are those of the physical vectors."""
+        _, _, vel, _ = self._data()
+        model, frame, ws = self._setup(rng_key)
+        gamma = jax.vmap(model.encoder, (0, None))(ws, None)[0]
+        v_hat, dq_hat = self._physical_directions(model, vel, gamma)
+
+        p_hat, t_hat = ae_mod._velocity_and_tangent_hats(model, ws, gamma, frame)
+
+        # The velocity is parallel to the actual one, up to the sign chosen to
+        # agree with the tangent.
+        assert jnp.allclose(jnp.abs(jnp.sum(p_hat * v_hat, axis=1)), 1.0, atol=1e-5)
+        assert jnp.allclose(t_hat, dq_hat, atol=1e-5)
+
+    def test_default_loss_is_the_physical_alignment(self, rng_key: PRNGKeyArray):
+        """The default loss is the mean ``2 - 2|cos|`` of the physical vectors."""
+        _, _, vel, _ = self._data()
+        model, frame, ws = self._setup(rng_key)
+        gamma = jax.vmap(model.encoder, (0, None))(ws, None)[0]
+        v_hat, dq_hat = self._physical_directions(model, vel, gamma)
+        expected = jnp.mean(2 - 2 * jnp.abs(jnp.sum(v_hat * dq_hat, axis=1)))
+
+        loss = self._alignment_loss(model, ws, rng_key, frame)
+
+        assert jnp.allclose(loss, expected, atol=1e-5)
 
     def test_velocity_direction_agrees_with_the_tangent(self, rng_key: PRNGKeyArray):
         """The sign of each velocity direction is the one closer to the tangent."""
@@ -1268,11 +1289,13 @@ class TestVelocityAlignmentLoss:
 
         assert jnp.allclose(loss, expected, atol=1e-6)
 
-    def test_losses_use_the_physical_frame(self, rng_key: PRNGKeyArray):
-        """Both losses change when the frame is replaced by the identity.
+    def test_mixture_loss_depends_on_the_frame(self, rng_key: PRNGKeyArray):
+        """The mixture loss changes when the frame is replaced by the identity.
 
-        The test data have a large velocity offset and unequal spreads, so
-        standardized and physical directions differ.
+        This only shows that the mixture loss reads the frame. The test data have a
+        large velocity offset and unequal spreads, so the two frames differ. That
+        the default loss uses the right frame is
+        ``test_default_loss_is_the_physical_alignment``.
         """
         model, frame, ws = self._setup(rng_key, mixture=True)
         identity = ae_mod._PhysicalFrame(
@@ -1296,7 +1319,6 @@ class TestVelocityAlignmentLoss:
             )
 
         mixture = pcf.nn.MixtureMembershipConfig(lambda_velocity=1.0)
-        assert not jnp.allclose(loss(frame, None), loss(identity, None))
         assert not jnp.allclose(loss(frame, mixture), loss(identity, mixture))
 
     def test_unit_rows_values(self):
@@ -1335,7 +1357,7 @@ class TestVelocityAlignmentLoss:
         assert jnp.allclose(seen[0], frame.p_scale)
 
     def test_unit_rows_gradient_is_finite_at_zero(self):
-        """A zero row has a finite gradient, so a flat tangent cannot give NaN."""
+        """A zero row has a finite gradient in `_unit_rows`."""
         rows = jnp.array([[0.0, 0.0], [1.0, 2.0]])
         grad = jax.grad(lambda s: jnp.sum(ae_mod._unit_rows(s * rows)))(1.0)
 
