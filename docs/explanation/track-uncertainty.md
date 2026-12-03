@@ -59,7 +59,10 @@ show that the decoder alone carries only part of the variance.
 The test data are a sine-shaped arc, $x = 10 s$, $y = 2 \sin(1.5 \pi s)$, with 400
 samples, a Gaussian width of 0.2 across the track, and velocities along it. There
 were 12 independent datasets and 20 members per ensemble, with the default
-{class}`~phasecurvefit.nn.TrainingConfig`. At 46 points along the true curve, I took
+{class}`~phasecurvefit.nn.TrainingConfig` of v0.4, whose `lambda_p` ramp was
+`(1.0, 5.0)`. In v0.4 the velocity term had no gradient, and v0.5 changes both that and
+the default ramp (see [](../reference/migration/v0.4-to-v0.5.md)), so I have not
+re-measured these numbers with v0.5. At 46 points along the true curve, I took
 each member's signed offset along the true normal, and counted the true curve as
 covered when the offset 0 lay inside the central 68% or 95% of the members. The
 prototypes are in `prototypes/track_uncertainty/` in the repository.
