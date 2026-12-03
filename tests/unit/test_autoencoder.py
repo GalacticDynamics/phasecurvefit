@@ -1498,3 +1498,48 @@ class TestVelocityAlignmentLoss:
 
         assert jnp.allclose(frame.q_scale[0], 3 * frame.q_scale[1])
         assert jnp.allclose(frame.p_scale[0], 3 * frame.p_scale[1])
+
+    @staticmethod
+    def _squared_normalizer(*, squared):
+        """Build a scaler whose ``squared`` component "y" is quadratic."""
+        x = jnp.arange(5.0)
+        pos, vel = {"x": x, "y": 3 * x}, {"x": x, "y": 3 * x}
+
+        class Squared(pcf.nn.StandardScalerNormalizer):
+            def inverse_transform(self, qs, ps):
+                out_qs, out_ps = super().inverse_transform(qs, ps)
+                out = {"q": out_qs, "p": out_ps}[squared]
+                out["y"] = out["y"] ** 2
+                return out_qs, out_ps
+
+        return Squared(pos, vel)
+
+    @pytest.mark.parametrize("squared", ["q", "p"])
+    def test_frame_rejects_a_normalizer_that_is_not_affine(self, squared):
+        """A normalizer that is not affine in a component raises, and names it."""
+        normalizer = self._squared_normalizer(squared=squared)
+
+        with pytest.raises(ValueError, match="not affine"):
+            ae_mod._PhysicalFrame.from_normalizer(normalizer)
+
+    def test_frame_accepts_an_affine_normalizer_with_a_large_offset(self):
+        """A large offset costs digits but is not a deviation from a line."""
+        x = jnp.arange(5.0)
+        pos, vel = {"x": 1e6 + x, "y": 3 * x}, {"x": 1e5 + x, "y": -3 * x}
+
+        frame = ae_mod._PhysicalFrame.from_normalizer(
+            pcf.nn.StandardScalerNormalizer(pos, vel)
+        )
+
+        assert jnp.allclose(frame.p_loc[0], 1e5 + 2, rtol=1e-6)
+
+    def test_frame_check_is_skipped_under_a_trace(self):
+        """With traced statistics the values are not concrete, so nothing raises."""
+        x = jnp.arange(5.0)
+
+        @jax.jit
+        def q_scale(x):
+            normalizer = pcf.nn.StandardScalerNormalizer({"x": x}, {"x": x})
+            return ae_mod._PhysicalFrame.from_normalizer(normalizer).q_scale
+
+        assert jnp.allclose(q_scale(x), jnp.std(x))
