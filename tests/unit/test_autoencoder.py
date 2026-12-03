@@ -1321,6 +1321,19 @@ class TestVelocityAlignmentLoss:
         mixture = pcf.nn.MixtureMembershipConfig(lambda_velocity=1.0)
         assert not jnp.allclose(loss(frame, mixture), loss(identity, mixture))
 
+    def test_zero_tangent_gives_finite_gradients(self, rng_key: PRNGKeyArray):
+        """A decoder with a zero tangent leaves the alignment loss finite."""
+        model, frame, ws = self._setup(rng_key)
+        zeros = jax.tree.map(
+            lambda x: jnp.zeros_like(x) if eqx.is_array(x) else x, model.decoder
+        )
+        model = eqx.tree_at(lambda m: m.decoder, model, zeros)
+
+        grads = self._grad(model, ws, lambda_q=0.0, lambda_p=1.0, key=rng_key)
+
+        leaves = [x for x in jax.tree.leaves(grads) if eqx.is_array(x)]
+        assert all(jnp.all(jnp.isfinite(x)) for x in leaves)
+
     def test_unit_rows_values(self):
         """Non-zero rows get unit length and zero rows stay zero."""
         rows = jnp.array([[0.0, 0.0], [3.0, 4.0]])
