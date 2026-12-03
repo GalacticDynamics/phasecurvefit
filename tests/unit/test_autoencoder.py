@@ -1369,11 +1369,19 @@ class TestVelocityAlignmentLoss:
             assert jnp.allclose(got, want)
 
     def test_unit_rows_gradient_is_finite_at_zero(self):
-        """A zero row has a finite gradient in `_unit_rows`."""
-        rows = jnp.array([[0.0, 0.0], [1.0, 2.0]])
-        grad = jax.grad(lambda s: jnp.sum(ae_mod._unit_rows(s * rows)))(1.0)
+        """The Jacobian of `_unit_rows` at a zero row is finite in both modes.
 
-        assert jnp.isfinite(grad)
+        Reverse mode catches `jnp.linalg.norm` and forward mode catches
+        `optax.safe_norm`, which are NaN in one mode each.
+        """
+        rows = jnp.array([[0.0, 0.0], [1.0, 2.0]])
+
+        reverse = jax.jacrev(ae_mod._unit_rows)(rows)
+        forward = jax.jacfwd(ae_mod._unit_rows)(rows)
+
+        assert jnp.all(jnp.isfinite(reverse))
+        assert jnp.all(jnp.isfinite(forward))
+        assert jnp.all(forward[0] == 0)
 
     def test_frame_needs_a_normalizer(self, rng_key: PRNGKeyArray):
         """With no normalizer and no explicit frame, the loss says what is missing."""
