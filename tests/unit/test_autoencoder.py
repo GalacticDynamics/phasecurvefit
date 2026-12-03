@@ -1055,17 +1055,21 @@ class TestVelocityAlignmentLoss:
     def _norm(tree) -> float:
         return float(optax.global_norm(eqx.filter(tree, eqx.is_array)))
 
-    @staticmethod
-    def _mixture_model(normalizer, key):
-        """Build an autoencoder with a width net, for the mixture loss."""
+    def _setup(self, key, *, mixture=False):
+        """Return a model, the frame of its normalizer and the standardized data.
+
+        With ``mixture=True`` the model has a width net, for the mixture loss.
+        """
+        normalizer, _, _, ws = self._data()
         model = pcf.nn.PathAutoencoder.make(normalizer, gamma_range=(0.0, 1.0), key=key)
-        membership = pcf.nn.MixtureMembershipConfig(lambda_velocity=1.0)
-        return eqx.tree_at(
-            lambda m: m.width,
-            model,
-            membership.make_width_net(key=key),
-            is_leaf=lambda x: x is None,
-        )
+        if mixture:
+            model = eqx.tree_at(
+                lambda m: m.width,
+                model,
+                pcf.nn.MixtureMembershipConfig().make_width_net(key=key),
+                is_leaf=lambda x: x is None,
+            )
+        return model, ae_mod._PhysicalFrame.from_normalizer(normalizer), ws
 
     @staticmethod
     def _flipped(frame):
@@ -1079,28 +1083,21 @@ class TestVelocityAlignmentLoss:
         ``lambda_p`` only rescaled the position loss and the alignment term was
         a constant.
         """
-        normalizer, _, _, ws = self._data()
-        model = pcf.nn.PathAutoencoder.make(
-            normalizer, gamma_range=(0.0, 1.0), key=rng_key
-        )
+        model, _, ws = self._setup(rng_key)
         grads = self._grad(model, ws, lambda_q=0.0, lambda_p=1.0, key=rng_key)
 
         assert self._norm(grads.decoder) > 0
 
     def test_alignment_does_not_move_the_encoder(self, rng_key: PRNGKeyArray):
         """``gamma`` is held fixed, so the alignment term gives the encoder nothing."""
-        normalizer, _, _, ws = self._data()
-        model = pcf.nn.PathAutoencoder.make(
-            normalizer, gamma_range=(0.0, 1.0), key=rng_key
-        )
+        model, _, ws = self._setup(rng_key)
         grads = self._grad(model, ws, lambda_q=0.0, lambda_p=1.0, key=rng_key)
 
         assert self._norm(grads.encoder) == 0
 
     def test_mixture_alignment_does_not_move_the_encoder(self, rng_key: PRNGKeyArray):
         """In the mixture loss too, the alignment term gives the encoder nothing."""
-        normalizer, _, _, ws = self._data()
-        model = self._mixture_model(normalizer, rng_key)
+        model, _, ws = self._setup(rng_key, mixture=True)
         on = pcf.nn.MixtureMembershipConfig(lambda_velocity=1.0)
         off = pcf.nn.MixtureMembershipConfig(lambda_velocity=0.0)
 
@@ -1120,8 +1117,7 @@ class TestVelocityAlignmentLoss:
 
     def test_alignment_gives_decoder_gradient_mixture(self, rng_key: PRNGKeyArray):
         """The mixture loss's alignment term reaches the decoder too."""
-        normalizer, _, _, ws = self._data()
-        model = self._mixture_model(normalizer, rng_key)
+        model, _, ws = self._setup(rng_key, mixture=True)
         membership = pcf.nn.MixtureMembershipConfig(lambda_velocity=1.0)
         off = pcf.nn.MixtureMembershipConfig(lambda_velocity=0.0)
 
@@ -1137,12 +1133,10 @@ class TestVelocityAlignmentLoss:
 
     def test_directions_are_physical(self, rng_key: PRNGKeyArray):
         """Both unit directions are those of the physical vectors."""
-        normalizer, pos, vel, ws = self._data()
-        model = pcf.nn.PathAutoencoder.make(
-            normalizer, gamma_range=(0.0, 1.0), key=rng_key
-        )
+        _, _, vel, _ = self._data()
+        model, frame, ws = self._setup(rng_key)
+        normalizer = model.normalizer
         gamma = jax.vmap(model.encoder, (0, None))(ws, None)[0]
-        frame = ae_mod._PhysicalFrame.from_normalizer(normalizer)
 
         p_hat, t_hat = ae_mod._velocity_and_tangent_hats(model, ws, gamma, frame)
 
@@ -1168,12 +1162,8 @@ class TestVelocityAlignmentLoss:
 
     def test_velocity_direction_agrees_with_the_tangent(self, rng_key: PRNGKeyArray):
         """The sign of each velocity direction is the one closer to the tangent."""
-        normalizer, _, _, ws = self._data()
-        model = pcf.nn.PathAutoencoder.make(
-            normalizer, gamma_range=(0.0, 1.0), key=rng_key
-        )
+        model, frame, ws = self._setup(rng_key)
         gamma = jax.vmap(model.encoder, (0, None))(ws, None)[0]
-        frame = ae_mod._PhysicalFrame.from_normalizer(normalizer)
 
         p_hat, t_hat = ae_mod._velocity_and_tangent_hats(model, ws, gamma, frame)
 
@@ -1185,12 +1175,8 @@ class TestVelocityAlignmentLoss:
         A reversed ordering has the track running against the velocities. The
         alignment term must not fight the position loss over that.
         """
-        normalizer, _, _, ws = self._data()
-        model = pcf.nn.PathAutoencoder.make(
-            normalizer, gamma_range=(0.0, 1.0), key=rng_key
-        )
+        model, frame, ws = self._setup(rng_key)
         gamma = jax.vmap(model.encoder, (0, None))(ws, None)[0]
-        frame = ae_mod._PhysicalFrame.from_normalizer(normalizer)
         flipped = self._flipped(frame)
 
         p_hat, _ = ae_mod._velocity_and_tangent_hats(model, ws, gamma, frame)
@@ -1202,10 +1188,8 @@ class TestVelocityAlignmentLoss:
         self, rng_key: PRNGKeyArray
     ):
         """The mixture loss is unchanged when every physical velocity is reversed."""
-        normalizer, _, _, ws = self._data()
-        model = self._mixture_model(normalizer, rng_key)
+        model, frame, ws = self._setup(rng_key, mixture=True)
         membership = pcf.nn.MixtureMembershipConfig(lambda_velocity=1.0)
-        frame = ae_mod._PhysicalFrame.from_normalizer(normalizer)
         flipped = self._flipped(frame)
 
         def loss(f):
@@ -1226,11 +1210,7 @@ class TestVelocityAlignmentLoss:
 
     def test_explicit_frame_replaces_the_normalizer(self, rng_key: PRNGKeyArray):
         """An explicit frame is used in place of the stripped normalizer."""
-        normalizer, _, _, ws = self._data()
-        model = pcf.nn.PathAutoencoder.make(
-            normalizer, gamma_range=(0.0, 1.0), key=rng_key
-        )
-        frame = ae_mod._PhysicalFrame.from_normalizer(normalizer)
+        model, frame, ws = self._setup(rng_key)
         stripped = eqx.tree_at(lambda m: m.normalizer, model, None)
 
         def loss(m, **kw):
@@ -1266,11 +1246,7 @@ class TestVelocityAlignmentLoss:
 
     def test_default_loss_ignores_the_sign_of_the_velocity(self, rng_key: PRNGKeyArray):
         """The default loss is unchanged when every physical velocity is reversed."""
-        normalizer, _, _, ws = self._data()
-        model = pcf.nn.PathAutoencoder.make(
-            normalizer, gamma_range=(0.0, 1.0), key=rng_key
-        )
-        frame = ae_mod._PhysicalFrame.from_normalizer(normalizer)
+        model, frame, ws = self._setup(rng_key)
 
         loss = self._alignment_loss(model, ws, rng_key, frame)
         flipped = self._alignment_loss(model, ws, rng_key, self._flipped(frame))
@@ -1284,9 +1260,7 @@ class TestVelocityAlignmentLoss:
         other, so inverting the rule puts the mean above 2. The per-star check is
         in ``test_velocity_direction_agrees_with_the_tangent``.
         """
-        normalizer, _, _, ws = self._data()
-        model = self._mixture_model(normalizer, rng_key)
-        frame = ae_mod._PhysicalFrame.from_normalizer(normalizer)
+        model, frame, ws = self._setup(rng_key, mixture=True)
         mixture = pcf.nn.MixtureMembershipConfig(lambda_velocity=1.0)
         off = pcf.nn.MixtureMembershipConfig(lambda_velocity=0.0)
 
@@ -1305,9 +1279,7 @@ class TestVelocityAlignmentLoss:
         The test data have a large velocity offset and unequal spreads, so
         standardized and physical directions differ.
         """
-        normalizer, _, _, ws = self._data()
-        model = self._mixture_model(normalizer, rng_key)
-        frame = ae_mod._PhysicalFrame.from_normalizer(normalizer)
+        model, frame, ws = self._setup(rng_key, mixture=True)
         identity = ae_mod._PhysicalFrame(
             jnp.ones_like(frame.q_scale),
             jnp.zeros_like(frame.p_loc),
@@ -1344,10 +1316,7 @@ class TestVelocityAlignmentLoss:
         self, rng_key: PRNGKeyArray, monkeypatch: pytest.MonkeyPatch
     ):
         """The training loop hands the loss the frame of the model's normalizer."""
-        normalizer, _, _, ws = self._data()
-        model = pcf.nn.PathAutoencoder.make(
-            normalizer, gamma_range=(0.0, 1.0), key=rng_key
-        )
+        model, frame, ws = self._setup(rng_key)
         seen = []
         real = compute_decoder_loss
 
@@ -1367,7 +1336,6 @@ class TestVelocityAlignmentLoss:
             model, ws, mask=jnp.ones(len(ws), dtype=bool), config=config, key=rng_key
         )
 
-        frame = ae_mod._PhysicalFrame.from_normalizer(normalizer)
         assert seen
         assert jnp.allclose(seen[0], frame.p_scale)
 
@@ -1380,10 +1348,7 @@ class TestVelocityAlignmentLoss:
 
     def test_frame_needs_a_normalizer(self, rng_key: PRNGKeyArray):
         """With no normalizer and no explicit frame, the loss says what is missing."""
-        normalizer, _, _, ws = self._data()
-        model = pcf.nn.PathAutoencoder.make(
-            normalizer, gamma_range=(0.0, 1.0), key=rng_key
-        )
+        model, _, ws = self._setup(rng_key)
         model = eqx.tree_at(lambda m: m.normalizer, model, None)
 
         with pytest.raises(ValueError, match="normalizer"):
