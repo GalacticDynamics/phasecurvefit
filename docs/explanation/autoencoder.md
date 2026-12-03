@@ -79,8 +79,9 @@ Two things guard against this.
   it leaves out none of the 1071 pixels.
 
 The table gives the largest distance from the track over `track_range` to the true
-curve, for two training seeds, with default training settings, measured with and
-without `outlier_mixture`. The last three rows are
+curve, for two training seeds, with the default training settings of v0.4 (not
+re-measured with v0.5, see [](../reference/migration/v0.4-to-v0.5.md)), measured with
+and without `outlier_mixture`. The last three rows are
 one sine-shaped stream of 420 samples with 4% interlopers, at three widths.
 
 | stream | without the outlier mixture | with it (default) | interlopers left out |

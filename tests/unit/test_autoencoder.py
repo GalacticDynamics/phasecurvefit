@@ -1289,6 +1289,31 @@ class TestVelocityAlignmentLoss:
 
         assert jnp.allclose(loss, expected, atol=1e-6)
 
+    @pytest.mark.parametrize("mixture", [False, True], ids=["default", "mixture"])
+    def test_losses_pass_the_frame_to_the_directions(
+        self,
+        rng_key: PRNGKeyArray,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        mixture: bool,
+    ):
+        """Each loss hands the frame it was given to `_velocity_and_tangent_hats`."""
+        model, frame, ws = self._setup(rng_key, mixture=mixture)
+        seen = []
+        real = ae_mod._velocity_and_tangent_hats
+
+        def spy(model, ws, gamma, frame, /):
+            seen.append(frame)
+            return real(model, ws, gamma, frame)
+
+        monkeypatch.setattr(ae_mod, "_velocity_and_tangent_hats", spy)
+        membership = pcf.nn.MixtureMembershipConfig() if mixture else None
+
+        self._alignment_loss(model, ws, rng_key, frame, membership)
+
+        assert len(seen) == 1
+        assert seen[0] is frame
+
     def test_mixture_loss_depends_on_the_frame(self, rng_key: PRNGKeyArray):
         """The mixture loss changes when the frame is replaced by the identity.
 
