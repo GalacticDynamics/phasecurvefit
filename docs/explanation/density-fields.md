@@ -177,8 +177,8 @@ ends.
 For a curve blurred by a symmetric kernel, the line density at the true end is half
 its value just inside, so this finds the end. A mask made by thickening a curve has a
 cap past each end that holds real weight, and the half-density point falls partway
-into it. On the tutorial's image the wide end stops 0.33 past the true end, where the
-cap reaches 0.7 past the curve. The image alone can't tell a short curve with a cap
+into it. On the tutorial's image the wide end stops 0.33 past the true end (measured with
+v0.4), where the cap reaches 0.7 past the curve. The image alone can't tell a short curve with a cap
 from a longer, blurrier one, so the user has to say which it is.
 
 `TrainingConfig(track_ends="mask")` says the image is a mask. A curve thickened to

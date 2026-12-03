@@ -32,7 +32,7 @@ autoencoder, from Appendix A.2 of Nibauer et al. (2022), fills both gaps.
    consistent with the samples' motion.
    The two directions are compared as physical vectors: the loss undoes the
    standardization first, because centering and rescaling each velocity component
-   would otherwise rotate them. The comparison ignores the sign of the velocity, so
+   would otherwise change their directions. The comparison ignores the sign of the velocity, so
    it does not matter which way $\gamma$ runs along the stream. The ordering
    parameter is held fixed in this term, so it moves the decoder and leaves the
    encoder alone.
@@ -74,10 +74,10 @@ Two things guard against this.
   `outlier_mixture=SOMMixture()` ([](som.md)). A sample the mixture calls background
   is left out of the ordering, so the encoder learns it as a non-member and the track
   has no reason to reach for it. On the gapped stream this left out 13 of the 16
-  interlopers and none of the 404 members. It is on by default. Samples that fill
+  interlopers and none of the 404 members (measured with v0.4). It is on by default. Samples that fill
   their own bounding box, as a mask or an image does, look like background to it,
   but a fit that calls most samples background keeps them all, so on a filled mask
-  it leaves out none of the 1071 pixels.
+  it leaves out none of the 1071 pixels (also measured with v0.4).
 
 The table gives the largest distance from the track over `track_range` to the true
 curve, for two training seeds, with the default training settings of v0.4 (not
@@ -92,8 +92,8 @@ one sine-shaped stream of 420 samples with 4% interlopers, at three widths.
 | width 0.3 | 0.64, 0.60 | 0.14, 0.14 | 11 of 16 |
 | width 1.0 | 1.11, 1.51 | 2.39, 1.76 | 4 of 16 |
 
-With the mixture, every sample of the loop stayed in the ordering, and so did every
-member of the sine streams except one on the widest. On the widest stream the
+With the mixture, in the v0.4 runs of the table, every sample of the loop stayed in the
+ordering, and so did every member of the sine streams except one on the widest. On the widest stream the
 interlopers sit among the members, the mixture left out only 4, and the track strayed
 further than without it.
 

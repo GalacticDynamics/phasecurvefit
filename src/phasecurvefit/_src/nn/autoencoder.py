@@ -547,7 +547,7 @@ def _velocity_and_tangent_hats(
     r"""Return the unit velocity $\hat{p}$ and unit decoder tangent $\hat{t}$.
 
     Both are directions in physical coordinates: standardizing rescales each
-    component differently, which rotates a direction. $\gamma$ is held fixed, so
+    component differently, which changes a direction. $\gamma$ is held fixed, so
     the alignment term moves the decoder and gives the encoder no gradient.
 
     The sign of $\hat{p}$ is chosen per star to agree with $\hat{t}$, so the term
