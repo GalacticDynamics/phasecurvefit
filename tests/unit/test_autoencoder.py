@@ -1396,8 +1396,9 @@ class TestVelocityAlignmentLoss:
     def test_unit_rows_gradient_is_finite_at_zero(self):
         """The Jacobian of `_unit_rows` at a zero row is finite in both modes.
 
-        Reverse mode catches `jnp.linalg.norm`, which is NaN there. Forward mode
-        catches a quotient by `optax.safe_norm`, whose derivative at a zero row is
+        Reverse mode catches `jnp.linalg.norm` and a quotient by `optax.safe_norm`
+        inside the same `where`, which are NaN there. Forward mode catches an
+        unguarded quotient by `optax.safe_norm`, whose derivative at a zero row is
         NaN or very large, depending on `min_norm`.
         """
         rows = jnp.array([[0.0, 0.0], [1.0, 2.0]])

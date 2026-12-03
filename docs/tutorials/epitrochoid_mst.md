@@ -306,10 +306,11 @@ Two choices matter for a self-intersecting curve like this one:
   giving it the high-frequency capacity to follow the loops. The decoder is
   fully swappable via `PathAutoencoder.make(decoder=...)`.
 - **The joint phase.** The joint ("both") phase optimises a *different*
-  composite objective (membership + velocity alignment), which on this hard
-  topology inflates the reported loss without improving the geometry. We set
+  composite objective (membership + velocity alignment). With v0.4, on this hard
+  topology, it inflated the reported loss without improving the geometry. v0.5 changed
+  that phase's velocity term and I have not repeated the comparison. We set
   `n_epochs_both=0` and stop after the decoder phase, whose spatial
-  reconstruction is best here.
+  reconstruction was best here with v0.4.
 
 ```{code-cell} ipython3
 key, model_key, train_key = jr.split(key, 3)
@@ -372,4 +373,4 @@ plt.show()
 
 - On a self-crossing curve, a positions-only MST short-circuits at the crossings. `sever_cos_threshold` cuts links between tracers moving in different directions and recovers the ordering.
 - The decoder is swappable: `FourierTrackNet` gives it the capacity for sharp bends.
-- Judge the final track by its geometry, not by the loss. Here stopping after the decoder phase (`n_epochs_both=0`) gives the better track.
+- Judge the final track by its geometry, not by the loss. Here, with v0.4, stopping after the decoder phase (`n_epochs_both=0`) gave the better track.
