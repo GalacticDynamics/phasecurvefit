@@ -1249,7 +1249,7 @@ class TestVelocityAlignmentLoss:
 
         assert jnp.allclose(loss(stripped, frame=frame), loss(model))
 
-    def _alignment_loss(self, model, ws, key, frame, membership=None, **kw):
+    def _alignment_loss(self, model, ws, key, frame, membership=None):
         """Evaluate the loss with only the alignment term (``lambda_q=0``) on."""
         return compute_decoder_loss(
             model,
@@ -1262,7 +1262,6 @@ class TestVelocityAlignmentLoss:
             key=key,
             membership=membership,
             frame=frame,
-            **kw,
         )
 
     def test_default_loss_ignores_the_sign_of_the_velocity(self, rng_key: PRNGKeyArray):
@@ -1396,10 +1395,9 @@ class TestVelocityAlignmentLoss:
     def test_unit_rows_gradient_is_finite_at_zero(self):
         """The Jacobian of `_unit_rows` at a zero row is finite in both modes.
 
-        Reverse mode catches `jnp.linalg.norm` and a quotient by `optax.safe_norm`
-        inside the same `where`, which are NaN there. Forward mode catches an
-        unguarded quotient by `optax.safe_norm`, whose derivative at a zero row is
-        NaN or very large, depending on `min_norm`.
+        Reverse mode catches `jnp.linalg.norm`, which is NaN there. Forward mode
+        catches an unguarded quotient by `optax.safe_norm`, whose derivative at a
+        zero row is NaN or very large, depending on `min_norm`.
         """
         rows = jnp.array([[0.0, 0.0], [1.0, 2.0]])
 
