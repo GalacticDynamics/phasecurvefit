@@ -1,0 +1,19 @@
+# Fixes what graphify indexes, so a rebuild anywhere -- a contributor's
+# checkout, a fresh clone, the weekly workflow -- produces the same graph.
+# `graphify update` has no --code-only flag and the scope `extract` used lives
+# in an untracked cache, so without this file a fresh clone indexes more.
+
+# The graph is about the package: index src/ and nothing else. Everything at the
+# top level is excluded (tests/, docs/, prototypes/, .github/, noxfile.py, ...),
+# and so is any directory added there later. Without this a fresh clone indexes
+# 4126 nodes, 3 in 4 of them from tests/, docs and CI configuration.
+/*
+!/src/
+
+# Prose, YAML and images, in case any of it ever lands under src/.
+*.md
+*.yml
+*.yaml
+*.ipynb
+*.svg
+*.png
