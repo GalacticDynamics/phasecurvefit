@@ -580,7 +580,7 @@ graphify).</p>
 release and register the merge driver once per clone, so two branches that both
 changed the graph merge cleanly (git will not take a merge-driver command from a
 tracked file, so the repository cannot do this for you):</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>tool<span class="w"> </span>install<span class="w"> </span><span class="s2">&quot;graphifyy==0.9.119&quot;</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>tool<span class="w"> </span>install<span class="w"> </span><span class="s2">&quot;graphifyy==0.9.125&quot;</span>
 git<span class="w"> </span>config<span class="w"> </span>merge.graphify.name<span class="w"> </span><span class="s2">&quot;graphify graph.json union merge&quot;</span>
 git<span class="w"> </span>config<span class="w"> </span>merge.graphify.driver<span class="w"> </span><span class="s2">&quot;\&quot;</span><span class="k">$(</span><span class="nb">command</span><span class="w"> </span>-v<span class="w"> </span>graphify<span class="k">)</span><span class="s2">\&quot; merge-driver %O %A %B&quot;</span>
 </pre></div>
