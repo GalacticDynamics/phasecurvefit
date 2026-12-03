@@ -73,7 +73,7 @@ prototypes are in `prototypes/track_uncertainty/` in the repository.
 | seed ensemble | 0.36 | 0.56 | 0.015 | 8.8 s |
 | last-layer Laplace | 0.38 | 0.66 | 0.018 | 1.9 s on top of one fit |
 
-The bootstrap row is {func}`~phasecurvefit.bootstrap_track` as it ships. The other two
+The bootstrap row is {func}`~phasecurvefit.bootstrap_track` as it shipped in v0.4. The other two
 rows were measured on an earlier version of the pipeline, before
 {func}`~phasecurvefit.fit_track` used a {class}`~phasecurvefit.som.SOMMixture` by
 default. On that version a bootstrap built from weights instead of rows covered 0.59
@@ -90,7 +90,7 @@ too narrow.
 
 ## What the bootstrap misses
 
-The bootstrap gets the variance right. Its spread at each point averaged 0.028, and
+The numbers in this section were measured with v0.4, like those above. The bootstrap gets the variance right. Its spread at each point averaged 0.028, and
 the scatter of a single fit across the 12 datasets averaged 0.030. The coverage falls
 short because of bias. The fit's mean offset from the true curve had an rms of 0.022,
 close to the spread, and it was largest where the track bends, 0.047 at $s = 0.83$,
