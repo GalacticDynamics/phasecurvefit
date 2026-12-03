@@ -20,6 +20,7 @@ import jax.random as jr
 import jax.tree as jtu
 import optax
 import plum
+import quax
 from jaxtyping import Array, Bool, Float, Int, Key, PRNGKeyArray, PyTree
 
 from jaxmore.nn import masked_mean
@@ -522,27 +523,20 @@ class _PhysicalFrame(eqx.Module):
             )
             raise ValueError(msg)
         zero = jnp.zeros((1, normalizer.n_spatial_dims))
-        q0, p0 = normalizer.inverse_transform(zero, zero)
-        q1, p1 = normalizer.inverse_transform(zero + 1, zero + 1)
+        stack = quax.quaxify(jnp.stack)  # Quantities in, Quantity out
 
-        def row(d: Mapping[str, Any], /) -> Float[Array, " D"]:
-            # With `Quantity` inputs the statistics carry units. Only the
-            # direction is used, so strip every component to the first one's unit.
-            keys = list(d)  # the component order of the model's columns
-            if OptDeps.UNXT.installed:
-                unit = u.unit_of(d[keys[0]])
-                d = jtu.map(
-                    lambda v: u.ustrip(AllowValue, unit, v),
-                    d,
-                    is_leaf=lambda v: isinstance(v, u.AbstractQuantity),
-                )
-            return jnp.stack([d[k] for k in keys], axis=1)[0]
+        def at(x: Array, /) -> list[Any]:
+            """Physical (q, p) of the standardized point ``x``, one entry per column."""
+            qs, ps = normalizer.inverse_transform(x, x)
+            return [stack(list(d.values()), axis=1)[0] for d in (qs, ps)]
 
-        return cls(
-            q_scale=row(q1) - row(q0),
-            p_loc=row(p0),
-            p_scale=row(p1) - row(p0),
-        )
+        (q0, p0), (q1, p1) = at(zero), at(zero + 1)
+        # Stacking puts each pair in one unit, which is all the directions need.
+        q: Any = stack([q0, q1])
+        p: Any = stack([p0, p1])
+        if OptDeps.UNXT.installed:
+            q, p = u.ustrip(AllowValue, q), u.ustrip(AllowValue, p)
+        return cls(q_scale=q[1] - q[0], p_loc=p[0], p_scale=p[1] - p[0])
 
 
 def _velocity_and_tangent_hats(
