@@ -510,6 +510,7 @@ document.write(`
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#setup">Setup</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#code-style">Code Style</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#testing-and-quality">Testing and Quality</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-code-graph">The code graph</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#making-changes">Making Changes</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#writing-tests">Writing Tests</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#documentation">Documentation</a></li>
@@ -566,6 +567,50 @@ document.write(`
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>pre-commit<span class="w"> </span>run<span class="w"> </span>--all-files
 </pre></div>
 </div>
+</section>
+<section id="the-code-graph">
+<h2>The code graph<a class="headerlink" href="#the-code-graph" title="Link to this heading">#</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">graphify-out/graph.json</span></code> is a <a class="reference external" href="https://github.com/Graphify-Labs/graphify">graphify</a>
+map of this repository: its symbols and the relationships between them. AI
+assistants query it instead of grepping, and you can too. Extraction is local
+tree-sitter parsing — no model call, and nothing leaves your machine — and every
+edge is marked <code class="docutils literal notranslate"><span class="pre">EXTRACTED</span></code> (explicit in the source) or <code class="docutils literal notranslate"><span class="pre">INFERRED</span></code> (resolved by
+graphify).</p>
+<p>The graph is committed, and a pre-commit hook rebuilds it. Install the pinned
+release and register the merge driver once per clone, so two branches that both
+changed the graph merge cleanly (git will not take a merge-driver command from a
+tracked file, so the repository cannot do this for you):</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>tool<span class="w"> </span>install<span class="w"> </span><span class="s2">&quot;graphifyy==0.9.119&quot;</span>
+git<span class="w"> </span>config<span class="w"> </span>merge.graphify.name<span class="w"> </span><span class="s2">&quot;graphify graph.json union merge&quot;</span>
+git<span class="w"> </span>config<span class="w"> </span>merge.graphify.driver<span class="w"> </span><span class="s2">&quot;\&quot;</span><span class="k">$(</span><span class="nb">command</span><span class="w"> </span>-v<span class="w"> </span>graphify<span class="k">)</span><span class="s2">\&quot; merge-driver %O %A %B&quot;</span>
+</pre></div>
+</div>
+<p>Then query it:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>graphify<span class="w"> </span>query<span class="w"> </span><span class="s2">&quot;how is the ordering parameter gamma assigned&quot;</span>
+graphify<span class="w"> </span>explain<span class="w"> </span><span class="s2">&quot;MSTOrderer&quot;</span><span class="w">            </span><span class="c1"># one symbol and its neighbours</span>
+graphify<span class="w"> </span>path<span class="w"> </span><span class="s2">&quot;order&quot;</span><span class="w"> </span><span class="s2">&quot;PathAutoencoder&quot;</span><span class="w">  </span><span class="c1"># how two things connect</span>
+</pre></div>
+</div>
+<p>Building the graph also writes <code class="docutils literal notranslate"><span class="pre">graphify-out/graph.html</span></code>, a clickable version;
+open it in any browser.</p>
+<p>Day to day:</p>
+<ul class="simple">
+<li><p>The rebuild runs with your other pre-commit checks. Like a formatter, it
+rebuilds and stops the commit; <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">add</span> <span class="pre">graphify-out/graph.json</span></code> and commit
+again.</p></li>
+<li><p>Commit without rebuilding: <code class="docutils literal notranslate"><span class="pre">SKIP=graphify-update</span> <span class="pre">git</span> <span class="pre">commit</span> <span class="pre">...</span></code>.</p></li>
+<li><p>If a rebuild is refused because the graph would shrink — you deleted code —
+use <code class="docutils literal notranslate"><span class="pre">GRAPHIFY_FORCE=1</span> <span class="pre">git</span> <span class="pre">commit</span> <span class="pre">...</span></code>.</p></li>
+<li><p>If the graph conflicts in a merge, rebuild rather than edit it:
+<code class="docutils literal notranslate"><span class="pre">rm</span> <span class="pre">graphify-out/graph.json</span> <span class="pre">&amp;&amp;</span> <span class="pre">PYTHONHASHSEED=0</span> <span class="pre">graphify</span> <span class="pre">update</span> <span class="pre">.</span> <span class="pre">--force</span> <span class="pre">&amp;&amp;</span> <span class="pre">git</span> <span class="pre">add</span> <span class="pre">graphify-out/graph.json</span></code>.</p></li>
+<li><p>A changed <code class="docutils literal notranslate"><span class="pre">graph.json</span></code> in a pull request is generated output: one line,
+collapsed by GitHub, not reviewed.</p></li>
+<li><p>The rebuild may rewrite the graph the first time you commit, and the weekly
+<code class="docutils literal notranslate"><span class="pre">Refresh</span> <span class="pre">code</span> <span class="pre">graph</span></code> job may rewrite it back. That is expected: graphify’s
+output depends on which files are on disk, so a checkout with the generated
+<code class="docutils literal notranslate"><span class="pre">src/phasecurvefit/_version.py</span></code> in it and a fresh clone disagree about
+community numbering even though the symbols are identical.</p></li>
+</ul>
 </section>
 <section id="making-changes">
 <h2>Making Changes<a class="headerlink" href="#making-changes" title="Link to this heading">#</a></h2>
@@ -701,6 +746,7 @@ git<span class="w"> </span>push<span class="w"> </span>origin<span class="w"> </
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#setup">Setup</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#code-style">Code Style</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#testing-and-quality">Testing and Quality</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-code-graph">The code graph</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#making-changes">Making Changes</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#writing-tests">Writing Tests</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#documentation">Documentation</a></li>
