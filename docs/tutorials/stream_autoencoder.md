@@ -373,9 +373,9 @@ compared within a phase**, never across a boundary:
   adds a velocity-alignment term.
 - **Phase 3** starts at about 0.84 (epoch 900), drops to about 0.09 in one epoch and
   to about $7 \times 10^{-3}$ by epoch 950. At epochs 1000, 1050 and 1099 it reads about
-  6, 5 and 8 $\times 10^{-3}$, so the loss is not monotonic. The weight on the velocity
-  term, $\lambda_p$, ramps from 0.1 to 0.5 over the phase, so the objective itself
-  changes slowly while the loss falls.
+  6, 5 and 8 $\times 10^{-3}$, so it is not monotonic: it rises between epochs 1050
+  and 1099, and I did not establish why. The weight on the velocity term,
+  $\lambda_p$, ramps from 0.1 to 0.5 over the phase.
 
 **Which weights does the final model use?** Those from the last epoch of the last
 phase, marked by the arrow. `train_autoencoder` does not keep a "best loss"

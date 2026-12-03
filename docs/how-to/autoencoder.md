@@ -116,8 +116,9 @@ result, _, losses = pcf.nn.train_autoencoder(
 ```
 
 - `lambda_p` is the `(start, stop)` of the velocity-alignment ramp in the joint
-  phase. Larger values enforce stronger alignment, at the cost of how closely the
-  track follows the stars. The defaults are `(0.1, 0.5)`.
+  phase. Larger values weight the velocity term more, and on the mock stream of the
+  [migration guide](../reference/migration/v0.4-to-v0.5.md) they also moved the track
+  away from the stars. The defaults are `(0.1, 0.5)`.
 - `n_epochs_encoder` defaults to 800. A few hundred gives a quicker, rougher fit.
 - `batch_size`: larger batches are more stable but use more memory.
 

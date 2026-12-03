@@ -1332,6 +1332,45 @@ class TestVelocityAlignmentLoss:
         assert not jnp.allclose(loss(frame, None), loss(identity, None))
         assert not jnp.allclose(loss(frame, mixture), loss(identity, mixture))
 
+    def test_unit_rows_values(self):
+        """Non-zero rows get unit length and zero rows stay zero."""
+        rows = jnp.array([[0.0, 0.0], [3.0, 4.0]])
+
+        unit = ae_mod._unit_rows(rows)
+
+        assert jnp.allclose(unit, jnp.array([[0.0, 0.0], [0.6, 0.8]]))
+
+    def test_training_passes_the_physical_frame(
+        self, rng_key: PRNGKeyArray, monkeypatch: pytest.MonkeyPatch
+    ):
+        """The training loop hands the loss the frame of the model's normalizer."""
+        normalizer, _, _, ws = self._data()
+        model = pcf.nn.PathAutoencoder.make(
+            normalizer, gamma_range=(0.0, 1.0), key=rng_key
+        )
+        seen = []
+        real = compute_decoder_loss
+
+        def spy(model, ws, weights, mask, **kw):
+            # The loss runs under jit, so record the traced value at run time.
+            jax.debug.callback(
+                lambda x: seen.append(jnp.asarray(x)), kw["frame"].p_scale
+            )
+            return real(model, ws, weights, mask, **kw)
+
+        monkeypatch.setattr(ae_mod, "compute_decoder_loss", spy)
+        config = pcf.nn.TrainingConfig(
+            n_epochs_both=1, show_pbar=False
+        ).autoencoder_config()
+
+        train_ordering_and_track_net(
+            model, ws, mask=jnp.ones(len(ws), dtype=bool), config=config, key=rng_key
+        )
+
+        frame = ae_mod._PhysicalFrame.from_normalizer(normalizer)
+        assert seen
+        assert jnp.allclose(seen[0], frame.p_scale)
+
     def test_unit_rows_gradient_is_finite_at_zero(self):
         """A zero row has a finite gradient, so a flat tangent cannot give NaN."""
         rows = jnp.array([[0.0, 0.0], [1.0, 2.0]])
