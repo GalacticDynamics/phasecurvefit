@@ -1174,6 +1174,23 @@ class TestVelocityAlignmentLoss:
         with pytest.raises(ValueError, match="normalizer"):
             self._grad(model, ws, lambda_q=0.0, lambda_p=1.0, key=rng_key)
 
+    @pytest.mark.parametrize("units", [False, True], ids=["bare", "quantity"])
+    def test_frame_keeps_the_component_order(self, units):
+        """The frame follows the normalizer's column order, not sorted key order."""
+        x = jnp.arange(5.0)
+        pos, vel = {"y": 3 * x, "x": x}, {"y": 3 * x, "x": x}  # "y" listed first
+        if units:
+            u = pytest.importorskip("unxt")
+            pos = {k: u.Q(v, "kpc") for k, v in pos.items()}
+            vel = {k: u.Q(v, "kpc/Myr") for k, v in vel.items()}
+
+        frame = ae_mod._PhysicalFrame.from_normalizer(
+            pcf.nn.StandardScalerNormalizer(pos, vel)
+        )
+
+        assert jnp.allclose(frame.q_scale[0], 3 * frame.q_scale[1])
+        assert jnp.allclose(frame.p_scale[0], 3 * frame.p_scale[1])
+
     def test_frame_from_quantity_normalizer(self):
         """A normalizer fitted on Quantities gives the same frame as bare arrays."""
         u = pytest.importorskip("unxt")

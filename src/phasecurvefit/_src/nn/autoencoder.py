@@ -54,7 +54,12 @@ from .track_net import (
 from .trainer import EqxScanTrainer, eqx_step
 from phasecurvefit._src.checks import check_weights
 from phasecurvefit._src.custom_types import FLikeSz0, FSz0, FSzN
+from phasecurvefit._src.optional_deps import OptDeps
 from phasecurvefit._src.orderers.result import OrderingResult
+
+if OptDeps.UNXT.installed:
+    import unxt as u
+    from unxt.quantity import AllowValue
 
 
 class PathAutoencoder(AbstractAutoencoder):
@@ -523,11 +528,15 @@ class _PhysicalFrame(eqx.Module):
         def row(d: Mapping[str, Any], /) -> Float[Array, " D"]:
             # With `Quantity` inputs the statistics carry units. Only the
             # direction is used, so strip every component to the first one's unit.
-            vals = list(d.values())
-            unit = getattr(vals[0], "unit", None)
-            if unit is not None:
-                vals = [v.ustrip(unit) for v in vals]
-            return jnp.stack(vals, axis=1)[0]
+            keys = list(d)  # the component order of the model's columns
+            if OptDeps.UNXT.installed:
+                unit = u.unit_of(d[keys[0]])
+                d = jtu.map(
+                    lambda v: u.ustrip(AllowValue, unit, v),
+                    d,
+                    is_leaf=lambda v: isinstance(v, u.AbstractQuantity),
+                )
+            return jnp.stack([d[k] for k in keys], axis=1)[0]
 
         return cls(
             q_scale=row(q1) - row(q0),
