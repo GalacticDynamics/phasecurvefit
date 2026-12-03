@@ -1190,6 +1190,28 @@ class TestVelocityAlignmentLoss:
 
         assert jnp.all(jnp.sum(p_hat * t_hat, axis=1) >= 0)
 
+    def test_sign_is_chosen_per_star(self, rng_key: PRNGKeyArray):
+        """With every other velocity reversed, each star still gets the closer sign."""
+        _, pos, vel, _ = self._data()
+        flip = jnp.where(jnp.arange(len(pos["x"])) % 2 == 0, 1.0, -1.0)
+        vel = {k: v * flip for k, v in vel.items()}
+        normalizer = pcf.nn.StandardScalerNormalizer(pos, vel)
+        qs, ps = normalizer.transform(pos, vel)
+        ws = jnp.concatenate([qs, ps], axis=1)
+        model = pcf.nn.PathAutoencoder.make(
+            normalizer, gamma_range=(0.0, 1.0), key=rng_key
+        )
+        frame = ae_mod._PhysicalFrame.from_normalizer(normalizer)
+        gamma = jax.vmap(model.encoder, (0, None))(ws, None)[0]
+        v_hat, dq_hat = self._physical_directions(model, vel, gamma)
+
+        p_hat, t_hat = ae_mod._velocity_and_tangent_hats(model, ws, gamma, frame)
+        loss = self._alignment_loss(model, ws, rng_key, frame)
+
+        assert jnp.all(jnp.sum(p_hat * t_hat, axis=1) >= 0)
+        expected = jnp.mean(2 - 2 * jnp.abs(jnp.sum(v_hat * dq_hat, axis=1)))
+        assert jnp.allclose(loss, expected, atol=1e-5)
+
     def test_alignment_ignores_the_sign_of_the_velocity(self, rng_key: PRNGKeyArray):
         """Reversing every physical velocity leaves the unit direction unchanged.
 
