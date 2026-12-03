@@ -521,9 +521,10 @@ class _PhysicalFrame(eqx.Module):
         probe = jnp.array([[0.0] * D, [1.0] * D])  # the origin and (1, ..., 1)
         qs, ps = normalizer.inverse_transform(probe, probe)
 
-        # Stacking puts each array in one unit. A `Quantity` keeps its unit as a
-        # static field, so its only leaf is the value in that unit, and a bare
-        # array is its own only leaf. Only directions are used, so units drop out.
+        # Stacking converts every component to the first one's unit. A `Quantity`
+        # keeps its unit as a static field, so its only leaf is the value in that
+        # unit, and a bare array is its own only leaf. The frame holds numbers in
+        # that unit, and since only directions are used, which unit is immaterial.
         stack = quax.quaxify(jnp.stack)
         q = jtu.leaves(stack(list(qs.values()), axis=1))[0]
         p = jtu.leaves(stack(list(ps.values()), axis=1))[0]

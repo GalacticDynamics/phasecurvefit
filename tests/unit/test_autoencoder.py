@@ -1136,7 +1136,7 @@ class TestVelocityAlignmentLoss:
             t_hat, dq / jnp.linalg.norm(dq, axis=1, keepdims=True), atol=1e-5
         )
 
-    def test_alignment_ignores_the_direction_of_gamma(self, rng_key: PRNGKeyArray):
+    def test_alignment_ignores_the_sign_of_the_velocity(self, rng_key: PRNGKeyArray):
         """Reversing every velocity leaves the unit directions the loss compares.
 
         A reversed ordering has the track running against the velocities. The
@@ -1155,6 +1155,64 @@ class TestVelocityAlignmentLoss:
 
         assert jnp.allclose(p_hat, p_flip, atol=1e-6)
         assert jnp.allclose(t_hat, t_flip, atol=1e-6)
+
+    def test_mixture_alignment_ignores_the_sign_of_the_velocity(
+        self, rng_key: PRNGKeyArray
+    ):
+        """The mixture loss is unchanged when every physical velocity is reversed."""
+        normalizer, _, _, ws = self._data()
+        model = pcf.nn.PathAutoencoder.make(
+            normalizer, gamma_range=(0.0, 1.0), key=rng_key
+        )
+        membership = pcf.nn.MixtureMembershipConfig(lambda_velocity=1.0)
+        model = eqx.tree_at(
+            lambda m: m.width,
+            model,
+            membership.make_width_net(key=rng_key),
+            is_leaf=lambda x: x is None,
+        )
+        frame = ae_mod._PhysicalFrame.from_normalizer(normalizer)
+        flipped = ae_mod._PhysicalFrame(frame.q_scale, -frame.p_loc, -frame.p_scale)
+
+        def loss(f):
+            return compute_decoder_loss(
+                model,
+                ws,
+                jnp.ones(len(ws)),
+                jnp.ones(len(ws), dtype=bool),
+                lambda_q=1.0,
+                lambda_p=1.0,
+                member_threshold=0.5,
+                key=rng_key,
+                membership=membership,
+                frame=f,
+            )
+
+        assert jnp.allclose(loss(frame), loss(flipped), atol=1e-6)
+
+    def test_explicit_frame_replaces_the_normalizer(self, rng_key: PRNGKeyArray):
+        """An explicit frame gives the loss of the model with its normalizer."""
+        normalizer, _, _, ws = self._data()
+        model = pcf.nn.PathAutoencoder.make(
+            normalizer, gamma_range=(0.0, 1.0), key=rng_key
+        )
+        frame = ae_mod._PhysicalFrame.from_normalizer(normalizer)
+        stripped = eqx.tree_at(lambda m: m.normalizer, model, None)
+
+        def loss(m, **kw):
+            return compute_decoder_loss(
+                m,
+                ws,
+                jnp.ones(len(ws)),
+                jnp.ones(len(ws), dtype=bool),
+                lambda_q=1.0,
+                lambda_p=1.0,
+                member_threshold=0.0,
+                key=rng_key,
+                **kw,
+            )
+
+        assert jnp.allclose(loss(stripped, frame=frame), loss(model))
 
     def test_unit_rows_gradient_is_finite_at_zero(self):
         """A zero row has a finite gradient, so a flat tangent cannot give NaN."""
