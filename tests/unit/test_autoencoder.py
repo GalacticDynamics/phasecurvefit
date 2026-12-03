@@ -1329,7 +1329,11 @@ class TestVelocityAlignmentLoss:
             self._grad(model, ws, lambda_q=0.0, lambda_p=1.0, key=rng_key)
 
     def test_frame_keeps_the_component_order(self):
-        """The frame follows the normalizer's column order, not sorted key order."""
+        """Bare arrays: the frame follows the normalizer's column order, not sorted.
+
+        This runs without unxt. The same check with Quantities is in
+        ``test_quantity_support.py``, which is skipped when unxt is missing.
+        """
         x = jnp.arange(5.0)
         pos, vel = {"y": 3 * x, "x": x}, {"y": 3 * x, "x": x}  # "y" listed first
 

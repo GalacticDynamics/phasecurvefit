@@ -511,7 +511,7 @@ class TestPhysicalFrame:
         assert jnp.allclose(quantity.p_scale, bare.p_scale)
 
     def test_keeps_the_component_order(self):
-        """The frame follows the normalizer's column order, not sorted key order."""
+        """Quantities: the frame follows the normalizer's column order, not sorted."""
         frame = self._frame(quantity=True)  # "y" listed first
 
         assert jnp.allclose(frame.q_scale[0], 3 * frame.q_scale[1])
