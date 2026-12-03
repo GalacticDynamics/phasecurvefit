@@ -1339,9 +1339,7 @@ class TestVelocityAlignmentLoss:
 
         def spy(model, ws, weights, mask, **kw):
             # The loss runs under jit, so record the traced value at run time.
-            jax.debug.callback(
-                lambda x: seen.append(jnp.asarray(x)), kw["frame"].p_scale
-            )
+            jax.debug.callback(lambda *x: seen.append(x), *jax.tree.leaves(kw["frame"]))
             return real(model, ws, weights, mask, **kw)
 
         monkeypatch.setattr(ae_mod, "compute_decoder_loss", spy)
@@ -1354,7 +1352,8 @@ class TestVelocityAlignmentLoss:
         )
 
         assert seen
-        assert jnp.allclose(seen[0], frame.p_scale)
+        for got, want in zip(seen[0], jax.tree.leaves(frame), strict=True):
+            assert jnp.allclose(got, want)
 
     def test_unit_rows_gradient_is_finite_at_zero(self):
         """A zero row has a finite gradient in `_unit_rows`."""
