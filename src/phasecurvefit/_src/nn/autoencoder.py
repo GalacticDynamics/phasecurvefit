@@ -479,13 +479,17 @@ def _unit_rows(x: Float[Array, "N D"], /) -> Float[Array, "N D"]:
 
 
 class _PhysicalFrame(eqx.Module):
-    r"""The affine map from the standardized coordinates back to physical ones.
+    r"""The part of the standardization map the velocity-alignment loss needs.
 
+    Standardized and physical values are related, per component, by
     $q = q_{\rm scale}\,\tilde q + q_{\rm loc}$ and $p = p_{\rm scale}\,\tilde p +
-    p_{\rm loc}$, per component. Only the scales of $q$ and the scale and offset
-    of $p$ matter for the velocity-alignment loss. They are plain arrays, so
-    the frame can cross the ``jit`` boundary of the training loop, where the
-    normalizer object itself cannot (it is stripped from the model there).
+    p_{\rm loc}$. The loss uses $p$ itself, so it needs both ``p_scale`` and
+    ``p_loc``. It uses $q$ only through the tangent $\partial q/\partial\gamma$,
+    where the offset $q_{\rm loc}$ drops out, so only ``q_scale`` is stored.
+
+    The fields are plain arrays, so the frame can cross the ``jit`` boundary of
+    the training loop, where the normalizer object itself cannot (it is stripped
+    from the model there).
     """
 
     q_scale: Float[Array, " D"]
