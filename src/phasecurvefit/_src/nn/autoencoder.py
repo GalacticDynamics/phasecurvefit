@@ -493,13 +493,21 @@ class _PhysicalFrame(eqx.Module):
     p_scale: Float[Array, " D"]
 
     @classmethod
-    def from_normalizer(cls, normalizer: AbstractNormalizer, /) -> "_PhysicalFrame":
+    def from_normalizer(
+        cls, normalizer: AbstractNormalizer | None, /
+    ) -> "_PhysicalFrame":
         """Read the frame off a normalizer that is affine in each component.
 
         This holds for `StandardScalerNormalizer`. It is found by sending the
         standardized origin and the point (1, ..., 1) through
         ``normalizer.inverse_transform``.
         """
+        if normalizer is None:
+            msg = (
+                "the velocity-alignment loss needs the normalizer to compare "
+                "physical directions; pass `frame=` when `model.normalizer` is None."
+            )
+            raise ValueError(msg)
         zero = jnp.zeros((1, normalizer.n_spatial_dims))
         q0, p0 = normalizer.inverse_transform(zero, zero)
         q1, p1 = normalizer.inverse_transform(zero + 1, zero + 1)

@@ -1136,6 +1136,17 @@ class TestVelocityAlignmentLoss:
             t_hat, dq / jnp.linalg.norm(dq, axis=1, keepdims=True), atol=1e-5
         )
 
+    def test_frame_needs_a_normalizer(self, rng_key: PRNGKeyArray):
+        """With no normalizer and no explicit frame, the loss says what is missing."""
+        normalizer, _, _, ws = self._data()
+        model = pcf.nn.PathAutoencoder.make(
+            normalizer, gamma_range=(0.0, 1.0), key=rng_key
+        )
+        model = eqx.tree_at(lambda m: m.normalizer, model, None)
+
+        with pytest.raises(ValueError, match="normalizer"):
+            self._grad(model, ws, lambda_q=0.0, lambda_p=1.0, key=rng_key)
+
     def test_frame_from_quantity_normalizer(self):
         """A normalizer fitted on Quantities gives the same frame as bare arrays."""
         u = pytest.importorskip("unxt")
