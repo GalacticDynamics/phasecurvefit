@@ -1,7 +1,9 @@
-"""Tests for Quantity support in the local-flow walk.
+"""Tests for Quantity support in the local-flow walk and the autoencoder's frame.
 
 These tests verify that the local-flow walk works correctly with unxt Quantity inputs
-and that unit system information flows properly through the state tuple.
+and that unit system information flows properly through the state tuple. The last
+class checks that the autoencoder's physical frame, built from a normalizer fitted on
+Quantities, matches the one built from bare arrays.
 """
 
 from typing import Any
