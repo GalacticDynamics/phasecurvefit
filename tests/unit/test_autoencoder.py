@@ -1130,7 +1130,6 @@ class TestVelocityAlignmentLoss:
         v = jnp.stack([vel["x"], vel["y"]], axis=1)
         v_hat = v / jnp.linalg.norm(v, axis=1, keepdims=True)
         assert jnp.allclose(jnp.abs(jnp.sum(p_hat * v_hat, axis=1)), 1.0, atol=1e-5)
-        assert jnp.all(jnp.sum(p_hat * t_hat, axis=1) >= 0)
 
         # Tangent: dq/dgamma of the decoder, pushed through the inverse transform.
         def physical_q(g):
@@ -1145,6 +1144,19 @@ class TestVelocityAlignmentLoss:
         assert jnp.allclose(
             t_hat, dq / jnp.linalg.norm(dq, axis=1, keepdims=True), atol=1e-5
         )
+
+    def test_velocity_direction_agrees_with_the_tangent(self, rng_key: PRNGKeyArray):
+        """The sign of each velocity direction is the one closer to the tangent."""
+        normalizer, _, _, ws = self._data()
+        model = pcf.nn.PathAutoencoder.make(
+            normalizer, gamma_range=(0.0, 1.0), key=rng_key
+        )
+        gamma = jax.vmap(model.encoder, (0, None))(ws, None)[0]
+        frame = ae_mod._PhysicalFrame.from_normalizer(normalizer)
+
+        p_hat, t_hat = ae_mod._velocity_and_tangent_hats(model, ws, gamma, frame)
+
+        assert jnp.all(jnp.sum(p_hat * t_hat, axis=1) >= 0)
 
     def test_alignment_ignores_the_sign_of_the_velocity(self, rng_key: PRNGKeyArray):
         """Reversing every velocity leaves the unit directions the loss compares.
@@ -1214,6 +1226,56 @@ class TestVelocityAlignmentLoss:
             )
 
         assert jnp.allclose(loss(stripped, frame=frame), loss(model))
+
+    def _alignment_loss(self, model, ws, key, frame, membership=None, **kw):
+        """Evaluate the loss with only the alignment term (``lambda_q=0``) on."""
+        return compute_decoder_loss(
+            model,
+            ws,
+            jnp.ones(len(ws)),
+            jnp.ones(len(ws), dtype=bool),
+            lambda_q=0.0,
+            lambda_p=1.0,
+            member_threshold=0.0,
+            key=key,
+            membership=membership,
+            frame=frame,
+            **kw,
+        )
+
+    def test_default_loss_ignores_the_sign_of_the_velocity(self, rng_key: PRNGKeyArray):
+        """The default loss is unchanged when every physical velocity is reversed."""
+        normalizer, _, _, ws = self._data()
+        model = pcf.nn.PathAutoencoder.make(
+            normalizer, gamma_range=(0.0, 1.0), key=rng_key
+        )
+        frame = ae_mod._PhysicalFrame.from_normalizer(normalizer)
+
+        loss = self._alignment_loss(model, ws, rng_key, frame)
+        flipped = self._alignment_loss(model, ws, rng_key, self._flipped(frame))
+
+        assert jnp.allclose(loss, flipped, atol=1e-6)
+
+    def test_losses_pick_the_closer_sign(self, rng_key: PRNGKeyArray):
+        """With the closer sign, the squared unit-vector distance is below 2.
+
+        The distance is 2 - 2|cos| for the closer sign and 2 + 2|cos| for the
+        other, so a mean below 2 means every star was given the closer one.
+        """
+        normalizer, _, _, ws = self._data()
+        model = self._mixture_model(normalizer, rng_key)
+        frame = ae_mod._PhysicalFrame.from_normalizer(normalizer)
+        mixture = pcf.nn.MixtureMembershipConfig(lambda_velocity=1.0)
+        off = pcf.nn.MixtureMembershipConfig(lambda_velocity=0.0)
+
+        default = self._alignment_loss(model, ws, rng_key, frame)
+        # The mixture loss adds the alignment term to the membership term.
+        alignment = self._alignment_loss(
+            model, ws, rng_key, frame, mixture
+        ) - self._alignment_loss(model, ws, rng_key, frame, off)
+
+        assert default < 2.0
+        assert alignment < 2.0
 
     def test_losses_use_the_physical_frame(self, rng_key: PRNGKeyArray):
         """Both losses change when the frame is replaced by the identity.
