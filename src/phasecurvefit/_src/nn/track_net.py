@@ -4,11 +4,10 @@ __all__: tuple[str, ...] = (
     "AbstractTrackNet",
     "TrackNet",
     "FourierTrackNet",
-    "decoder_loss",
 )
 
 import abc
-from dataclasses import KW_ONLY, dataclass
+from dataclasses import dataclass
 
 import equinox as eqx
 import jax
@@ -18,8 +17,8 @@ from jaxtyping import Array, Bool, Float, PRNGKeyArray, Real
 
 from jaxmore.nn import masked_mean
 
-from .order_net import default_optimizer
-from .trainer import EqxScanTrainer, eqx_step
+from .order_net import _mean_one
+from .trainer import EqxScanTrainer, PhaseConfig, eqx_step
 from phasecurvefit._src._repr import ReprMixin
 from phasecurvefit._src.checks import check_weights
 from phasecurvefit._src.custom_types import FLikeSz0, FSz0, RSz0, RSzN
@@ -378,22 +377,11 @@ def compute_loss(
 
 
 @dataclass
-class TrackTrainingConfig:
+class TrackTrainingConfig(PhaseConfig):
     """Configuration for training the TrackNet decoder."""
-
-    _: KW_ONLY
-
-    optimizer: optax.GradientTransformation = default_optimizer
-    """Optax optimizer for training. Default: AdamW with lr=1e-3, weight_decay=1e-7."""
 
     n_epochs: int = 100
     """Number of epochs for training."""
-
-    batch_size: int = 100
-    """Batch size for training."""
-
-    show_pbar: bool = True
-    """Whether to show an epoch progress bar via tqdm."""
 
 
 def train_track_net(
@@ -429,27 +417,11 @@ def train_track_net(
     if weights is None:
         w = jnp.ones_like(gamma)
     else:
-        w = check_weights(weights, gamma.shape[0]).astype(qs_mean.dtype)
         # Mean 1 over the tracers that train, so the loss keeps its scale.
-        w_mean = masked_mean(w, mask)
-        w = w / jnp.where(w_mean > 0, w_mean, 1.0)
+        w = _mean_one(check_weights(weights, gamma.shape[0], qs_mean.dtype), mask)
 
     trainer = EqxScanTrainer(
         make_step=eqx.Partial(eqx_step, loss_fn=compute_loss, optimizer=optimizer),
         loss_agg_fn=masked_mean,
     )
-    initial_carry, epoch_data = trainer.init(
-        model, (gamma, qs_mean, w), mask, optimizer=optimizer, key=key
-    )
-    (model, opt_state, _), epoch_losses = trainer.run(
-        initial_carry,
-        epoch_data,
-        num_epochs=config.n_epochs,
-        batch_size=config.batch_size,
-        key=key,
-        show_pbar=config.show_pbar,
-        # Reuse the compiled training loop across calls; jaxmore's default is eager.
-        jit=True,
-    )
-
-    return model, opt_state, epoch_losses
+    return trainer.fit(model, (gamma, qs_mean, w), mask, config, key=key)

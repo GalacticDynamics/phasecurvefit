@@ -2,7 +2,6 @@
 
 __all__: tuple[str, ...] = (
     "PathAutoencoder",
-    "PathAutoencoderTrainer",
     "posterior_membership",
     "train_autoencoder",
     "TrainingConfig",
@@ -41,7 +40,6 @@ from .order_net import (
     OrderingNet,
     OrderingTrainingConfig,
     _cumulative_weight_gamma,
-    default_optimizer,
     train_ordering_net,
 )
 from .result import AutoencoderResult, _encode_to_result
@@ -52,7 +50,7 @@ from .track_net import (
     decoder_loss,
     train_track_net,
 )
-from .trainer import EqxScanTrainer, eqx_step
+from .trainer import EqxScanTrainer, PhaseConfig, eqx_step
 from phasecurvefit._src.checks import check_weights
 from phasecurvefit._src.custom_types import FLikeSz0, FSz0, FSzN
 from phasecurvefit._src.orderers.result import OrderingResult
@@ -200,19 +198,11 @@ def compute_weights(
 
 
 @dataclass
-class EncoderDecoderTrainingConfig:
+class EncoderDecoderTrainingConfig(PhaseConfig):
     r"""Configuration for Phase 3: joint encoder + decoder training."""
-
-    _: KW_ONLY
-
-    optimizer: optax.GradientTransformation = default_optimizer
-    """Optax optimizer for training."""
 
     n_epochs: int = 200
     """Number of epochs for training."""
-
-    batch_size: int = 100
-    """Batch size for training."""
 
     lambda_q: float = 1.0
     """Weight for spatial reconstruction loss."""
@@ -255,9 +245,6 @@ class EncoderDecoderTrainingConfig:
     weight_by_density: bool | Mapping[str, object] = False
     """Whether to inverse density weight the samples. USE WITH CARE."""
 
-    show_pbar: bool = True
-    """Show an epoch progress bar via `tqdm`."""
-
 
 @dataclass
 class TrainingConfig:
@@ -268,13 +255,13 @@ class TrainingConfig:
     # -------------------------------
     # Common configurations
 
-    optimizer: optax.GradientTransformation = default_optimizer
+    optimizer: optax.GradientTransformation = PhaseConfig.optimizer
     """Optax optimizer for training."""
 
-    batch_size: int = 100
+    batch_size: int = PhaseConfig.batch_size
     """Batch size for training."""
 
-    show_pbar: bool = True
+    show_pbar: bool = PhaseConfig.show_pbar
     """Show an epoch progress bar via `tqdm`."""
 
     member_threshold: float = EncoderDecoderTrainingConfig.member_threshold
@@ -956,7 +943,7 @@ def train_ordering_and_track_net(
     if weights is None:
         weights = density_w
     else:
-        w = check_weights(weights, all_ws.shape[0]).astype(all_ws.dtype)
+        w = check_weights(weights, all_ws.shape[0], all_ws.dtype)
         combined = density_w * w
         # Rescale *after* combining, to the masked mean the density weights
         # have alone: correlated weights must not shift the loss scale.
@@ -991,20 +978,20 @@ def train_ordering_and_track_net(
     if freeze is None:
         freeze = membership is not None
     if freeze:
-        # True for arrays, but False everywhere in the encoder subtree, so that
-        # the encoder receives no gradient updates during this phase.
-        filter_spec = jtu.map(eqx.is_array, model)
-        encoder_false = jtu.map(lambda _: False, model.encoder)
-        if membership is not None:
-            # Gamma comes from the trunk and gamma head, which stay frozen. The
-            # membership head keeps training on the frozen features, so the
-            # prior can still learn from the residual which samples to reject.
-            encoder_false = eqx.tree_at(
-                lambda e: e.prob_head,
-                encoder_false,
-                jtu.map(eqx.is_array, model.encoder.prob_head),
-            )
-        filter_spec = eqx.tree_at(lambda m: m.encoder, filter_spec, encoder_false)
+        # True for arrays, but one False in place of each frozen subtree (a
+        # prefix tree), so that those receive no gradient updates in this phase.
+        # With membership, gamma comes from the trunk and gamma head, which stay
+        # frozen. The membership head keeps training on the frozen features, so
+        # the prior can still learn from the residual which samples to reject.
+        filter_spec = eqx.tree_at(
+            lambda m: (
+                (m.encoder,)
+                if membership is None
+                else (m.encoder.mlp, m.encoder.gamma_head)
+            ),
+            jtu.map(eqx.is_array, model),
+            replace_fn=lambda _: False,
+        )
     else:
         filter_spec = eqx.is_array
 
@@ -1042,18 +1029,8 @@ def train_ordering_and_track_net(
         lambda_p_range=config.lambda_p,
         membership=membership,
     )
-    initial_carry, epoch_data = trainer.init(
-        model, (padded_ws, padded_weights), padded_mask, optimizer=optimizer, key=key
-    )
-    (model, opt_state, _), epoch_losses = trainer.run(
-        initial_carry,
-        epoch_data,
-        num_epochs=config.n_epochs,
-        batch_size=config.batch_size,
-        key=key,
-        show_pbar=config.show_pbar,
-        # Reuse the compiled training loop across calls; jaxmore's default is eager.
-        jit=True,
+    model, opt_state, epoch_losses = trainer.fit(
+        model, (padded_ws, padded_weights), padded_mask, config, key=key
     )
     model = eqx.tree_at(
         lambda m: m.normalizer, model, normalizer, is_leaf=lambda x: x is None
@@ -1219,7 +1196,7 @@ def train_autoencoder(
         gamma_seq = jnp.linspace(gmin, gmax, ordering.shape[0], dtype=prob.dtype)
     else:
         # In the data's dtype, so float64 weights don't upcast float32 training.
-        weights = check_weights(weights, all_ws.shape[0]).astype(all_ws.dtype)
+        weights = check_weights(weights, all_ws.shape[0], all_ws.dtype)
         gamma_seq = _cumulative_weight_gamma(weights[ordering], (gmin, gmax))
     gamma_ord = gamma_ord.at[ordering].set(gamma_seq.astype(prob.dtype))
     # Only ordered members train the decoder; unvisited tracers are gaps to fill.

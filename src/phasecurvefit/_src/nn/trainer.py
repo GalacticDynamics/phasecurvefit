@@ -24,10 +24,10 @@ supplies only a loss function.
 
 """
 
-__all__ = ("EqxScanTrainer", "EqxTrainCarry", "eqx_step")
+__all__: tuple[str, ...] = ()
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 from typing import Any
 
 import equinox as eqx
@@ -40,6 +40,30 @@ from jaxmore.nn import AbstractScanNNTrainer
 # Carry threaded through the epoch/batch scans. The model is the *combined*
 # model; `pack_carry_state` splits it before it reaches `jax.lax.scan`.
 type EqxTrainCarry = tuple[eqx.Module, optax.OptState, PRNGKeyArray]
+
+default_optimizer = optax.adamw(learning_rate=1e-3, weight_decay=1e-7)
+
+
+@dataclass
+class PhaseConfig:
+    """Settings every training phase shares; `EqxScanTrainer.fit` reads them.
+
+    The phase configs add their own epoch default and loss weights.
+    """
+
+    _: KW_ONLY
+
+    optimizer: optax.GradientTransformation = default_optimizer
+    """Optax optimizer for training. Default: AdamW with lr=1e-3, weight_decay=1e-7."""
+
+    n_epochs: int
+    """Number of training epochs."""
+
+    batch_size: int = 100
+    """Batch size for training."""
+
+    show_pbar: bool = True
+    """Show an epoch progress bar via `tqdm`."""
 
 
 def eqx_step(
@@ -107,6 +131,32 @@ class EqxScanTrainer(AbstractScanNNTrainer):
         """Build the initial carry and the epoch data ``(mask, data)``."""
         opt_state = optimizer.init(eqx.filter(model, self.filter_spec))
         return (model, opt_state, key), (mask, data)
+
+    def fit[M: eqx.Module](
+        self,
+        model: M,
+        data: tuple[Array, ...],
+        mask: Bool[Array, " N"],
+        /,
+        config: PhaseConfig,
+        *,
+        key: PRNGKeyArray,
+    ) -> tuple[M, optax.OptState, Array]:
+        """Initialise and run the scan: ``(model, opt_state, epoch_losses)``."""
+        initial_carry, epoch_data = self.init(
+            model, data, mask, optimizer=config.optimizer, key=key
+        )
+        (model, opt_state, _), epoch_losses = self.run(
+            initial_carry,
+            epoch_data,
+            num_epochs=config.n_epochs,
+            batch_size=config.batch_size,
+            key=key,
+            show_pbar=config.show_pbar,
+            # Reuse the compiled training loop across calls; jaxmore's default is eager.
+            jit=True,
+        )
+        return model, opt_state, epoch_losses
 
     def prepare_step_kw(
         self, /, *, epoch_idx: Array, num_epochs: int, epoch_key: PRNGKeyArray
