@@ -116,23 +116,6 @@ def test_legacy_orderer_fails_clearly_when_asked_to_refine():
         pcf.order(pos, vel, chain)
 
 
-def _shuffled_arc(n=400, seed=3):
-    """Build an arc whose input order carries no ordering information.
-
-    Index 0 is somewhere in the middle, so a walk that starts there runs out of
-    curve in one direction and has to be told otherwise.
-    """
-    rng = np.random.default_rng(seed)
-    t = np.linspace(0.0, 1.0, n)
-    ang = np.pi * t
-    x = 5 * np.cos(ang) + rng.normal(0, 0.03, n)
-    y = 5 * np.sin(ang) + rng.normal(0, 0.03, n)
-    perm = rng.permutation(n)
-    pos = {"x": jnp.asarray(x)[perm], "y": jnp.asarray(y)[perm]}
-    vel = {"x": jnp.asarray(-np.sin(ang))[perm], "y": jnp.asarray(np.cos(ang))[perm]}
-    return pos, vel, t[perm]
-
-
 def _rho(result, truth):
     idx = np.asarray(result.ordering)
     return abs(spearmanr(truth[idx], np.arange(idx.size)).statistic)
@@ -141,9 +124,9 @@ def _rho(result, truth):
 class TestLocalFlowStartFromInit:
     """The walk should take its start point from a prior stage."""
 
-    def test_chaining_after_mst_beats_the_arbitrary_default(self):
+    def test_chaining_after_mst_beats_the_arbitrary_default(self, arc):
         """Starting from a real tip is the whole point of chaining here."""
-        pos, vel, truth = _shuffled_arc()
+        pos, vel, truth = arc(400, scatter=0.03, unit_velocity=True, seed=3)
         walk = pcf.orderers.LocalFlowOrderer(direction="forward")
         mst = pcf.orderers.MSTOrderer(k=10, jump_cap=3.0, on_disconnected="largest")
 
@@ -154,9 +137,9 @@ class TestLocalFlowStartFromInit:
         assert chained > 0.99
         assert chained > alone
 
-    def test_start_idx_is_taken_from_the_prior_orderings_first_point(self):
+    def test_start_idx_is_taken_from_the_prior_orderings_first_point(self, arc):
         """``init`` supplies the index; MST orders tip-to-tip so it is an end."""
-        pos, vel, _ = _shuffled_arc()
+        pos, vel, _ = arc(400, scatter=0.03, unit_velocity=True, seed=3)
         prior = pcf.orderers.MSTOrderer(
             k=10, jump_cap=3.0, on_disconnected="largest"
         ).order(pos, vel)
@@ -191,13 +174,13 @@ class TestLocalFlowStartFromInit:
         assert _resolve_start_idx(start_idx, init) == expected
 
 
-def test_order_facade_forwards_init():
+def test_order_facade_forwards_init(arc):
     """``pcf.order`` accepts ``init`` and passes it to the orderer.
 
     The facade has two branches -- with and without ``init`` -- because an
     orderer predating the parameter cannot be handed it at all.
     """
-    pos, vel, _ = _shuffled_arc(n=120)
+    pos, vel, _ = arc(n=120, scatter=0.03, unit_velocity=True, seed=3)
     prior = pcf.orderers.MSTOrderer(k=8, jump_cap=3.0, on_disconnected="largest").order(
         pos, vel
     )

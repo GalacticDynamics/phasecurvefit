@@ -48,28 +48,81 @@ class TestAbstractDistanceMetric:
         assert len(result.indices) == 3
 
 
-class TestAlignedMomentumDistanceMetric:
-    """Tests for the AlignedMomentumDistanceMetric."""
+POS3 = {"x": jnp.array([0.0, 1.0, 2.0]), "y": jnp.array([0.0, 0.5, 1.0])}
+VEL3 = {"x": jnp.array([1.0, 1.0, 1.0]), "y": jnp.array([0.5, 0.5, 0.5])}
+METRICS = pytest.mark.parametrize(
+    "metric",
+    [
+        pcf.metrics.AlignedMomentumDistanceMetric(),
+        pcf.metrics.SpatialDistanceMetric(),
+        pcf.metrics.FullPhaseSpaceDistanceMetric(),
+    ],
+    ids=lambda m: type(m).__name__,
+)
 
-    def test_instantiation(self):
+
+def _first(d):
+    """Return the first point of a component dict, as the walk's current point."""
+    return {k: v[0] for k, v in d.items()}
+
+
+@METRICS
+class TestEveryMetric:
+    """Behaviour every distance metric shares."""
+
+    def test_instantiation(self, metric):
         """Test that metric can be instantiated."""
-        metric = pcf.metrics.AlignedMomentumDistanceMetric()
         assert isinstance(metric, pcf.metrics.AbstractDistanceMetric)
 
-    def test_call_shape(self):
+    def test_call_shape(self, metric):
         """Test that calling metric returns correct shape."""
-        metric = pcf.metrics.AlignedMomentumDistanceMetric()
-
-        pos = {"x": jnp.array([0.0, 1.0, 2.0]), "y": jnp.array([0.0, 0.5, 1.0])}
-        vel = {"x": jnp.array([1.0, 1.0, 1.0]), "y": jnp.array([0.5, 0.5, 0.5])}
-
-        cur_pos = {k: v[0] for k, v in pos.items()}
-        cur_vel = {k: v[0] for k, v in vel.items()}
-
-        distances = metric(cur_pos, cur_vel, pos, vel, metric_scale=1.0)
+        distances = metric(_first(POS3), _first(VEL3), POS3, VEL3, metric_scale=1.0)
 
         assert distances.shape == (3,)
         assert jnp.all(jnp.isfinite(distances))
+
+    def test_jit_compatible(self, metric):
+        """Test that metric works with JAX JIT compilation."""
+
+        @jax.jit
+        def compute_distances(cur_pos, cur_vel, positions, velocities, metric_scale):
+            return metric(cur_pos, cur_vel, positions, velocities, metric_scale)
+
+        pos = {"x": jnp.array([0.0, 1.0, 2.0])}
+        vel = {"x": jnp.array([1.0, 1.0, 1.0])}
+        cur_pos = {"x": jnp.array(0.0)}
+        cur_vel = {"x": jnp.array(1.0)}
+
+        # Should compile and run without error
+        distances = compute_distances(cur_pos, cur_vel, pos, vel, 1.0)
+        assert distances.shape == (3,)
+
+    @pytest.mark.parametrize(
+        ("vx", "metric_scale"),
+        [
+            pytest.param([1.0, 1.0, 1.0, 1.0], 1.0, id="forward"),
+            pytest.param([-1.0, -1.0, -1.0, -1.0], 0.0, id="backward"),
+            pytest.param([1.0, 2.0, 3.0, 4.0], 0.5, id="varying"),
+        ],
+    )
+    def test_integration_with_algorithm(self, metric, vx, metric_scale):
+        """Test that the walk visits a line in order with every metric."""
+        pos = {"x": jnp.array([0.0, 1.0, 2.0, 3.0])}
+        vel = {"x": jnp.array(vx)}
+
+        result = pcf.order(
+            pos,
+            vel,
+            pcf.orderers.LocalFlowOrderer(
+                metric_scale=metric_scale, config=pcf.WalkConfig(metric=metric)
+            ),
+        )
+
+        assert jnp.array_equal(result.indices, jnp.array([0, 1, 2, 3]))
+
+
+class TestAlignedMomentumDistanceMetric:
+    """Tests for the AlignedMomentumDistanceMetric."""
 
     def test_zero_lambda_is_pure_distance(self):
         """Test that λ=0 gives pure Euclidean distance."""
@@ -174,63 +227,9 @@ class TestAlignedMomentumDistanceMetric:
         assert jnp.isclose(d_ba, 3.0)  # A is directly behind B: max penalty
         assert not jnp.isclose(d_ab, d_ba)
 
-    def test_jit_compatible(self):
-        """Test that metric works with JAX JIT compilation."""
-        metric = pcf.metrics.AlignedMomentumDistanceMetric()
-
-        @jax.jit
-        def compute_distances(cur_pos, cur_vel, positions, velocities, metric_scale):
-            return metric(cur_pos, cur_vel, positions, velocities, metric_scale)
-
-        pos = {"x": jnp.array([0.0, 1.0, 2.0])}
-        vel = {"x": jnp.array([1.0, 1.0, 1.0])}
-        cur_pos = {"x": jnp.array(0.0)}
-        cur_vel = {"x": jnp.array(1.0)}
-
-        # Should compile and run without error
-        distances = compute_distances(cur_pos, cur_vel, pos, vel, 1.0)
-        assert distances.shape == (3,)
-
-    def test_integration_with_algorithm(self):
-        """Test that metric works correctly with the local-flow walk."""
-        metric = pcf.metrics.AlignedMomentumDistanceMetric()
-
-        # Simple line with aligned velocities
-        pos = {"x": jnp.array([0.0, 1.0, 2.0, 3.0])}
-        vel = {"x": jnp.array([1.0, 1.0, 1.0, 1.0])}
-
-        result = pcf.order(
-            pos,
-            vel,
-            pcf.orderers.LocalFlowOrderer(config=pcf.WalkConfig(metric=metric)),
-        )
-
-        # Should follow the line in order
-        assert jnp.array_equal(result.indices, jnp.array([0, 1, 2, 3]))
-
 
 class TestSpatialDistanceMetric:
     """Tests for the SpatialDistanceMetric."""
-
-    def test_instantiation(self):
-        """Test that metric can be instantiated."""
-        metric = pcf.metrics.SpatialDistanceMetric()
-        assert isinstance(metric, pcf.metrics.AbstractDistanceMetric)
-
-    def test_call_shape(self):
-        """Test that calling metric returns correct shape."""
-        metric = pcf.metrics.SpatialDistanceMetric()
-
-        pos = {"x": jnp.array([0.0, 1.0, 2.0]), "y": jnp.array([0.0, 0.5, 1.0])}
-        vel = {"x": jnp.array([1.0, 1.0, 1.0]), "y": jnp.array([0.5, 0.5, 0.5])}
-
-        cur_pos = {k: v[0] for k, v in pos.items()}
-        cur_vel = {k: v[0] for k, v in vel.items()}
-
-        distances = metric(cur_pos, cur_vel, pos, vel, metric_scale=0.0)
-
-        assert distances.shape == (3,)
-        assert jnp.all(jnp.isfinite(distances))
 
     def test_ignores_velocity(self):
         """Test that metric ignores velocity information."""
@@ -297,67 +296,6 @@ class TestSpatialDistanceMetric:
         momentum_dist = momentum_metric(cur_pos, cur_vel, pos, vel, metric_scale=0.0)
 
         assert jnp.allclose(spatial_dist, momentum_dist)
-
-    def test_jit_compatible(self):
-        """Test that metric works with JAX JIT compilation."""
-        metric = pcf.metrics.SpatialDistanceMetric()
-
-        @jax.jit
-        def compute_distances(cur_pos, cur_vel, positions, velocities, metric_scale):
-            return metric(cur_pos, cur_vel, positions, velocities, metric_scale)
-
-        pos = {"x": jnp.array([0.0, 1.0, 2.0])}
-        vel = {"x": jnp.array([1.0, 1.0, 1.0])}
-        cur_pos = {"x": jnp.array(0.0)}
-        cur_vel = {"x": jnp.array(1.0)}
-
-        # Should compile and run without error
-        distances = compute_distances(cur_pos, cur_vel, pos, vel, 0.0)
-        assert distances.shape == (3,)
-
-    def test_integration_with_algorithm(self):
-        """Test that metric works correctly with the local-flow walk."""
-        metric = pcf.metrics.SpatialDistanceMetric()
-
-        # Points along a line - should order by spatial proximity only
-        pos = {"x": jnp.array([0.0, 1.0, 2.0, 3.0])}
-        vel = {"x": jnp.array([-1.0, -1.0, -1.0, -1.0])}  # Velocity points backward
-
-        result = pcf.order(
-            pos,
-            vel,
-            pcf.orderers.LocalFlowOrderer(
-                metric_scale=0.0, config=pcf.WalkConfig(metric=metric)
-            ),
-        )
-
-        # Should still follow spatial order despite backward velocity
-        assert jnp.array_equal(result.indices, jnp.array([0, 1, 2, 3]))
-
-    def test_multidimensional(self):
-        """Test with higher-dimensional data."""
-        metric = pcf.metrics.SpatialDistanceMetric()
-
-        # 3D data
-        pos = {
-            "x": jnp.array([0.0, 1.0, 0.0, 0.0]),
-            "y": jnp.array([0.0, 0.0, 1.0, 0.0]),
-            "z": jnp.array([0.0, 0.0, 0.0, 1.0]),
-        }
-        vel = {
-            "x": jnp.array([0.0, 0.0, 0.0, 0.0]),
-            "y": jnp.array([0.0, 0.0, 0.0, 0.0]),
-            "z": jnp.array([0.0, 0.0, 0.0, 0.0]),
-        }
-
-        cur_pos = {k: v[0] for k, v in pos.items()}
-        cur_vel = {k: v[0] for k, v in vel.items()}
-
-        distances = metric(cur_pos, cur_vel, pos, vel, metric_scale=0.0)
-
-        # All points at distance 1 from origin (except self at 0)
-        expected = jnp.array([0.0, 1.0, 1.0, 1.0])
-        assert jnp.allclose(distances, expected)
 
 
 class TestMetricComparison:
@@ -427,59 +365,6 @@ class TestMetricComparison:
 
 class TestFullPhaseSpaceDistanceMetric:
     """Tests for the FullPhaseSpaceDistanceMetric."""
-
-    def test_instantiation(self):
-        """Test that metric can be instantiated."""
-        metric = pcf.metrics.FullPhaseSpaceDistanceMetric()
-        assert isinstance(metric, pcf.metrics.AbstractDistanceMetric)
-
-    def test_call_shape(self):
-        """Test that calling metric returns correct shape."""
-        metric = pcf.metrics.FullPhaseSpaceDistanceMetric()
-
-        pos = {"x": jnp.array([0.0, 1.0, 2.0]), "y": jnp.array([0.0, 0.5, 1.0])}
-        vel = {"x": jnp.array([1.0, 1.0, 1.0]), "y": jnp.array([0.5, 0.5, 0.5])}
-
-        cur_pos = {k: v[0] for k, v in pos.items()}
-        cur_vel = {k: v[0] for k, v in vel.items()}
-
-        distances = metric(cur_pos, cur_vel, pos, vel, metric_scale=1.0)
-
-        assert distances.shape == (3,)
-        assert jnp.all(jnp.isfinite(distances))
-
-    def test_zero_velocity_matches_spatial(self):
-        """Test that zero velocity gives same result as spatial metric."""
-        phase_metric = pcf.metrics.FullPhaseSpaceDistanceMetric()
-        spatial_metric = pcf.metrics.SpatialDistanceMetric()
-
-        pos = {"x": jnp.array([0.0, 1.0, 2.0]), "y": jnp.array([0.0, 0.5, 1.0])}
-        # Zero velocities
-        vel = {"x": jnp.array([0.0, 0.0, 0.0]), "y": jnp.array([0.0, 0.0, 0.0])}
-
-        cur_pos = {k: v[0] for k, v in pos.items()}
-        cur_vel = {k: v[0] for k, v in vel.items()}
-
-        phase_dist = phase_metric(cur_pos, cur_vel, pos, vel, metric_scale=1.0)
-        spatial_dist = spatial_metric(cur_pos, cur_vel, pos, vel, metric_scale=0.0)
-
-        assert jnp.allclose(phase_dist, spatial_dist)
-
-    def test_zero_lambda_matches_spatial(self):
-        """Test that metric_scale=0 gives same result as spatial metric."""
-        phase_metric = pcf.metrics.FullPhaseSpaceDistanceMetric()
-        spatial_metric = pcf.metrics.SpatialDistanceMetric()
-
-        pos = {"x": jnp.array([0.0, 1.0, 2.0]), "y": jnp.array([0.0, 0.5, 1.0])}
-        vel = {"x": jnp.array([1.0, 2.0, 3.0]), "y": jnp.array([0.5, 1.0, 1.5])}
-
-        cur_pos = {k: v[0] for k, v in pos.items()}
-        cur_vel = {k: v[0] for k, v in vel.items()}
-
-        phase_dist = phase_metric(cur_pos, cur_vel, pos, vel, metric_scale=0.0)
-        spatial_dist = spatial_metric(cur_pos, cur_vel, pos, vel, metric_scale=0.0)
-
-        assert jnp.allclose(phase_dist, spatial_dist)
 
     def test_velocity_contribution(self):
         """Test that velocity differences contribute to distance."""
@@ -566,68 +451,69 @@ class TestFullPhaseSpaceDistanceMetric:
         # Both should give distance of 3
         assert jnp.isclose(dist1[1], dist2[1], atol=1e-5)
 
-    def test_jit_compatible(self):
-        """Test that metric works with JAX JIT compilation."""
-        metric = pcf.metrics.FullPhaseSpaceDistanceMetric()
 
-        @jax.jit
-        def compute_distances(cur_pos, cur_vel, positions, velocities, metric_scale):
-            return metric(cur_pos, cur_vel, positions, velocities, metric_scale)
+class TestSpatialReductions:
+    """Cases where a metric reduces to plain distances."""
 
-        pos = {"x": jnp.array([0.0, 1.0, 2.0])}
-        vel = {"x": jnp.array([1.0, 1.0, 1.0])}
-        cur_pos = {"x": jnp.array(0.0)}
-        cur_vel = {"x": jnp.array(1.0)}
+    @pytest.mark.parametrize(
+        ("vx", "vy", "metric_scale"),
+        [
+            pytest.param([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 1.0, id="zero-velocity"),
+            pytest.param([1.0, 2.0, 3.0], [0.5, 1.0, 1.5], 0.0, id="zero-scale"),
+        ],
+    )
+    def test_matches_spatial(self, vx, vy, metric_scale):
+        """Test that zero velocity, or ``metric_scale=0``, gives the spatial metric."""
+        vel = {"x": jnp.array(vx), "y": jnp.array(vy)}
+        phase_metric = pcf.metrics.FullPhaseSpaceDistanceMetric()
+        spatial_metric = pcf.metrics.SpatialDistanceMetric()
 
-        # Should compile and run without error
-        distances = compute_distances(cur_pos, cur_vel, pos, vel, 1.0)
-        assert distances.shape == (3,)
-
-    def test_integration_with_algorithm(self):
-        """Test that metric works correctly with the local-flow walk."""
-        metric = pcf.metrics.FullPhaseSpaceDistanceMetric()
-
-        # Points along a line with varying velocities
-        pos = {"x": jnp.array([0.0, 1.0, 2.0, 3.0])}
-        vel = {"x": jnp.array([1.0, 2.0, 3.0, 4.0])}
-
-        result = pcf.order(
-            pos,
-            vel,
-            pcf.orderers.LocalFlowOrderer(
-                metric_scale=0.5, config=pcf.WalkConfig(metric=metric)
-            ),
+        phase_dist = phase_metric(
+            _first(POS3), _first(vel), POS3, vel, metric_scale=metric_scale
+        )
+        spatial_dist = spatial_metric(
+            _first(POS3), _first(vel), POS3, vel, metric_scale=0.0
         )
 
-        # Should complete successfully
-        assert len(result.indices) == 4
-        assert jnp.all(result.indices >= 0)
+        assert jnp.allclose(phase_dist, spatial_dist)
 
-    def test_multidimensional(self):
+    @pytest.mark.parametrize(
+        ("metric", "pos", "vel", "metric_scale", "expected"),
+        [
+            pytest.param(
+                pcf.metrics.SpatialDistanceMetric(),
+                {
+                    "x": jnp.array([0.0, 1.0, 0.0, 0.0]),
+                    "y": jnp.array([0.0, 0.0, 1.0, 0.0]),
+                    "z": jnp.array([0.0, 0.0, 0.0, 1.0]),
+                },
+                dict.fromkeys("xyz", jnp.zeros(4)),
+                0.0,
+                [0.0, 1.0, 1.0, 1.0],
+                id="spatial",
+            ),
+            pytest.param(
+                pcf.metrics.FullPhaseSpaceDistanceMetric(),
+                {
+                    "x": jnp.array([0.0, 3.0, 0.0]),
+                    "y": jnp.zeros(3),
+                    "z": jnp.zeros(3),
+                },
+                {
+                    "x": jnp.zeros(3),
+                    "y": jnp.array([0.0, 0.0, 4.0]),
+                    "z": jnp.zeros(3),
+                },
+                1.0,
+                [0.0, 3.0, 4.0],
+                id="full-phase-space",
+            ),
+        ],
+    )
+    def test_multidimensional(self, metric, pos, vel, metric_scale, expected):
         """Test with higher-dimensional data."""
-        metric = pcf.metrics.FullPhaseSpaceDistanceMetric()
+        distances = metric(
+            _first(pos), _first(vel), pos, vel, metric_scale=metric_scale
+        )
 
-        # 3D data: one point with position offset, one with velocity offset
-        pos = {
-            "x": jnp.array([0.0, 3.0, 0.0]),
-            "y": jnp.array([0.0, 0.0, 0.0]),
-            "z": jnp.array([0.0, 0.0, 0.0]),
-        }
-        vel = {
-            "x": jnp.array([0.0, 0.0, 0.0]),
-            "y": jnp.array([0.0, 0.0, 4.0]),
-            "z": jnp.array([0.0, 0.0, 0.0]),
-        }
-
-        cur_pos = {k: v[0] for k, v in pos.items()}
-        cur_vel = {k: v[0] for k, v in vel.items()}
-
-        metric_scale = 1.0
-        distances = metric(cur_pos, cur_vel, pos, vel, metric_scale=metric_scale)
-
-        # Point 0: zero distance
-        assert jnp.isclose(distances[0], 0.0)
-        # Point 1: position distance = 3
-        assert jnp.isclose(distances[1], 3.0, atol=1e-5)
-        # Point 2: velocity distance = 4, with metric_scale=1 gives 4
-        assert jnp.isclose(distances[2], 4.0, atol=1e-5)
+        assert jnp.allclose(distances, jnp.array(expected), atol=1e-5)

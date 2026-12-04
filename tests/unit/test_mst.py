@@ -32,27 +32,6 @@ class _WarnKwargs(TypedDict):
     sever_cos_threshold: float | None
 
 
-def _open_arc(n=200, seed=0):
-    """Points sampled along a known open 1-D curve, then shuffled.
-
-    Evenly spaced along the true parameter so the kNN graph stays connected
-    (random-uniform sampling can leave gaps wider than ``k`` can bridge).
-    """
-    rng = np.random.default_rng(seed)
-    t = np.linspace(0.0, 1.0, n)
-    x = 10.0 * t
-    y = np.sin(3.0 * t)
-    noise = rng.normal(0.0, 0.02, size=(n, 2))
-    pos = {"x": jnp.asarray(x + noise[:, 0]), "y": jnp.asarray(y + noise[:, 1])}
-    vel = {"x": jnp.ones(n), "y": jnp.asarray(3.0 * np.cos(3.0 * t))}
-    # shuffle so input order carries no ordering information
-    perm = rng.permutation(n)
-    pos = {k: v[perm] for k, v in pos.items()}
-    vel = {k: v[perm] for k, v in vel.items()}
-    t_shuffled = t[perm]
-    return pos, vel, jnp.asarray(t_shuffled)
-
-
 def _open_ring(n=240, gap_deg=20.0, seed=0):
     """Points on a near-closed ring with a small angular gap (an open loop).
 
@@ -79,9 +58,9 @@ class TestMSTNamespace:
 class TestMSTConformance:
     """Tests for MST conformance."""
 
-    def test_returns_orderingresult_with_backbone(self):
+    def test_returns_orderingresult_with_backbone(self, sine_arc):
         """Returns orderingresult with backbone."""
-        pos, vel, _ = _open_arc()
+        pos, vel, _ = sine_arc(scatter=0.02)
         res = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0).order(pos, vel)
         assert isinstance(res, AbstractResult)
         assert res.backbone is not None
@@ -103,18 +82,18 @@ class TestMSTConformance:
 class TestMSTOrderingCorrectness:
     """Tests for MST ordering correctness."""
 
-    def test_monotone_in_true_arclength(self):
+    def test_monotone_in_true_arclength(self, sine_arc):
         """Monotone in true arclength."""
-        pos, vel, t = _open_arc(n=300)
+        pos, vel, t = sine_arc(n=300, scatter=0.02)
         res = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0).order(pos, vel)
         t_ordered = np.asarray(t)[np.asarray(res.ordering)]
         # rank correlation with position-in-order is ~ +/-1 for a clean arc
         rho = np.corrcoef(np.arange(t_ordered.size), t_ordered)[0, 1]
         assert abs(rho) > 0.99
 
-    def test_endpoints_are_extremes(self):
+    def test_endpoints_are_extremes(self, sine_arc):
         """Endpoints are extremes."""
-        pos, vel, t = _open_arc(n=300)
+        pos, vel, t = sine_arc(n=300, scatter=0.02)
         res = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0).order(pos, vel)
         order = np.asarray(res.ordering)
         t = np.asarray(t)
@@ -204,9 +183,9 @@ class TestMSTLoop:
 class TestMSTDeterminism:
     """Tests for MST determinism."""
 
-    def test_deterministic(self):
+    def test_deterministic(self, sine_arc):
         """Deterministic."""
-        pos, vel, _ = _open_arc()
+        pos, vel, _ = sine_arc(scatter=0.02)
         o = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0)
         assert jnp.array_equal(o.order(pos, vel).indices, o.order(pos, vel).indices)
 
@@ -225,9 +204,9 @@ def _two_clusters(n_a=80, n_b=30):
 class TestMSTDisconnected:
     """Tests for MST disconnected."""
 
-    def test_raise_on_disconnected(self):
+    def test_raise_on_disconnected(self, sine_arc):
         """Raise on disconnected."""
-        pos, vel, _ = _open_arc(n=100)
+        pos, vel, _ = sine_arc(n=100, scatter=0.02)
         # jump_cap far below inter-point spacing -> disconnected graph
         with pytest.raises(ValueError, match=r"disconnected|connected"):
             pcf.orderers.MSTOrderer(k=8, jump_cap=1e-6, on_disconnected="raise").order(
@@ -292,9 +271,9 @@ class TestMSTDisconnected:
         xs = x[np.asarray(res.ordering)]
         assert np.all(np.diff(xs) >= 0) or np.all(np.diff(xs) <= 0)
 
-    def test_connect_is_a_no_op_on_a_connected_graph(self):
+    def test_connect_is_a_no_op_on_a_connected_graph(self, sine_arc):
         """With nothing to bridge, ``"connect"`` gives the ``"raise"`` answer."""
-        pos, vel, _ = _open_arc(n=100)
+        pos, vel, _ = sine_arc(n=100, scatter=0.02)
         kw: _MSTKwargs = {"k": 8, "jump_cap": 2.0}
         a = pcf.orderers.MSTOrderer(**kw, on_disconnected="connect").order(pos, vel)
         b = pcf.orderers.MSTOrderer(**kw, on_disconnected="raise").order(pos, vel)
@@ -417,9 +396,9 @@ class TestMSTEdgeClip:
         assert n_out_rej >= 0.6 * int(is_outlier.sum())  # most interlopers gone
         assert n_in_rej <= 0.05 * int((~is_outlier).sum())  # few genuine cut
 
-    def test_clean_stream_not_clipped(self):
+    def test_clean_stream_not_clipped(self, sine_arc):
         """A clean arc with no interlopers loses no genuine points."""
-        pos, vel, _t = _open_arc(n=200)
+        pos, vel, _t = sine_arc(n=200, scatter=0.02)
         res = pcf.orderers.MSTOrderer(k=10, jump_cap=20.0, edge_clip_sigma=3.0).order(
             pos, vel
         )
@@ -615,9 +594,9 @@ class TestMSTJaxTraceability:
     gather. See the module docstring.
     """
 
-    def test_jit(self):
+    def test_jit(self, sine_arc):
         """``order()`` composed with interpolation runs under ``jax.jit``."""
-        pos, vel, _t = _open_arc(n=60)
+        pos, vel, _t = sine_arc(n=60, scatter=0.02)
         orderer = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0)
 
         @jax.jit
@@ -629,9 +608,9 @@ class TestMSTJaxTraceability:
         assert jnp.allclose(jitted["x"], eager["x"])
         assert jnp.allclose(jitted["y"], eager["y"])
 
-    def test_vmap(self):
+    def test_vmap(self, sine_arc):
         """``order()`` runs one host call per batch element under ``jax.vmap``."""
-        pos, vel, _t = _open_arc(n=60)
+        pos, vel, _t = sine_arc(n=60, scatter=0.02)
         orderer = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0)
         pos_batch = {k: jnp.stack([v, v]) for k, v in pos.items()}
         vel_batch = {k: jnp.stack([v, v]) for k, v in vel.items()}
@@ -643,7 +622,7 @@ class TestMSTJaxTraceability:
         assert out["x"].shape == (2,)
         assert jnp.all(jnp.isfinite(out["x"]))
 
-    def test_grad_through_backbone_gather_is_nonzero(self):
+    def test_grad_through_backbone_gather_is_nonzero(self, sine_arc):
         """Backbone coordinates are a gather of positions, so gradient flows.
 
         ``Cb = P[backbone_nodes]`` is a literal gather, so -- away from the
@@ -652,7 +631,7 @@ class TestMSTJaxTraceability:
         not zero (unlike the discrete ``indices``/``backbone_size``, which
         stay gradient-free; see ``test_grad_of_indices_is_zero``).
         """
-        pos, vel, _t = _open_arc(n=60)
+        pos, vel, _t = sine_arc(n=60, scatter=0.02)
 
         def loss(x):
             res = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0).order(
@@ -682,9 +661,9 @@ class TestMSTJaxTraceability:
         out = run({"x": xs, "y": ys}, vel)
         assert int((out >= 0).sum()) == 40  # the lone interloper still rejected
 
-    def test_grad_of_indices_is_zero(self):
+    def test_grad_of_indices_is_zero(self, sine_arc):
         """The discrete ordering/backbone_size have no gradient (backbone coords do)."""
-        pos, vel, _t = _open_arc(n=60)
+        pos, vel, _t = sine_arc(n=60, scatter=0.02)
 
         def loss(x):
             res = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0).order(
@@ -699,9 +678,9 @@ class TestMSTJaxTraceability:
 
         assert jnp.all(jax.grad(loss)(pos["x"]) == 0.0)
 
-    def test_grad_through_direct_positions_is_nonzero(self):
+    def test_grad_through_direct_positions_is_nonzero(self, sine_arc):
         """A loss on the untouched ``positions`` passthrough still differentiates."""
-        pos, vel, _t = _open_arc(n=60)
+        pos, vel, _t = sine_arc(n=60, scatter=0.02)
 
         def loss(x):
             res = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0).order(
@@ -711,14 +690,14 @@ class TestMSTJaxTraceability:
 
         assert jnp.any(jax.grad(loss)(pos["x"]) != 0.0)
 
-    def test_grad_wrt_velocity_only_is_traced(self):
+    def test_grad_wrt_velocity_only_is_traced(self, sine_arc):
         """Positions concrete, velocities traced: still takes the traced path.
 
         The two are independent tracer checks (``P`` and ``V``), so this covers
         the case the ``positions``-only grad test above does not: ``V`` traced
         while ``P`` stays a plain, concrete array.
         """
-        pos, vel, _t = _open_arc(n=60)
+        pos, vel, _t = sine_arc(n=60, scatter=0.02)
 
         def loss(vx):
             res = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0).order(
@@ -740,9 +719,9 @@ def _with_copies(pos, vel, idx, n_copies):
 class TestMSTDuplicates:
     """Coincident points (zero-length edges) must stay in the graph."""
 
-    def test_clump_larger_than_k_stays_connected(self):
+    def test_clump_larger_than_k_stays_connected(self, sine_arc):
         """More copies than ``k``: the clump's kNN edges are all zero-length."""
-        pos, vel, _ = _open_arc(n=100)
+        pos, vel, _ = sine_arc(n=100, scatter=0.02)
         pos, vel = _with_copies(pos, vel, 50, n_copies=10)
         res = pcf.orderers.MSTOrderer(k=8, jump_cap=20.0).order(pos, vel)
         assert int(res.n_skipped) == 0
@@ -904,10 +883,10 @@ class TestMSTBackends:
             np.asarray(got.backbone["x"]), np.asarray(want.backbone["x"])
         )
 
-    def test_default_picks_scipy_eager_and_kdtree_traced(self):
+    def test_default_picks_scipy_eager_and_kdtree_traced(self, sine_arc):
         """``neighbors=None``: SciPy for concrete inputs, the kd-tree when traced."""
         assert pcf.orderers.MSTOrderer().neighbors is None
-        pos, vel, _ = _open_arc(n=200)
+        pos, vel, _ = sine_arc(n=200, scatter=0.02)
         kw: _MSTKwargs = {"k": 10, "jump_cap": 2.0}
         auto = pcf.orderers.MSTOrderer(**kw)
         scipy = pcf.orderers.MSTOrderer(neighbors=pcf.neighbors.SciPy(), **kw)
@@ -920,7 +899,7 @@ class TestMSTBackends:
         want = jax.jit(lambda p, v: bucket.order(p, v).indices)(pos, vel)
         np.testing.assert_array_equal(np.asarray(jitted), np.asarray(want))
 
-    def test_custom_backend_takes_the_generic_path(self):
+    def test_custom_backend_takes_the_generic_path(self, sine_arc):
         """A new ``AbstractNeighborSearch`` needs no change to ``MSTOrderer``.
 
         The graph and ordering stages are dispatched on the backend type: a
@@ -932,7 +911,7 @@ class TestMSTBackends:
             def knn(self, points, /, k, *, queries=None):
                 return pcf.neighbors.BruteForce().knn(points, k, queries=queries)
 
-        pos, vel, _ = _open_arc(n=120)
+        pos, vel, _ = sine_arc(n=120, scatter=0.02)
         kw: _MSTKwargs = {"k": 8, "jump_cap": 2.0, "velocity_weight": 1.0}
         custom = pcf.orderers.MSTOrderer(neighbors=Wrapped(), **kw)
         brute = pcf.orderers.MSTOrderer(neighbors=pcf.neighbors.BruteForce(), **kw)
@@ -944,18 +923,18 @@ class TestMSTBackends:
         want = jax.jit(lambda p, v: brute.order(p, v).indices)(pos, vel)
         np.testing.assert_array_equal(np.asarray(got), np.asarray(want))
 
-    def test_scipy_raises_under_jit(self):
+    def test_scipy_raises_under_jit(self, sine_arc):
         """The scipy backend is eager-only, with a pointer to BucketKDTree."""
-        pos, vel, _ = _open_arc(n=60)
+        pos, vel, _ = sine_arc(n=60, scatter=0.02)
         orderer = pcf.orderers.MSTOrderer(
             k=8, jump_cap=2.0, neighbors=pcf.neighbors.SciPy()
         )
         with pytest.raises(TypeError, match="BucketKDTree"):
             jax.jit(lambda p, v: orderer.order(p, v).indices)(pos, vel)
 
-    def test_scipy_raises_under_grad_wrt_velocities(self):
+    def test_scipy_raises_under_grad_wrt_velocities(self, sine_arc):
         """Grad w.r.t. velocities alone (positions concrete) also raises TypeError."""
-        pos, vel, _ = _open_arc(n=60)
+        pos, vel, _ = sine_arc(n=60, scatter=0.02)
         orderer = pcf.orderers.MSTOrderer(
             k=8, jump_cap=2.0, neighbors=pcf.neighbors.SciPy()
         )
@@ -989,9 +968,9 @@ class TestMSTBackends:
         jitted = jax.jit(lambda p, v: orderer.order(p, v).indices)(pos, vel)
         np.testing.assert_array_equal(np.asarray(jitted), np.asarray(eager))
 
-    def test_large_k_kdtree_backend(self):
+    def test_large_k_kdtree_backend(self, sine_arc):
         """k=50 on the kd-tree backend compiles in reasonable time (was a hang)."""
-        pos, vel, _ = _open_arc(n=200)
+        pos, vel, _ = sine_arc(n=200, scatter=0.02)
         result = pcf.orderers.MSTOrderer(
             k=50, jump_cap=2.0, neighbors=pcf.neighbors.BucketKDTree()
         ).order(pos, vel)
@@ -1006,9 +985,9 @@ class TestMSTBackends:
         assert orderer.neighbors.workers == 2
 
     @pytest.mark.parametrize("make", _JAX_BACKENDS)
-    def test_jit_matches_eager(self, make):
+    def test_jit_matches_eager(self, sine_arc, make):
         """Every JAX backend traces, and jit equals eager."""
-        pos, vel, _ = _open_arc(n=200)
+        pos, vel, _ = sine_arc(n=200, scatter=0.02)
         orderer = pcf.orderers.MSTOrderer(k=10, jump_cap=2.0, neighbors=make())
         eager = orderer.order(pos, vel).indices
         jitted = jax.jit(lambda p, v: orderer.order(p, v).indices)(pos, vel)
@@ -1044,18 +1023,18 @@ class TestMSTBackends:
         ).order(pos, vel)
         np.testing.assert_array_equal(np.asarray(got.indices), np.asarray(want.indices))
 
-    def test_non_finite_positions_raise(self):
+    def test_non_finite_positions_raise(self, sine_arc):
         """Review Focus 2: NaN positions raise instead of mis-ordering."""
-        pos, vel, _ = _open_arc(n=60)
+        pos, vel, _ = sine_arc(n=60, scatter=0.02)
         pos = {**pos, "x": pos["x"].at[5].set(jnp.nan)}
         with pytest.raises(Exception, match="finite"):
             jax.block_until_ready(
                 pcf.orderers.MSTOrderer(k=8, jump_cap=2.0).order(pos, vel).indices
             )
 
-    def test_vmap_over_velocities_only(self):
+    def test_vmap_over_velocities_only(self, sine_arc):
         """Concrete positions, batched velocities: the traced path still runs."""
-        pos, vel, _ = _open_arc(n=120)
+        pos, vel, _ = sine_arc(n=120, scatter=0.02)
         orderer = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0, orient_by_velocity=True)
         vx = jnp.stack([vel["x"], -vel["x"]])
         got = jax.vmap(lambda v: orderer.order(pos, {**vel, "x": v}).indices)(vx)
@@ -1064,9 +1043,12 @@ class TestMSTBackends:
             np.testing.assert_array_equal(np.asarray(got[i]), np.asarray(want))
 
     @pytest.mark.parametrize("make", _JAX_BACKENDS)
-    def test_vmap_matches_loop(self, make):
+    def test_vmap_matches_loop(self, sine_arc, make):
         """Vmap over two clouds equals two separate eager calls."""
-        a, b = _open_arc(n=120, seed=0), _open_arc(n=120, seed=1)
+        a, b = (
+            sine_arc(n=120, seed=0, scatter=0.02),
+            sine_arc(n=120, seed=1, scatter=0.02),
+        )
         orderer = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0, neighbors=make())
         batch_p = {c: jnp.stack([a[0][c], b[0][c]]) for c in a[0]}
         batch_v = {c: jnp.stack([a[1][c], b[1][c]]) for c in a[1]}
@@ -1370,10 +1352,10 @@ class TestMSTPureJax:
             assert ref.backbone_size is not None
             assert int(got.backbone_size) == int(ref.backbone_size)
 
-    def test_eager_bucket_reuses_compiled_graph(self):
+    def test_eager_bucket_reuses_compiled_graph(self, sine_arc):
         """Eager calls of different n in one size bucket share the graph kernel."""
         orderer = pcf.orderers.MSTOrderer(k=5, neighbors=_BKD)
-        pos, vel, _ = _open_arc(n=120)
+        pos, vel, _ = sine_arc(n=120, scatter=0.02)
         orderer.order(pos, vel)
         size = mst._jax_graph_jit._cache_size()  # type: ignore[attr-defined]  # private jax API
         cut = {c: x[:-3] for c, x in pos.items()}, {c: x[:-3] for c, x in vel.items()}

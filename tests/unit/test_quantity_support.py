@@ -485,10 +485,9 @@ class TestEpitrochoidExample:
         jumps_no_mom = count_big_jumps(ordered_no_mom, t)
         jumps_with_mom = count_big_jumps(ordered_with_mom, t)
 
-        # With momentum, should typically have fewer big jumps
-        # (though not guaranteed on a small test case)
-        assert jumps_no_mom >= 0
-        assert jumps_with_mom >= 0
+        # At the fixed key the walk jumps 13 times without momentum and never with
+        # it, so the docstring's claim is checked with a wide margin.
+        assert jumps_with_mom < jumps_no_mom, (jumps_no_mom, jumps_with_mom)
 
 
 class TestPhysicalFrame:

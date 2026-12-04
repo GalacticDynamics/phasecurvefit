@@ -122,19 +122,6 @@ class TestNearestNeighborsWithMomentum:
         assert result.all_visited
         assert set(result.indices.tolist()) == {0, 1, 2, 3, 4}
 
-    def test_direction_both_visits_all(self):
-        """Test that direction='both' visits all reachable points."""
-        q = {"x": jnp.array([0.0, 1.0, 2.0, 3.0, 4.0, 5.0])}
-        p = {"x": jnp.array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0])}
-
-        # Start from near one end
-        result = pcf.order(
-            q, p, pcf.orderers.LocalFlowOrderer(start_idx=1, direction="both")
-        )
-
-        # Should visit all points
-        assert result.all_visited
-
     def test_direction_both_with_max_dist(self):
         """Test direction='both' respects max_dist in both directions."""
         # Points with gaps on both sides of start
@@ -198,19 +185,6 @@ class TestNearestNeighborsWithMomentum:
         visited_both = set(result_both.ordering.tolist())
         visited_combined = set(result_combined.ordering.tolist())
         assert visited_both == visited_combined
-
-    def test_direction_both_ordering(self):
-        """Test that direction='both' orders points sensibly."""
-        q = {"x": jnp.array([0.0, 1.0, 2.0, 3.0, 4.0])}
-        p = {"x": jnp.array([1.0, 1.0, 1.0, 1.0, 1.0])}
-
-        result = pcf.order(
-            q, p, pcf.orderers.LocalFlowOrderer(start_idx=2, direction="both")
-        )
-
-        # Should contain all indices exactly once
-        assert result.all_visited
-        assert len(set(result.indices.tolist())) == 5
 
     def test_direction_both_endpoint_start(self):
         """Test direction='both' when starting from endpoint."""
