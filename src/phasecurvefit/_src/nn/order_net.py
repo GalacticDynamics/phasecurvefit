@@ -319,7 +319,11 @@ def _cumulative_weight_gamma(
     c = jnp.cumsum(weights) - 0.5 * weights
     span = c[last] - c[0]
     frac = (c - c[0]) / jnp.where(span > 0, span, 1.0)
-    uniform = jnp.arange(weights.shape[0], dtype=frac.dtype) / jnp.maximum(last, 1)
+    # Clamped so zero-weight padding rows stay inside ``gamma_range``.
+    uniform = jnp.minimum(
+        jnp.arange(weights.shape[0], dtype=frac.dtype) / jnp.maximum(last, 1), 1.0
+    )
+    frac = jnp.clip(frac, 0.0, 1.0)
     return gmin + (gmax - gmin) * jnp.where(span > 0, frac, uniform)
 
 
@@ -464,6 +468,9 @@ def train_ordering_net(
         # third of the tracers are unvisited. Under jit/vmap the size must be
         # static, so N is kept and the mask does the work.
         n_pad = int(n_ord)
+        if n_pad == 0:
+            msg = "`ordering_indices` has no ordered tracers (all are -1)."
+            raise ValueError(msg)
     # Stable, so ordered tracers keep their ordering sequence.
     front = jnp.argsort(~is_ordered, stable=True)[:n_pad]
     sel = ordering_indices[front]  # padding entries are -1; masked below
@@ -494,7 +501,9 @@ def train_ordering_net(
     gmin, gmax = model.gamma_range
     if weights is None:
         # == linspace(gmin, gmax, n_ord) on the ordered rows.
-        frac = jnp.arange(n_total, dtype=all_ws.dtype) / jnp.maximum(last, 1)
+        frac = jnp.minimum(
+            jnp.arange(n_total, dtype=all_ws.dtype) / jnp.maximum(last, 1), 1.0
+        )
         gamma_lin = gmin + (gmax - gmin) * frac
         w_ord = ordered_mask.astype(all_ws.dtype)
     else:
