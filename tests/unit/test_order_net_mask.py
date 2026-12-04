@@ -23,7 +23,9 @@ def _net():
     return pcf.nn.OrderingNet(in_size=6, key=jr.key(0))
 
 
-def _train(ws, idx, t, key=jr.key(3)):
+def _train(ws, idx, t, key=None):
+    if key is None:
+        key = jr.key(3)
     return pcf.nn.train_ordering_net(_net(), ws, idx, CFG, chord=t, key=key)[2]
 
 
