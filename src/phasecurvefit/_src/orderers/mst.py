@@ -40,7 +40,7 @@ __all__: tuple[str, ...] = ("MSTOrderer",)
 import functools
 import warnings
 from types import ModuleType
-from typing import Any, Literal, TypeAlias, get_args
+from typing import Literal, TypeAlias, get_args
 
 import equinox as eqx
 import jax
@@ -65,6 +65,7 @@ from phasecurvefit._src.algorithm import NanPolicy, StateMetadata
 from phasecurvefit._src.checks import (
     check_matching_keys,
     check_nan_policy,
+    check_velocities,
     check_weights,
 )
 from phasecurvefit._src.custom_types import VectorComponents
@@ -92,126 +93,6 @@ _EDGE_CLIP_MIN_RATIO = 2.0
 _EDGE_CLIP_SMALL_FRAC = 0.01
 # Never reject more than this fraction of the working points in one iteration.
 _EDGE_CLIP_MAX_REJECT_FRAC = 0.5
-
-
-def _velocity_users(
-    *,
-    velocity_weight: float,
-    velocity_factor: float,
-    sever_cos_threshold: float | None,
-    orient_by_velocity: bool,
-) -> str:
-    """Name the enabled mechanisms that read velocities ("" if none)."""
-    on = (
-        ("velocity_weight", velocity_weight > 0.0),
-        ("velocity_factor", velocity_factor > 0.0),
-        ("sever_cos_threshold", sever_cos_threshold is not None),
-        ("orient_by_velocity", orient_by_velocity),
-    )
-    return " and ".join(name for name, enabled in on if enabled)
-
-
-def _check_velocities(
-    V: np.ndarray,
-    /,
-    *,
-    nan_policy: str,
-    velocity_weight: float,
-    velocity_factor: float,
-    sever_cos_threshold: float | None,
-    orient_by_velocity: bool,
-) -> None:
-    """Raise on an infinite velocity, and on NaN unless ``nan_policy="omit"``.
-
-    Only when an enabled mechanism reads velocities; the message names those
-    mechanisms. A zero velocity is a stationary tracer -- data, not missing --
-    so it never raises.
-
-    NaN raises by default because every silent stand-in fails somewhere on
-    two close, anti-parallel arms (the case these mechanisms exist for):
-    treating it as perpendicular or aligned lets one tracer bridge the arms,
-    and imputing it from spatial neighbours averages the arms to nothing.
-    ``"omit"`` opts into attaching it as a leaf anyway
-    (``_directionless_as_leaves``).
-    """
-    used = _velocity_users(
-        velocity_weight=velocity_weight,
-        velocity_factor=velocity_factor,
-        sever_cos_threshold=sever_cos_threshold,
-        orient_by_velocity=orient_by_velocity,
-    )
-    if not used:
-        return
-    inf = np.isinf(V).any(axis=1)
-    if inf.any():
-        msg = (
-            f"{int(inf.sum())} of {len(V)} velocities are infinite (first at "
-            f"index {int(np.flatnonzero(inf)[0])}). inf is not a measurement -- "
-            f"it comes from an overflow or a bug upstream -- so {used} raises "
-            f"under either nan_policy. Fix or drop those tracers."
-        )
-        raise ValueError(msg)
-    nan = np.isnan(V).any(axis=1)
-    if nan_policy == "raise" and nan.any():
-        msg = (
-            f"{used} reads velocities, but {int(nan.sum())} of {len(V)} are NaN "
-            f"(first at index {int(np.flatnonzero(nan)[0])}). To treat NaN as a "
-            f"missing velocity pass nan_policy='omit'; or drop or impute those "
-            f"tracers; or disable {used}."
-        )
-        raise ValueError(msg)
-
-
-def _check_velocities_traceable(
-    V: jax.Array,
-    /,
-    *,
-    nan_policy: str,
-    velocity_weight: float,
-    velocity_factor: float,
-    sever_cos_threshold: float | None,
-    orient_by_velocity: bool,
-) -> jax.Array:
-    """``_check_velocities`` for the JAX graph stage; returns ``V``.
-
-    Concrete ``V``: the host check itself (same ``ValueError`` and message).
-    Traced: ``eqx.error_if`` with a static message naming the enabled
-    mechanisms (a JAX runtime error at run time; no counts).
-    """
-    if not _traced(V):
-        _check_velocities(
-            np.asarray(V),
-            nan_policy=nan_policy,
-            velocity_weight=velocity_weight,
-            velocity_factor=velocity_factor,
-            sever_cos_threshold=sever_cos_threshold,
-            orient_by_velocity=orient_by_velocity,
-        )
-        return V
-    used = _velocity_users(
-        velocity_weight=velocity_weight,
-        velocity_factor=velocity_factor,
-        sever_cos_threshold=sever_cos_threshold,
-        orient_by_velocity=orient_by_velocity,
-    )
-    if not used:
-        return V
-    V = eqx.error_if(
-        V,
-        jnp.any(jnp.isinf(V)),
-        f"Some velocities are infinite. inf is not a measurement -- it comes "
-        f"from an overflow or a bug upstream -- so {used} raises under either "
-        f"nan_policy. Fix or drop those tracers.",
-    )
-    if nan_policy == "omit":
-        return V
-    return eqx.error_if(
-        V,
-        jnp.any(jnp.isnan(V)),
-        f"{used} reads velocities, but some are NaN. To treat NaN as a missing "
-        f"velocity pass nan_policy='omit'; or drop or impute those tracers; or "
-        f"disable {used}.",
-    )
 
 
 def _edge_cosine(V: np.ndarray, rows: np.ndarray, cols: np.ndarray, /) -> np.ndarray:
@@ -505,7 +386,6 @@ def _host_graph(
     velocity_factor: float,
     sever_cos_threshold: float | None,
     orient_by_velocity: bool,
-    nan_policy: str,
     on_disconnected: OnDisconnected,
     edge_clip_sigma: float | None,
     edge_clip_max_iters: int,
@@ -530,19 +410,9 @@ def _host_graph(
     # coordinate gaps exceed ~1.8e19 (metres at kpc scale).
     P = np.asarray(P, np.float64)
     V = np.asarray(V, np.float64)
-    _check_velocities(
-        V,
-        nan_policy=nan_policy,
-        velocity_weight=velocity_weight,
-        velocity_factor=velocity_factor,
-        sever_cos_threshold=sever_cos_threshold,
-        orient_by_velocity=orient_by_velocity,
-    )
     n, k_eff = nbr.shape
-    need_cos = (
-        velocity_weight > 0.0
-        or velocity_factor > 0.0
-        or sever_cos_threshold is not None
+    need_cos = _graph.reads_direction(
+        velocity_weight, velocity_factor, sever_cos_threshold
     )
     # Directionless tracers (stationary, or NaN under nan_policy="omit") join
     # only as leaves, using the backend's kNN among directed tracers.
@@ -757,11 +627,7 @@ def _jax_graph(
     ``velocity_weight`` are in the caller's.
     """
     n = P.shape[0]
-    if (
-        velocity_weight > 0.0
-        or velocity_factor > 0.0
-        or sever_cos_threshold is not None
-    ):
+    if _graph.reads_direction(velocity_weight, velocity_factor, sever_cos_threshold):
         directed = _has_direction(V, jnp)
         split = jnp.any(directed & real) & jnp.any(~directed & real)
         ok_col = directed[jnp.minimum(nbr_dir, n - 1)] & (nbr_dir < n)
@@ -847,6 +713,18 @@ _GRAPH_STATIC = (
     "edge_clip_max_iters",
 )
 _jax_graph_jit = jax.jit(_jax_graph, static_argnames=_GRAPH_STATIC)
+# ``MSTOrderer`` fields that ``_host_graph`` takes as keywords.
+_HOST_OPTIONS = (
+    "k",
+    "jump_cap",
+    "velocity_weight",
+    "velocity_factor",
+    "sever_cos_threshold",
+    "orient_by_velocity",
+    "on_disconnected",
+    "edge_clip_sigma",
+    "edge_clip_max_iters",
+)
 _NOT_FLOAT = ("orient_by_velocity", "edge_clip_max_iters")
 
 
@@ -869,7 +747,7 @@ def _graph_and_order(
     leaf: Array,
     /,
     *,
-    cfg: dict[str, Any],
+    orderer: "MSTOrderer",
     traced: bool,
 ) -> tuple[Array, Array, Array]:
     """Stages (b)-(c) for the host SciPy backend: NumPy graph, NumPy ordering.
@@ -882,7 +760,8 @@ def _graph_and_order(
         raise TypeError(SCIPY_TRACED)
     Pn, Vn, *knn = map(np.asarray, (P, V, nbr, nbr_dir, leaf))
     workers = neighbors.workers
-    full, blen, in_comp, flip = _host_graph(Pn, Vn, *knn, **cfg, workers=workers)
+    opts = {key: getattr(orderer, key) for key in _HOST_OPTIONS}
+    full, blen, in_comp, flip = _host_graph(Pn, Vn, *knn, **opts, workers=workers)
     idx, bb = _finish_numpy(Pn, full, blen, in_comp, flip, workers)
     return jnp.asarray(idx), jnp.asarray(bb), jnp.asarray(blen)
 
@@ -897,7 +776,7 @@ def _graph_and_order(
     leaf: Array,
     /,
     *,
-    cfg: dict[str, Any],
+    orderer: "MSTOrderer",
     traced: bool,
 ) -> tuple[Array, Array, Array]:
     """Stages (b)-(c) for a JAX backend: pure-JAX graph, JAX ordering. Traceable.
@@ -906,22 +785,14 @@ def _graph_and_order(
     bucket when eager; the ordering stage uses ``neighbors`` itself.
     """
     n = P.shape[0]
-    V = _check_velocities_traceable(
-        V,
-        nan_policy=cfg["nan_policy"],
-        velocity_weight=cfg["velocity_weight"],
-        velocity_factor=cfg["velocity_factor"],
-        sever_cos_threshold=cfg["sever_cos_threshold"],
-        orient_by_velocity=cfg["orient_by_velocity"],
-    )
+    opts = {key: getattr(orderer, key) for key in _GRAPH_STATIC if key != "connect"}
     # Static jit arguments must hash: plain floats (also, 3 and 3.0 share code).
     gcfg = {
-        key: cfg[key] if cfg[key] is None or key in _NOT_FLOAT else float(cfg[key])
-        for key in _GRAPH_STATIC
-        if key != "connect"
+        key: val if val is None or key in _NOT_FLOAT else float(val)
+        for key, val in opts.items()
     }
-    gcfg["connect"] = cfg["on_disconnected"] == "connect"
-    why = (cfg["k"], cfg["jump_cap"], cfg["sever_cos_threshold"])
+    gcfg["connect"] = orderer.on_disconnected == "connect"
+    why = (orderer.k, orderer.jump_cap, orderer.sever_cos_threshold)
     # Exact power-of-two scaling before any padding, so neither the
     # geometry nor the far padding rows can overflow float32.
     scale = pow2_scale(P, None)
@@ -938,16 +809,16 @@ def _graph_and_order(
             scale,
             **gcfg,  # type: ignore[arg-type]  # keywords from _GRAPH_STATIC
         )
-        if cfg["on_disconnected"] == "raise":
+        if orderer.on_disconnected == "raise":
             msg = _disconnected_message("multiple", *why)
             full = eqx.error_if(full, n_comp != 1, msg)
-        elif cfg["on_disconnected"] == "warn":
+        elif orderer.on_disconnected == "warn":
             jax.debug.callback(
                 functools.partial(
                     _warn_if_disconnected,
-                    k=cfg["k"],
-                    jump_cap=cfg["jump_cap"],
-                    sever_cos_threshold=cfg["sever_cos_threshold"],
+                    k=orderer.k,
+                    jump_cap=orderer.jump_cap,
+                    sever_cos_threshold=orderer.sever_cos_threshold,
                 ),
                 n_comp,
             )
@@ -975,9 +846,9 @@ def _graph_and_order(
             **gcfg,
         )
         full, in_comp = full[:n], in_comp[:n]
-        if int(n_comp) != 1 and cfg["on_disconnected"] in ("raise", "warn"):
+        if int(n_comp) != 1 and orderer.on_disconnected in ("raise", "warn"):
             msg = _disconnected_message(int(n_comp), *why)
-            if cfg["on_disconnected"] == "raise":
+            if orderer.on_disconnected == "raise":
                 raise ValueError(msg)
             warnings.warn(msg, skip_file_prefixes=_NOT_CALLER)
     idx_full, backbone_idx = _finish_jax(P, full, blen, in_comp, flip, neighbors)
@@ -1196,11 +1067,20 @@ class MSTOrderer(AbstractOrderer):
     @property
     def _splits_directionless(self) -> bool:
         """Whether a velocity mechanism reads directions (mechanisms 1, 2)."""
-        return (
-            self.velocity_weight > 0.0
-            or self.velocity_factor > 0.0
-            or self.sever_cos_threshold is not None
+        return _graph.reads_direction(
+            self.velocity_weight, self.velocity_factor, self.sever_cos_threshold
         )
+
+    @property
+    def _velocity_users(self) -> str:
+        """Name the enabled mechanisms that read velocities ("" if none)."""
+        on = (
+            ("velocity_weight", self.velocity_weight > 0.0),
+            ("velocity_factor", self.velocity_factor > 0.0),
+            ("sever_cos_threshold", self.sever_cos_threshold is not None),
+            ("orient_by_velocity", self.orient_by_velocity),
+        )
+        return " and ".join(name for name, enabled in on if enabled)
 
     @plum.dispatch
     def order(
@@ -1240,18 +1120,6 @@ class MSTOrderer(AbstractOrderer):
         n = P.shape[0]
         if weights is not None:
             weights = check_weights(weights, n)
-        cfg = {
-            "k": self.k,
-            "jump_cap": self.jump_cap,
-            "velocity_weight": self.velocity_weight,
-            "velocity_factor": self.velocity_factor,
-            "sever_cos_threshold": self.sever_cos_threshold,
-            "orient_by_velocity": self.orient_by_velocity,
-            "nan_policy": self.nan_policy,
-            "on_disconnected": self.on_disconnected,
-            "edge_clip_sigma": self.edge_clip_sigma,
-            "edge_clip_max_iters": self.edge_clip_max_iters,
-        }
         traced = _traced(P, V)
         neighbors = self.neighbors
         if neighbors is None:  # host SciPy when concrete; the JAX kd-tree when traced
@@ -1267,6 +1135,15 @@ class MSTOrderer(AbstractOrderer):
             # below, from the original P.
             P_s = jax.lax.stop_gradient(P)
             V_s = jax.lax.stop_gradient(V)
+            if used := self._velocity_users:  # a mechanism reads velocities
+                V_s = check_velocities(
+                    {"v": V_s},
+                    self.nan_policy,
+                    name=f"MSTOrderer ({used})",
+                    nan_msg=f"{used} reads velocities, but some are NaN. To treat "
+                    f"NaN as a missing velocity pass nan_policy='omit'; or drop or "
+                    f"impute those tracers; or disable {used}.",
+                )["v"]
             k_eff = min(self.k, n - 1)
             nbr = neighbors.knn(P_s, k_eff)[0]
             nbr_dir, leaf = nbr, nbr[:, 0]  # placeholders: unused unless split
@@ -1274,7 +1151,7 @@ class MSTOrderer(AbstractOrderer):
                 nbr_dir, leaf = _directed_knn(P_s, V_s, k_eff, neighbors)
             # The graph and ordering stages depend on the backend: dispatched.
             idx_full, backbone_idx, backbone_len = _graph_and_order(
-                neighbors, P_s, V_s, nbr, nbr_dir, leaf, cfg=cfg, traced=traced
+                neighbors, P_s, V_s, nbr, nbr_dir, leaf, orderer=self, traced=traced
             )
 
         backbone_full = P[backbone_idx]  # JAX gather: gradient flows via P

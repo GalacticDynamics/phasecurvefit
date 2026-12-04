@@ -1,9 +1,20 @@
 """The kNN edge list: lengths, velocity cosines, weights, keep mask; orientation."""
 
-__all__: tuple[str, ...] = ("knn_edges", "orient_flip")
+__all__: tuple[str, ...] = ("knn_edges", "orient_flip", "reads_direction")
 
 import jax.numpy as jnp
 from jaxtyping import Array, Bool, Float, Int
+
+
+def reads_direction(
+    velocity_weight: float, velocity_factor: float, sever_cos_threshold: float | None, /
+) -> bool:
+    """Whether a velocity mechanism that reads directions is on (``cos`` is needed)."""
+    return (
+        velocity_weight > 0.0
+        or velocity_factor > 0.0
+        or sever_cos_threshold is not None
+    )
 
 
 def knn_edges(
@@ -47,11 +58,7 @@ def knn_edges(
     d = jnp.sqrt(jnp.sum(diff * diff, axis=-1))
     valid = (raw < n) & real[rows] & real[cols] & (d <= jump_cap / scale)
     w = d
-    if (
-        velocity_weight > 0.0
-        or velocity_factor > 0.0
-        or sever_cos_threshold is not None
-    ):
+    if reads_direction(velocity_weight, velocity_factor, sever_cos_threshold):
         big = jnp.max(jnp.abs(v), axis=-1, keepdims=True)  # NaN for NaN rows
         u = jnp.where(big > 0, v / jnp.where(big > 0, big, 1.0), 0.0)
         ui, uj = u[rows], u[cols]
