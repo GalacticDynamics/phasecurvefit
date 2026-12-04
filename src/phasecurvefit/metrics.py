@@ -31,7 +31,7 @@ Custom Metrics
 You can implement custom metrics by subclassing ``AbstractDistanceMetric``
 and implementing the ``__call__`` method. It receives the current point's
 position and velocity (scalar components), the positions and velocities of all
-points (array components) and ``metric_scale``, and returns one distance per
+points (array components), and ``metric_scale``, and returns one distance per
 point.
 
 >>> import jax

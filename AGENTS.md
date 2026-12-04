@@ -123,8 +123,8 @@ modelling the track. Training is built on `jaxmore.nn`.
   `RunningMeanDecoder`
 - `OrderingNet`, `TrackNet` / `FourierTrackNet`: ordering and track networks
   (`AbstractTrackNet`)
-- `PhaseSpaceTrackNet` (`AbstractPhaseSpaceTrackNet`): decoder mapping
-  γ → (q, v), i.e. a track with velocities
+- `PhaseSpaceTrackNet` (`AbstractPhaseSpaceTrackNet`): decoder mapping γ → (q,
+  v), i.e. a track with velocities
 - Tangent couplings (`AbstractCoupling`): `SoftTangentCoupling` (constant
   concentration) and `LearnedTangentCoupling` (fitted κ(γ)) are von Mises-Fisher
   priors on the angle between a track's velocity and its tangent, used with
