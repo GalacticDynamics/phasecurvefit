@@ -16,10 +16,7 @@ MAD_SCALE = 1.4826  # MAD -> Gaussian sigma
 
 def _median(x: Array, mask: Array, /) -> Array:
     """``np.median`` of ``x[mask]`` (even counts average the middle two)."""
-    s = jnp.sort(jnp.where(mask, x, jnp.inf))
-    c = jnp.sum(mask)
-    lo, hi = jnp.maximum((c - 1) // 2, 0), c // 2
-    return 0.5 * (s[lo] + s[jnp.minimum(hi, s.shape[0] - 1)])
+    return jnp.nanmedian(jnp.where(mask, x, jnp.nan))
 
 
 def sigma_clip(
