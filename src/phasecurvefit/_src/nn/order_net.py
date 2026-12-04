@@ -513,11 +513,10 @@ def train_ordering_net(
         w_ord = ordered_mask.astype(all_ws.dtype)
     else:
         # Cast to the data's dtype: float64 weights must not upcast the training.
-        w_all = check_weights(weights, all_ws.shape[0]).astype(all_ws.dtype)
+        w_all = check_weights(weights, all_ws.shape[0], all_ws.dtype)
         w_ord = jnp.where(ordered_mask, w_all[sel], 0.0)
         # Mean 1 over the ordered tracers, so the loss keeps its scale.
-        w_mean = jnp.mean(w_ord) if concrete else jnp.sum(w_ord) / jnp.maximum(n_ord, 1)
-        w_ord = w_ord / jnp.where(w_mean > 0, w_mean, 1.0)
+        w_ord = _mean_one(w_ord, ordered_mask)
         gamma_lin = _cumulative_weight_gamma(w_ord, (gmin, gmax), n_ord)
 
     # Arclength-like target. This mitigates tanh-compression in gamma by
