@@ -323,7 +323,7 @@ class RunningMeanDecoder(AbstractExternalDecoder):
             weights_train=(
                 None
                 if weights is None
-                else check_weights(weights, gamma.shape[0]).astype(qs_norm.dtype)
+                else check_weights(weights, gamma.shape[0], qs_norm.dtype)
             ),
             window_size=window_size,
             empty_window=empty_window,

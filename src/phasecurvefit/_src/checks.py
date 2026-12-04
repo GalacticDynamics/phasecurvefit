@@ -94,12 +94,16 @@ def check_velocities[T: Mapping](
     )
 
 
-def check_weights(weights: object, n_obs: int, /) -> jax.Array:
+def check_weights(
+    weights: object, n_obs: int, /, dtype: jax.typing.DTypeLike | None = None
+) -> jax.Array:
     """Validate per-observation weights and return them as a float array.
 
     ``weights`` must have shape ``(n_obs,)``, be finite and non-negative, and
     have at least one positive entry. A zero weight is allowed: it switches an
-    observation off without changing any array's shape.
+    observation off without changing any array's shape. With ``dtype`` the
+    validated weights are cast to it, so float64 weights need not upcast float32
+    training.
     """
     w = jnp.asarray(weights)
     if w.shape != (n_obs,):
@@ -111,6 +115,7 @@ def check_weights(weights: object, n_obs: int, /) -> jax.Array:
         ~jnp.all(jnp.isfinite(w) & (w >= 0)),
         "weights must be finite and non-negative.",
     )
-    return value_error_if(
+    w = value_error_if(
         w, ~jnp.any(w > 0), "weights must have at least one positive entry."
     )
+    return w if dtype is None else w.astype(dtype)
