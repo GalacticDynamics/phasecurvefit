@@ -9,6 +9,12 @@ import pytest
 import phasecurvefit as pcf
 
 
+def _ordering_config(n_epochs, batch_size=16):
+    return pcf.nn.OrderingTrainingConfig(
+        n_epochs=n_epochs, batch_size=batch_size, show_pbar=False
+    )
+
+
 class TestEncoderExternalDecoder:
     """Tests for EncoderExternalDecoder class."""
 
@@ -303,9 +309,7 @@ class TestTrainEncoderExternalDecoder:
         )
         ws_norm = jnp.concat([qs_norm, ps_norm], axis=1)
 
-        config = pcf.nn.OrderingTrainingConfig(
-            n_epochs=5, batch_size=16, show_pbar=False
-        )
+        config = _ordering_config(5)
 
         result, opt_state, losses = pcf.nn.train_autoencoder(
             model, ws_norm, sample_data["ordering"], config=config, key=jr.key(1)
@@ -335,9 +339,7 @@ class TestTrainEncoderExternalDecoder:
         )
 
         # Train
-        config = pcf.nn.OrderingTrainingConfig(
-            n_epochs=5, batch_size=16, show_pbar=False
-        )
+        config = _ordering_config(5)
         result, opt_state, losses = pcf.nn.train_autoencoder(
             model, result, config=config, key=jr.key(1)
         )
@@ -353,9 +355,7 @@ class TestTrainEncoderExternalDecoder:
         )
         ws_norm = jnp.concat([qs_norm, ps_norm], axis=1)
 
-        config = pcf.nn.OrderingTrainingConfig(
-            n_epochs=20, batch_size=16, show_pbar=False
-        )
+        config = _ordering_config(20)
 
         _, _, losses = pcf.nn.train_autoencoder(
             model, ws_norm, sample_data["ordering"], config=config, key=jr.key(1)
@@ -371,9 +371,7 @@ class TestTrainEncoderExternalDecoder:
         )
         ws_norm = jnp.concat([qs_norm, ps_norm], axis=1)
 
-        config = pcf.nn.OrderingTrainingConfig(
-            n_epochs=10, batch_size=16, show_pbar=False
-        )
+        config = _ordering_config(10)
 
         trained_model, _, _ = pcf.nn.train_autoencoder(
             model, ws_norm, sample_data["ordering"], config=config, key=jr.key(1)
@@ -428,9 +426,7 @@ class TestIntegration:
         )
 
         # Train
-        config = pcf.nn.OrderingTrainingConfig(
-            n_epochs=10, batch_size=20, show_pbar=False
-        )
+        config = _ordering_config(10, batch_size=20)
         result, _, losses = pcf.nn.train_autoencoder(
             model, result, config=config, key=jr.key(1)
         )
@@ -479,9 +475,7 @@ class TestIntegration:
         )
 
         # Train
-        config = pcf.nn.OrderingTrainingConfig(
-            n_epochs=10, batch_size=16, show_pbar=False
-        )
+        config = _ordering_config(10)
         result, _, _ = pcf.nn.train_autoencoder(
             simple_model, result, config=config, key=jr.key(1)
         )

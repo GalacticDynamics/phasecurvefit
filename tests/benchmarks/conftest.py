@@ -2,17 +2,8 @@
 
 import jax.numpy as jnp
 import pytest
-from jaxtyping import Array, PRNGKeyArray
 
 import phasecurvefit as pcf
-
-
-def pytest_configure(config):
-    """Configure pytest for benchmark tests."""
-    # Register custom marker for benchmark tests
-    config.addinivalue_line(
-        "markers", "benchmark: mark test as a benchmark test (may take long)"
-    )
 
 
 def pytest_collection_modifyitems(config, items):
@@ -25,79 +16,35 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.timeout(1800))
 
 
-@pytest.fixture
-def simple_2d_stream(
-    rng_key: PRNGKeyArray,
-) -> tuple[dict[str, Array], dict[str, Array]]:
-    """Create a simple 2D stream for benchmarking.
-
-    Returns
-    -------
-    tuple[dict, dict]
-        (positions, velocities) dicts with 50 points
-
-    """
-    n_points = 50
-    t = jnp.linspace(0, 10, n_points)
-
+def _stream_2d(n_points, t_max):
+    """Build an ``n_points`` sinusoidal 2D stream over ``t`` in ``[0, t_max]``."""
+    t = jnp.linspace(0, t_max, n_points)
     pos = {"x": t, "y": 0.5 * jnp.sin(t)}
     vel = {"x": jnp.ones(n_points), "y": 0.5 * jnp.cos(t)}
-
     return pos, vel
 
 
 @pytest.fixture
-def medium_2d_stream(
-    rng_key: PRNGKeyArray,
-) -> tuple[dict[str, Array], dict[str, Array]]:
-    """Create a medium 2D stream (100 points).
-
-    Returns
-    -------
-    tuple[dict, dict]
-        (positions, velocities) dicts with 100 points
-
-    """
-    n_points = 100
-    t = jnp.linspace(0, 20, n_points)
-
-    pos = {"x": t, "y": 0.5 * jnp.sin(t)}
-    vel = {"x": jnp.ones(n_points), "y": 0.5 * jnp.cos(t)}
-
-    return pos, vel
+def simple_2d_stream():
+    """Create a simple 2D stream (50 points) as ``(positions, velocities)``."""
+    return _stream_2d(50, 10)
 
 
 @pytest.fixture
-def large_2d_stream(rng_key: PRNGKeyArray) -> tuple[dict[str, Array], dict[str, Array]]:
-    """Create a large 2D stream (500 points).
-
-    Returns
-    -------
-    tuple[dict, dict]
-        (positions, velocities) dicts with 500 points
-
-    """
-    n_points = 500
-    t = jnp.linspace(0, 50, n_points)
-
-    pos = {"x": t, "y": 0.5 * jnp.sin(t)}
-    vel = {"x": jnp.ones(n_points), "y": 0.5 * jnp.cos(t)}
-
-    return pos, vel
+def medium_2d_stream():
+    """Create a medium 2D stream (100 points) as ``(positions, velocities)``."""
+    return _stream_2d(100, 20)
 
 
 @pytest.fixture
-def simple_3d_stream(
-    rng_key: PRNGKeyArray,
-) -> tuple[dict[str, Array], dict[str, Array]]:
-    """Create a simple 3D stream (50 points).
+def large_2d_stream():
+    """Create a large 2D stream (500 points) as ``(positions, velocities)``."""
+    return _stream_2d(500, 50)
 
-    Returns
-    -------
-    tuple[dict, dict]
-        (positions, velocities) dicts with 50 points in 3D
 
-    """
+@pytest.fixture
+def simple_3d_stream():
+    """Create a simple 3D stream (50 points) as ``(positions, velocities)``."""
     n_points = 50
     t = jnp.linspace(0, 10, n_points)
 
@@ -129,30 +76,29 @@ def medium_wlf_result(medium_2d_stream):
     return pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer())
 
 
+def _autoencoder(walk_result, key):
+    normalizer = pcf.nn.StandardScalerNormalizer(
+        walk_result.positions, walk_result.velocities
+    )
+    return pcf.nn.PathAutoencoder.make(normalizer, gamma_range=(0.0, 1.0), key=key)
+
+
 @pytest.fixture
 def simple_autoencoder(simple_wlf_result, rng_key):
     """Create a simple autoencoder."""
-    normalizer = pcf.nn.StandardScalerNormalizer(
-        simple_wlf_result.positions, simple_wlf_result.velocities
-    )
-    return pcf.nn.PathAutoencoder.make(normalizer, gamma_range=(0.0, 1.0), key=rng_key)
+    return _autoencoder(simple_wlf_result, rng_key)
 
 
 @pytest.fixture
 def medium_autoencoder(medium_wlf_result, rng_key):
     """Create autoencoder for medium dataset."""
-    normalizer = pcf.nn.StandardScalerNormalizer(
-        medium_wlf_result.positions, medium_wlf_result.velocities
-    )
-    return pcf.nn.PathAutoencoder.make(normalizer, gamma_range=(0.0, 1.0), key=rng_key)
+    return _autoencoder(medium_wlf_result, rng_key)
 
 
 @pytest.fixture
-def trained_autoencoder(simple_2d_stream, rng_key):
+def trained_autoencoder(simple_wlf_result, rng_key):
     """Create and train an autoencoder."""
-    pos, vel = simple_2d_stream
-    walkresult = pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer())
-
+    walkresult = simple_wlf_result
     normalizer = pcf.nn.StandardScalerNormalizer(
         walkresult.positions, walkresult.velocities
     )

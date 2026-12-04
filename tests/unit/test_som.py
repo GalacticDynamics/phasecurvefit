@@ -11,6 +11,14 @@ from phasecurvefit import som
 from phasecurvefit._src.som import _bin_prototypes, _safe_norm
 
 
+def _fit(pos, vel, k=8, **kwargs):
+    """Initialise ``k`` prototypes on ``(pos, vel)`` and fit them, spatially."""
+    pq, pp = som.init_prototypes(pos, vel, n_prototypes=k)
+    return som.fit(
+        pq, pp, pos, vel, metric=pcf.metrics.SpatialDistanceMetric(), **kwargs
+    )
+
+
 def test_init_prototypes_shape(helix):
     pos, vel, _ = helix()
     pq, pp = som.init_prototypes(pos, vel, n_prototypes=10)
@@ -63,28 +71,17 @@ def test_init_prototypes_rejects_too_few_points():
 
 
 def test_fit_moves_prototypes_onto_the_curve(helix):
-    """Trained prototypes sit close to the helix they were fit to."""
+    """Trained prototypes sit on the helix they were fit to, in lattice order."""
     pos, vel, _ = helix(n=300)
-    pq, pp = som.init_prototypes(pos, vel, n_prototypes=12)
-    result = som.fit(
-        pq, pp, pos, vel, metric=pcf.metrics.SpatialDistanceMetric(), n_epochs=40
-    )
+    result = _fit(pos, vel, 12, n_epochs=40)
     fq = result.prototype_positions
     # every prototype is within a small distance of some datum
     proto = jnp.stack([fq["x"], fq["y"], fq["z"]], axis=-1)
     data = jnp.stack([pos["x"], pos["y"], pos["z"]], axis=-1)
     d = jnp.linalg.norm(proto[:, None, :] - data[None, :, :], axis=-1)
     assert float(jnp.max(jnp.min(d, axis=1))) < 0.2
-
-
-def test_fit_preserves_lattice_order_along_the_curve(helix):
-    """The lattice stays monotone in the helix's z coordinate."""
-    pos, vel, _ = helix(n=300)
-    pq, pp = som.init_prototypes(pos, vel, n_prototypes=12)
-    result = som.fit(
-        pq, pp, pos, vel, metric=pcf.metrics.SpatialDistanceMetric(), n_epochs=40
-    )
-    dz = jnp.diff(result.prototype_positions["z"])
+    # and the lattice stays monotone in the helix's z coordinate
+    dz = jnp.diff(fq["z"])
     assert jnp.all(dz > 0) or jnp.all(dz < 0)
 
 
@@ -133,10 +130,7 @@ def test_fit_zero_weight_excludes_a_datum(helix):
 
 def test_bmu_distance_shape_and_sign(helix):
     pos, vel, _ = helix(n=60)
-    pq, pp = som.init_prototypes(pos, vel, n_prototypes=8)
-    result = som.fit(
-        pq, pp, pos, vel, metric=pcf.metrics.SpatialDistanceMetric(), n_epochs=20
-    )
+    result = _fit(pos, vel, n_epochs=20)
     d = som.bmu_distance(
         pcf.metrics.SpatialDistanceMetric(),
         0.0,
@@ -160,9 +154,8 @@ def test_bmu_distance_shape_and_sign(helix):
 def test_fit_rejects_a_bad_schedule(helix, kwargs, match):
     """``fit`` raises on an empty or non-positive schedule."""
     pos, vel, _ = helix(n=30)
-    pq, pp = som.init_prototypes(pos, vel, n_prototypes=6)
     with pytest.raises(ValueError, match=match):
-        som.fit(pq, pp, pos, vel, metric=pcf.metrics.SpatialDistanceMetric(), **kwargs)
+        _fit(pos, vel, 6, **kwargs)
 
 
 class TestFitOutlierMixture:
@@ -171,10 +164,7 @@ class TestFitOutlierMixture:
     def test_none_keeps_everything(self, helix):
         """``outlier_mixture=None`` (default) keeps every point at membership 1."""
         pos, vel, _ = helix(n=60)
-        pq, pp = som.init_prototypes(pos, vel, n_prototypes=8)
-        result = som.fit(
-            pq, pp, pos, vel, metric=pcf.metrics.SpatialDistanceMetric(), n_epochs=20
-        )
+        result = _fit(pos, vel, n_epochs=20)
         assert bool(jnp.all(result.kept))
         np.testing.assert_array_equal(result.responsibility, np.ones(60))
 
@@ -183,32 +173,14 @@ class TestFitOutlierMixture:
         pos, vel, _ = helix(n=100, scatter=0.05)
         pos = dict(pos)
         pos["x"] = pos["x"].at[7].add(50.0)
-        pq, pp = som.init_prototypes(pos, vel, n_prototypes=8)
-        result = som.fit(
-            pq,
-            pp,
-            pos,
-            vel,
-            metric=pcf.metrics.SpatialDistanceMetric(),
-            n_epochs=20,
-            outlier_mixture=som.SOMMixture(),
-        )
+        result = _fit(pos, vel, n_epochs=20, outlier_mixture=som.SOMMixture())
         assert not bool(result.kept[7])
         assert int(result.kept.sum()) == 99
 
     def test_clean_data_keeps_everything(self, helix):
         """No spurious rejections on a curve with no outliers."""
         pos, vel, _ = helix(n=100, scatter=0.05)
-        pq, pp = som.init_prototypes(pos, vel, n_prototypes=8)
-        result = som.fit(
-            pq,
-            pp,
-            pos,
-            vel,
-            metric=pcf.metrics.SpatialDistanceMetric(),
-            n_epochs=20,
-            outlier_mixture=som.SOMMixture(),
-        )
+        result = _fit(pos, vel, n_epochs=20, outlier_mixture=som.SOMMixture())
         assert bool(jnp.all(result.kept))
 
     def test_is_jittable_and_vmappable(self, helix):
@@ -254,13 +226,9 @@ class TestFitOutlierMixture:
         pos, vel, _ = helix(n=100, scatter=0.05)
         pos = dict(pos)
         pos["x"] = pos["x"].at[7].add(50.0)
-        pq, pp = som.init_prototypes(pos, vel, n_prototypes=8)
-        result = som.fit(
-            pq,
-            pp,
+        result = _fit(
             pos,
             vel,
-            metric=pcf.metrics.SpatialDistanceMetric(),
             n_epochs=20,
             outlier_mixture=som.SOMMixture(background_density=1e-30),
         )
@@ -327,15 +295,6 @@ def test_densify_of_a_straight_line_stays_straight(line):
     bq, _ = som.densify(pos, vel, factor=8)
     assert float(jnp.max(jnp.abs(bq["y"]))) < 1e-5
     assert jnp.all(jnp.diff(bq["x"]) > 0)
-
-
-def test_densify_is_uniform_in_arc_length():
-    ang = jnp.linspace(0.0, jnp.pi, 12)
-    pos = {"x": jnp.cos(ang), "y": jnp.sin(ang)}
-    vel = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
-    bq, _ = som.densify(pos, vel, factor=10)
-    seg = jnp.hypot(jnp.diff(bq["x"]), jnp.diff(bq["y"]))
-    assert float(jnp.std(seg) / jnp.mean(seg)) < 1e-3
 
 
 def test_densify_passes_through_the_endpoints(flat_vel):
@@ -610,20 +569,24 @@ class TestComponentKeyValidation:
             som.chord(bq, bp, pos, vel, metric=pcf.metrics.SpatialDistanceMetric())
 
 
-def test_densify_does_not_perturb_a_clean_backbone():
-    """The tie-breaking nudge must not touch a strictly increasing arc length.
-
-    It shifts every entry by ``i * eps``, which accumulates with vertex count,
-    so applying it unconditionally rescaled the track by ~1e-4 at large M.
-    """
+@pytest.mark.parametrize(
+    ("factor", "tol"),
+    [
+        pytest.param(10, 1e-3, id="uniform"),
+        # Tighter: the tie-breaking nudge shifts every entry by ``i * eps``,
+        # which accumulates with vertex count, so applying it unconditionally
+        # rescaled the track by ~1e-4 at large M. It showed up as a systematic
+        # spacing gradient, and must not touch a strictly increasing arc length.
+        pytest.param(40, 1e-4, id="clean-backbone-not-perturbed"),
+    ],
+)
+def test_densify_is_uniform_in_arc_length(factor, tol):
     ang = jnp.linspace(0.0, jnp.pi, 12)
     pos = {"x": jnp.cos(ang), "y": jnp.sin(ang)}
     vel = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
-    bq, _ = som.densify(pos, vel, factor=40)
+    bq, _ = som.densify(pos, vel, factor=factor)
     seg = jnp.hypot(jnp.diff(bq["x"]), jnp.diff(bq["y"]))
-    # tighter than test_densify_is_uniform_in_arc_length: the drift showed up
-    # as a systematic spacing gradient
-    assert float(jnp.std(seg) / jnp.mean(seg)) < 1e-4
+    assert float(jnp.std(seg) / jnp.mean(seg)) < tol
 
 
 def test_densify_still_handles_coincident_prototypes(flat_vel):

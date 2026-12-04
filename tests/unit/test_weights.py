@@ -21,13 +21,6 @@ from phasecurvefit._src.nn.order_net import _cumulative_weight_gamma
 pytest.importorskip("scipy")
 
 
-def _arc(n: int = 60):
-    ang = jnp.linspace(0.0, jnp.pi, n)
-    pos = {"x": 5.0 * jnp.cos(ang), "y": 5.0 * jnp.sin(ang)}
-    vel = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
-    return pos, vel
-
-
 def _two_lines(n: int = 100, gap: float = 1.0):
     """Two parallel lines, y=0 weighted 3 and y=gap weighted 1.
 
@@ -90,37 +83,37 @@ class TestOrderersCarryWeights:
     """Every orderer accepts weights and carries them on its result."""
 
     @pytest.mark.parametrize("orderer", ORDERERS)
-    def test_result_carries_weights(self, orderer):
+    def test_result_carries_weights(self, arc, orderer):
         """``result.weights`` is what was passed in."""
-        pos, vel = _arc()
+        pos, vel, _ = arc(n=60, unit_velocity=True, shuffle=False)
         w = jnp.linspace(1.0, 2.0, 60)
         result = pcf.order(pos, vel, orderer, weights=w)
         np.testing.assert_allclose(result.weights, w)
 
     @pytest.mark.parametrize("orderer", ORDERERS)
-    def test_no_weights_gives_none(self, orderer):
+    def test_no_weights_gives_none(self, arc, orderer):
         """Without weights the result's ``weights`` is ``None``."""
-        pos, vel = _arc()
+        pos, vel, _ = arc(n=60, unit_velocity=True, shuffle=False)
         assert pcf.order(pos, vel, orderer).weights is None
 
     @pytest.mark.parametrize("orderer", ORDERERS)
-    def test_invalid_weights_raise(self, orderer):
+    def test_invalid_weights_raise(self, arc, orderer):
         """Every orderer validates the weights it is given."""
-        pos, vel = _arc()
+        pos, vel, _ = arc(n=60, unit_velocity=True, shuffle=False)
         with pytest.raises(ValueError, match="shape"):
             pcf.order(pos, vel, orderer, weights=jnp.ones(59))
 
-    def test_mst_ignores_weights(self):
+    def test_mst_ignores_weights(self, arc):
         """The MST tree is geometric: weights do not change the ordering."""
-        pos, vel = _arc()
+        pos, vel, _ = arc(n=60, unit_velocity=True, shuffle=False)
         mst = pcf.orderers.MSTOrderer()
         plain = pcf.order(pos, vel, mst)
         weighted = pcf.order(pos, vel, mst, weights=jnp.linspace(1.0, 5.0, 60))
         np.testing.assert_array_equal(plain.indices, weighted.indices)
 
-    def test_mst_traces_with_weights(self):
+    def test_mst_traces_with_weights(self, arc):
         """MSTOrderer still runs under jit when given weights."""
-        pos, vel = _arc()
+        pos, vel, _ = arc(n=60, unit_velocity=True, shuffle=False)
         mst = pcf.orderers.MSTOrderer()
         result = jax.jit(lambda w: pcf.order(pos, vel, mst, weights=w))(jnp.ones(60))
         np.testing.assert_allclose(result.weights, jnp.ones(60))
@@ -147,9 +140,9 @@ class TestSOMWeights:
         y = np.asarray(backbone["y"])
         np.testing.assert_allclose(y, 0.5, atol=1e-3)
 
-    def test_constant_weights_change_nothing(self):
+    def test_constant_weights_change_nothing(self, arc):
         """Scaling every weight by the same factor leaves the fit unchanged."""
-        pos, vel = _arc()
+        pos, vel, _ = arc(n=60, unit_velocity=True, shuffle=False)
         som = pcf.orderers.SOMOrderer(n_prototypes=10)
         plain = som.order(pos, vel)
         scaled = som.order(pos, vel, weights=jnp.full(60, 7.0))
@@ -251,9 +244,9 @@ class _NoWeightsDecoder(pcf.nn.RunningMeanDecoder):
 class TestExternalDecoderWithoutWeights:
     """An external decoder without ``weights`` still trains unweighted."""
 
-    def test_update_without_weights_kwarg(self):
+    def test_update_without_weights_kwarg(self, arc):
         """``update`` is called without ``weights=`` when none are given."""
-        pos, vel = _arc()
+        pos, vel, _ = arc(n=60, unit_velocity=True, shuffle=False)
         model = pcf.nn.EncoderExternalDecoder(
             pcf.nn.OrderingNet(in_size=4, width_size=16, depth=1, key=jr.key(1)),
             _NoWeightsDecoder(window_size=0.2),
@@ -406,9 +399,9 @@ class TestTrainAutoencoderWeights:
 
         assert loss(jnp.full(200, 3.0)) == pytest.approx(3 * loss(jnp.ones(200)))
 
-    def test_fit_track_passes_weights(self):
+    def test_fit_track_passes_weights(self, arc):
         """fit_track threads weights through to the ordering it trains on."""
-        pos, vel = _arc()
+        pos, vel, _ = arc(n=60, unit_velocity=True, shuffle=False)
         w = jnp.linspace(1.0, 2.0, 60)
         ordering, fitted, _ = pcf.fit_track(
             pos,
@@ -438,10 +431,10 @@ class TestUnxtWeights:
         ],
         ids=["mst", "som", "localflow"],
     )
-    def test_quantity_result_carries_weights(self, orderer):
+    def test_quantity_result_carries_weights(self, arc, orderer):
         """Quantity inputs keep plain-array weights on the result."""
         u = pytest.importorskip("unxt")
-        pos, vel = _arc()
+        pos, vel, _ = arc(n=60, unit_velocity=True, shuffle=False)
         q = {k: u.Q(v, "kpc") for k, v in pos.items()}
         p = {k: u.Q(v, "km/s") for k, v in vel.items()}
         meta = pcf.StateMetadata(usys=u.unitsystems.galactic)
