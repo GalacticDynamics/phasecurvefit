@@ -461,7 +461,8 @@ def train_ordering_net(
     is_ordered = ordering_indices >= 0
     n_ord = jnp.sum(is_ordered)
     n_pad = is_ordered.shape[0]
-    if not isinstance(n_ord, jax.core.Tracer):
+    concrete = not isinstance(n_ord, jax.core.Tracer)
+    if concrete:
         # Concrete indices: the count is known, so drop the padding entirely.
         # The trainer's per-epoch shuffle, negatives and batch scan all scale
         # with the array size, so padding to N would be ~10% slower when a
@@ -500,18 +501,22 @@ def train_ordering_net(
     # Base target: uniform spacing in [gamma_min, gamma_max]
     gmin, gmax = model.gamma_range
     if weights is None:
-        # == linspace(gmin, gmax, n_ord) on the ordered rows.
-        frac = jnp.minimum(
-            jnp.arange(n_total, dtype=all_ws.dtype) / jnp.maximum(last, 1), 1.0
-        )
-        gamma_lin = gmin + (gmax - gmin) * frac
+        if concrete:
+            # No padding: exactly the old values, bit for bit.
+            gamma_lin = jnp.linspace(gmin, gmax, n_total)
+        else:
+            # == linspace(gmin, gmax, n_ord) on the ordered rows.
+            frac = jnp.minimum(
+                jnp.arange(n_total, dtype=all_ws.dtype) / jnp.maximum(last, 1), 1.0
+            )
+            gamma_lin = gmin + (gmax - gmin) * frac
         w_ord = ordered_mask.astype(all_ws.dtype)
     else:
         # Cast to the data's dtype: float64 weights must not upcast the training.
         w_all = check_weights(weights, all_ws.shape[0]).astype(all_ws.dtype)
         w_ord = jnp.where(ordered_mask, w_all[sel], 0.0)
         # Mean 1 over the ordered tracers, so the loss keeps its scale.
-        w_mean = jnp.sum(w_ord) / jnp.maximum(n_ord, 1)
+        w_mean = jnp.mean(w_ord) if concrete else jnp.sum(w_ord) / jnp.maximum(n_ord, 1)
         w_ord = w_ord / jnp.where(w_mean > 0, w_mean, 1.0)
         gamma_lin = _cumulative_weight_gamma(w_ord, (gmin, gmax), n_ord)
 
