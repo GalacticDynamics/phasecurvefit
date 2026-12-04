@@ -485,8 +485,9 @@ def _check_affine(name: str, x: Float[Array, "3 D"], /) -> None:
     # A second difference of zero is a line. It is compared with the largest
     # magnitude in the component, so the check does not depend on the units.
     dev = jnp.abs(x[2] - 2 * x[1] + x[0])
-    tol = _AFFINE_RTOL * jnp.finfo(x.dtype).eps * jnp.max(jnp.abs(x), axis=0)
-    bad = dev > tol
+    eps = jnp.finfo(x.dtype).eps  # type: ignore[no-untyped-call]  # untyped in jax
+    tol = _AFFINE_RTOL * eps * jnp.max(jnp.abs(x), axis=0)
+    bad = ~(dev <= tol)  # a NaN or Inf deviation is not affine either
     if isinstance(bad, jax.core.Tracer):  # not concrete, so it cannot be checked
         return
     if bool(jnp.any(bad)):

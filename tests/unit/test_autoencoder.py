@@ -1508,6 +1508,7 @@ class TestVelocityAlignmentLoss:
         class Squared(pcf.nn.StandardScalerNormalizer):
             def inverse_transform(self, qs, ps):
                 out_qs, out_ps = super().inverse_transform(qs, ps)
+                out_qs, out_ps = dict(out_qs), dict(out_ps)
                 out = {"q": out_qs, "p": out_ps}[squared]
                 out["y"] = out["y"] ** 2
                 return out_qs, out_ps

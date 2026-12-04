@@ -536,7 +536,7 @@ class TestPhysicalFrame:
         assert jnp.allclose(direction(("x", "y")), direction(("y", "x")), atol=1e-5)
 
     def test_rejects_a_quantity_normalizer_that_is_not_affine(self):
-        """The affinity check also runs on Quantity statistics, in their own units."""
+        """The affinity check also runs on Quantity statistics."""
         x = jnp.arange(5.0)
         pos = {"x": u.Q(x, "kpc"), "y": u.Q(3 * x, "kpc")}
         vel = {"x": u.Q(x, "kpc/Myr"), "y": u.Q(3 * x, "kpc/Myr")}
@@ -544,8 +544,8 @@ class TestPhysicalFrame:
         class Squared(pcf.nn.StandardScalerNormalizer):
             def inverse_transform(self, qs, ps):
                 out_qs, out_ps = super().inverse_transform(qs, ps)
-                out_ps["y"] = out_ps["y"] ** 2 / u.Q(1.0, "kpc/Myr")
-                return out_qs, out_ps
+                new_ps = {**out_ps, "y": out_ps["y"] ** 2 / u.Q(1.0, "kpc/Myr")}
+                return out_qs, new_ps
 
         with pytest.raises(ValueError, match="not affine"):
             _PhysicalFrame.from_normalizer(Squared(pos, vel))
