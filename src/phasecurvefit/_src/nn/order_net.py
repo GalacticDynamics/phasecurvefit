@@ -298,7 +298,10 @@ def _mean_one(w: Float[Array, " N"], mask: Bool[Array, " N"], /) -> Float[Array,
 
 
 def _cumulative_weight_gamma(
-    weights: Float[Array, " N"], gamma_range: tuple[float, float], /
+    weights: Float[Array, " N"],
+    gamma_range: tuple[float, float],
+    n: Int[Array, ""] | int | None = None,
+    /,
 ) -> Float[Array, " N"]:
     r"""Spread ``gamma_range`` over tracers in order, by weight rather than count.
 
@@ -307,12 +310,16 @@ def _cumulative_weight_gamma(
     weights this is ``linspace(*gamma_range, N)``, and it falls back to that
     when the weights give no spread (e.g. every ordered tracer has weight 0
     while some unvisited one does not), rather than collapsing to a constant.
+
+    ``n`` is the number of leading real entries (default: all); the rest is
+    zero-weight padding whose values are unspecified.
     """
     gmin, gmax = gamma_range
+    last = weights.shape[0] - 1 if n is None else jnp.maximum(n - 1, 0)
     c = jnp.cumsum(weights) - 0.5 * weights
-    span = c[-1] - c[0]
+    span = c[last] - c[0]
     frac = (c - c[0]) / jnp.where(span > 0, span, 1.0)
-    uniform = jnp.linspace(0.0, 1.0, weights.shape[0], dtype=frac.dtype)
+    uniform = jnp.arange(weights.shape[0], dtype=frac.dtype) / jnp.maximum(last, 1)
     return gmin + (gmax - gmin) * jnp.where(span > 0, frac, uniform)
 
 
@@ -443,17 +450,30 @@ def train_ordering_net(
     if config is None:
         config = OrderingTrainingConfig()
 
-    # TODO: not need to slice. Instead use a mask or something.
-    # But changing this goes from ~800 epochs/s to ~30 epochs/s.
+    # Ordered tracers are moved to the front of a fixed-size array, in ordering
+    # sequence, and any tail is padding that `ordered_mask` hides from the
+    # trainer. Nothing is boolean-indexed, so shapes stay static and this is
+    # jit/vmap safe; `n_ord` may be a traced count.
     is_ordered = ordering_indices >= 0
-    ordered_ws = all_ws[ordering_indices][is_ordered]
+    n_ord = jnp.sum(is_ordered)
+    n_pad = is_ordered.shape[0]
+    if not isinstance(n_ord, jax.core.Tracer):
+        # Concrete indices: the count is known, so drop the padding entirely.
+        # The trainer's per-epoch shuffle, negatives and batch scan all scale
+        # with the array size, so padding to N would be ~10% slower when a
+        # third of the tracers are unvisited. Under jit/vmap the size must be
+        # static, so N is kept and the mask does the work.
+        n_pad = int(n_ord)
+    # Stable, so ordered tracers keep their ordering sequence.
+    front = jnp.argsort(~is_ordered, stable=True)[:n_pad]
+    sel = ordering_indices[front]  # padding entries are -1; masked below
+    ordered_mask = jnp.arange(n_pad) < n_ord
+    ordered_ws = jnp.where(ordered_mask[:, None], all_ws[sel], 0.0)
 
-    # Shapes
+    # Shapes (static: the padded size)
     shape = ordered_ws.shape
     n_total = shape[0]
-    # Every row of `ordered_ws` is a real ordered tracer, so all are usable.
-    # Padding introduced by batching is still masked out by `shuffle_and_batch`.
-    ordered_mask = jnp.ones(n_total, dtype=bool)
+    last = jnp.maximum(n_ord - 1, 0)  # index of the last ordered tracer
 
     # Compute phase-space bounds for random sampling
     ws_min = jnp.min(jnp.where(is_ordered[:, None], all_ws, jnp.inf), axis=0)
@@ -473,14 +493,18 @@ def train_ordering_net(
     # Base target: uniform spacing in [gamma_min, gamma_max]
     gmin, gmax = model.gamma_range
     if weights is None:
-        gamma_lin = jnp.linspace(gmin, gmax, n_total)
-        w_ord = jnp.ones(n_total, dtype=all_ws.dtype)
+        # == linspace(gmin, gmax, n_ord) on the ordered rows.
+        frac = jnp.arange(n_total, dtype=all_ws.dtype) / jnp.maximum(last, 1)
+        gamma_lin = gmin + (gmax - gmin) * frac
+        w_ord = ordered_mask.astype(all_ws.dtype)
     else:
         # Cast to the data's dtype: float64 weights must not upcast the training.
-        w_all = check_weights(weights, all_ws.shape[0], all_ws.dtype)
+        w_all = check_weights(weights, all_ws.shape[0]).astype(all_ws.dtype)
+        w_ord = jnp.where(ordered_mask, w_all[sel], 0.0)
         # Mean 1 over the ordered tracers, so the loss keeps its scale.
-        w_ord = _mean_one(w_all[ordering_indices][is_ordered], ordered_mask)
-        gamma_lin = _cumulative_weight_gamma(w_ord, (gmin, gmax))
+        w_mean = jnp.sum(w_ord) / jnp.maximum(n_ord, 1)
+        w_ord = w_ord / jnp.where(w_mean > 0, w_mean, 1.0)
+        gamma_lin = _cumulative_weight_gamma(w_ord, (gmin, gmax), n_ord)
 
     # Arclength-like target. This mitigates tanh-compression in gamma by
     # encouraging gamma to track cumulative arclength rather than index.
@@ -491,14 +515,18 @@ def train_ordering_net(
     # normalized space, so it carries their scatter and weights each component
     # by its spread.
     if chord is not None:
-        s = _chord_values(chord)[ordering_indices[ordering_indices >= 0]]
+        s = jnp.where(ordered_mask, _chord_values(chord)[sel], 0.0)
         s = s - s[0]
+        # Padding repeats the last ordered value so `s` stays flat past it.
+        s = jnp.where(ordered_mask, s, s[last])
     else:
         D = ordered_ws.shape[1] // 2
         qs_ord = ordered_ws[:, :D]
-        ds = jnp.linalg.norm(jnp.diff(qs_ord, axis=0), axis=1)
+        dqs = qs_ord[1:] - qs_ord[:-1]
+        ds = jnp.linalg.norm(dqs, axis=1)
+        ds = jnp.where(ordered_mask[1:], ds, 0.0)  # flat past the last ordered row
         s = jnp.concatenate([jnp.zeros((1,), dtype=ds.dtype), jnp.cumsum(ds)])
-    s_tot = s[-1]
+    s_tot = s[last]
 
     # Map s -> gamma_range, guarding against degenerate s_tot
     gamma_arc = jnp.where(s_tot > 0, gmin + (gmax - gmin) * (s / s_tot), gamma_lin)
@@ -512,6 +540,8 @@ def train_ordering_net(
     # Train
 
     optimizer = config.optimizer
+    # `ordered_mask` flags the real ordered rows; `shuffle_and_batch` puts the
+    # usable rows first and the trainer skips all-padding batches.
 
     trainer = OrderingNetTrainer(
         make_step=eqx.Partial(
