@@ -820,12 +820,12 @@ document.write(`
 </ul>
 </li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingTrainingConfig"><code class="docutils literal notranslate"><span class="pre">OrderingTrainingConfig</span></code></a><ul class="nav section-nav flex-column">
-<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingTrainingConfig.optimizer"><code class="docutils literal notranslate"><span class="pre">OrderingTrainingConfig.optimizer</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingTrainingConfig.n_epochs"><code class="docutils literal notranslate"><span class="pre">OrderingTrainingConfig.n_epochs</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingTrainingConfig.batch_size"><code class="docutils literal notranslate"><span class="pre">OrderingTrainingConfig.batch_size</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingTrainingConfig.optimizer"><code class="docutils literal notranslate"><span class="pre">OrderingTrainingConfig.optimizer</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingTrainingConfig.show_pbar"><code class="docutils literal notranslate"><span class="pre">OrderingTrainingConfig.show_pbar</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingTrainingConfig.lambda_prob"><code class="docutils literal notranslate"><span class="pre">OrderingTrainingConfig.lambda_prob</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingTrainingConfig.arclength_alpha"><code class="docutils literal notranslate"><span class="pre">OrderingTrainingConfig.arclength_alpha</span></code></a></li>
-<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingTrainingConfig.show_pbar"><code class="docutils literal notranslate"><span class="pre">OrderingTrainingConfig.show_pbar</span></code></a></li>
 </ul>
 </li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractNormalizer"><code class="docutils literal notranslate"><span class="pre">AbstractNormalizer</span></code></a><ul class="nav section-nav flex-column">
@@ -4937,8 +4937,8 @@ training sets it.</p></li>
 
 <dl class="py class">
 <dt class="sig sig-object py" id="phasecurvefit.nn.OrderingTrainingConfig">
-<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">phasecurvefit.nn.</span></span><span class="sig-name descname"><span class="pre">OrderingTrainingConfig</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">*</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">optimizer:</span> <span class="pre">~optax._src.base.GradientTransformation</span> <span class="pre">=</span> <span class="pre">(&lt;function</span> <span class="pre">chain.&lt;locals&gt;.init_fn&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">&lt;function</span> <span class="pre">chain.&lt;locals&gt;.update_fn&gt;)</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_epochs:</span> <span class="pre">int</span> <span class="pre">=</span> <span class="pre">800</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">batch_size:</span> <span class="pre">int</span> <span class="pre">=</span> <span class="pre">100</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">lambda_prob:</span> <span class="pre">float</span> <span class="pre">=</span> <span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">arclength_alpha:</span> <span class="pre">float</span> <span class="pre">=</span> <span class="pre">0.8</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">show_pbar:</span> <span class="pre">bool</span> <span class="pre">=</span> <span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.OrderingTrainingConfig" title="Link to this definition">#</a></dt>
-<dd><p>Bases: <a class="reference external" href="https://docs.python.org/3/builtins/functions.html#object" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></a></p>
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">phasecurvefit.nn.</span></span><span class="sig-name descname"><span class="pre">OrderingTrainingConfig</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">*</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">optimizer:</span> <span class="pre">~optax._src.base.GradientTransformation</span> <span class="pre">=</span> <span class="pre">(&lt;function</span> <span class="pre">chain.&lt;locals&gt;.init_fn&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">&lt;function</span> <span class="pre">chain.&lt;locals&gt;.update_fn&gt;)</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_epochs:</span> <span class="pre">int</span> <span class="pre">=</span> <span class="pre">800</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">batch_size:</span> <span class="pre">int</span> <span class="pre">=</span> <span class="pre">100</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">show_pbar:</span> <span class="pre">bool</span> <span class="pre">=</span> <span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">lambda_prob:</span> <span class="pre">float</span> <span class="pre">=</span> <span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">arclength_alpha:</span> <span class="pre">float</span> <span class="pre">=</span> <span class="pre">0.8</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.OrderingTrainingConfig" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">PhaseConfig</span></code></p>
 <p>Configuration for interpolation network training.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -4946,17 +4946,12 @@ training sets it.</p></li>
 <li><p><strong>optimizer</strong> (<span class="sphinx_autodoc_typehints-type"><code class="xref py py-class docutils literal notranslate"><span class="pre">GradientTransformation</span></code></span>)</p></li>
 <li><p><strong>n_epochs</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">int</span></code></a></span>)</p></li>
 <li><p><strong>batch_size</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">int</span></code></a></span>)</p></li>
+<li><p><strong>show_pbar</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">bool</span></code></a></span>)</p></li>
 <li><p><strong>lambda_prob</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">float</span></code></a></span>)</p></li>
 <li><p><strong>arclength_alpha</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">float</span></code></a></span>)</p></li>
-<li><p><strong>show_pbar</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">bool</span></code></a></span>)</p></li>
 </ul>
 </dd>
 </dl>
-<dl class="py attribute">
-<dt class="sig sig-object py" id="phasecurvefit.nn.OrderingTrainingConfig.optimizer">
-<span class="sig-name descname"><span class="pre">optimizer</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><code class="xref py py-class docutils literal notranslate"><span class="pre">GradientTransformation</span></code></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">(&lt;function</span> <span class="pre">chain.&lt;locals&gt;.init_fn&gt;,</span> <span class="pre">&lt;function</span> <span class="pre">chain.&lt;locals&gt;.update_fn&gt;)</span></em><a class="headerlink" href="#phasecurvefit.nn.OrderingTrainingConfig.optimizer" title="Link to this definition">#</a></dt>
-<dd></dd></dl>
-
 <dl class="py attribute">
 <dt class="sig sig-object py" id="phasecurvefit.nn.OrderingTrainingConfig.n_epochs">
 <span class="sig-name descname"><span class="pre">n_epochs</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">int</span></code></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">800</span></em><a class="headerlink" href="#phasecurvefit.nn.OrderingTrainingConfig.n_epochs" title="Link to this definition">#</a></dt>
@@ -4965,8 +4960,20 @@ training sets it.</p></li>
 
 <dl class="py attribute">
 <dt class="sig sig-object py" id="phasecurvefit.nn.OrderingTrainingConfig.batch_size">
-<span class="sig-name descname"><span class="pre">batch_size</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">int</span></code></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">100</span></em><a class="headerlink" href="#phasecurvefit.nn.OrderingTrainingConfig.batch_size" title="Link to this definition">#</a></dt>
+<span class="sig-name descname"><span class="pre">batch_size</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">100</span></em><a class="headerlink" href="#phasecurvefit.nn.OrderingTrainingConfig.batch_size" title="Link to this definition">#</a></dt>
 <dd><p>Batch size for training.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="phasecurvefit.nn.OrderingTrainingConfig.optimizer">
+<span class="sig-name descname"><span class="pre">optimizer</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">optax.GradientTransformation</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">(&lt;function</span> <span class="pre">chain.&lt;locals&gt;.init_fn&gt;,</span> <span class="pre">&lt;function</span> <span class="pre">chain.&lt;locals&gt;.update_fn&gt;)</span></em><a class="headerlink" href="#phasecurvefit.nn.OrderingTrainingConfig.optimizer" title="Link to this definition">#</a></dt>
+<dd><p>Optax optimizer for training (AdamW, lr 1e-3, weight decay 1e-7 by default).</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="phasecurvefit.nn.OrderingTrainingConfig.show_pbar">
+<span class="sig-name descname"><span class="pre">show_pbar</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">bool</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">True</span></em><a class="headerlink" href="#phasecurvefit.nn.OrderingTrainingConfig.show_pbar" title="Link to this definition">#</a></dt>
+<dd><p>Show an epoch progress bar via <cite>tqdm</cite>.</p>
 </dd></dl>
 
 <dl class="py attribute">
@@ -4985,12 +4992,6 @@ the orderer’s <code class="docutils literal notranslate"><span class="pre">cho
 the sum of straight-line steps between consecutive ordered positions in
 <cite>all_ws</cite>. Values in (0, 1) linearly blend the two targets; values outside
 [0, 1] are clipped. The default, 0.8, leans towards arclength.</p>
-</dd></dl>
-
-<dl class="py attribute">
-<dt class="sig sig-object py" id="phasecurvefit.nn.OrderingTrainingConfig.show_pbar">
-<span class="sig-name descname"><span class="pre">show_pbar</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">bool</span></code></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">True</span></em><a class="headerlink" href="#phasecurvefit.nn.OrderingTrainingConfig.show_pbar" title="Link to this definition">#</a></dt>
-<dd><p>Show an epoch progress bar via tqdm.</p>
 </dd></dl>
 
 </dd></dl>
@@ -7356,12 +7357,12 @@ n=100k).</p>
 </ul>
 </li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingTrainingConfig"><code class="docutils literal notranslate"><span class="pre">OrderingTrainingConfig</span></code></a><ul class="nav section-nav flex-column">
-<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingTrainingConfig.optimizer"><code class="docutils literal notranslate"><span class="pre">OrderingTrainingConfig.optimizer</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingTrainingConfig.n_epochs"><code class="docutils literal notranslate"><span class="pre">OrderingTrainingConfig.n_epochs</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingTrainingConfig.batch_size"><code class="docutils literal notranslate"><span class="pre">OrderingTrainingConfig.batch_size</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingTrainingConfig.optimizer"><code class="docutils literal notranslate"><span class="pre">OrderingTrainingConfig.optimizer</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingTrainingConfig.show_pbar"><code class="docutils literal notranslate"><span class="pre">OrderingTrainingConfig.show_pbar</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingTrainingConfig.lambda_prob"><code class="docutils literal notranslate"><span class="pre">OrderingTrainingConfig.lambda_prob</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingTrainingConfig.arclength_alpha"><code class="docutils literal notranslate"><span class="pre">OrderingTrainingConfig.arclength_alpha</span></code></a></li>
-<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingTrainingConfig.show_pbar"><code class="docutils literal notranslate"><span class="pre">OrderingTrainingConfig.show_pbar</span></code></a></li>
 </ul>
 </li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractNormalizer"><code class="docutils literal notranslate"><span class="pre">AbstractNormalizer</span></code></a><ul class="nav section-nav flex-column">
