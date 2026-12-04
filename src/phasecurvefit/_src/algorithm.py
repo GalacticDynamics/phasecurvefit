@@ -604,48 +604,6 @@ def order_w(res: WalkLocalFlowResult, /) -> tuple[ArrayComponents, ArrayComponen
 # ===================================================================
 
 
-DedupCarry: TypeAlias = tuple[  # noqa: UP040
-    Bool[Array, " n_obs"],  # seen_arr: tracking which indices have been seen
-    Int[Array, " n_obs"],  # out_arr: accumulating deduplicated indices
-    ISz0,  # count: current position in output array
-]
-
-
-def _dedup_step(carry: DedupCarry, idx: Array, /) -> tuple[DedupCarry, None]:
-    """Remove duplicate indices while preserving order (scan step function).
-
-    Used by {func}`combine_results` to deduplicate the concatenated
-    forward/backward walk results. Skips invalid indices (-1) and previously
-    seen indices, building an output array of unique valid indices in their
-    original order.
-
-    This is a scan step function designed to be called via {func}`jax.lax.scan`.
-    It maintains a running state of which indices have been seen and accumulates
-    unique indices into an output array.
-
-    The function handles edge cases:
-
-    - Invalid indices (-1) are skipped and never added to the output
-    - Repeated valid indices are only added on first occurrence
-    - Safe indexing prevents out-of-bounds access when idx=-1
-
-    """
-    seen_arr, out_arr, count = carry
-    # Use safe indexing: map -1 (skipped) to 0 to avoid out-of-bounds access
-    safe_idx = jnp.where(idx >= 0, idx, 0)
-    # Check if this index was already seen
-    prev_seen = seen_arr[safe_idx]
-    # Only count as new if idx is valid (>= 0) and hasn't been seen
-    is_new = jnp.logical_and(idx >= 0, jnp.logical_not(prev_seen))
-    # Mark idx as seen (only if idx is valid, else preserve previous state)
-    new_seen = seen_arr.at[safe_idx].set(jnp.where(idx >= 0, True, prev_seen))
-    # Add idx to output if new, otherwise preserve current output position
-    new_out = out_arr.at[count].set(jnp.where(is_new, idx, out_arr[count]))
-    # Increment count only if we added a new element
-    new_count = count + is_new.astype(count.dtype)
-    return (new_seen, new_out, new_count), None
-
-
 @plum.dispatch
 def combine_results(
     result_fwd: WalkLocalFlowResult, result_bwd: WalkLocalFlowResult, /
@@ -759,18 +717,19 @@ def combine_results(
     # Concatenate: backward_tail + start_idx + forward_tail
     combined_raw = jnp.concat([backward_tail, jnp.array([start_idx]), forward_tail])
 
-    # Deduplicate while preserving order (ignore -1 and repeats)
+    # Deduplicate while preserving order (ignore -1 and repeats): keep each
+    # index's first occurrence, then move the kept entries to the front.
     n_obs = len(result_fwd.indices)
-    seen = jnp.zeros(n_obs, dtype=bool)
-    dedup_init = jnp.full_like(combined_raw, -1)
-
-    (_, deduplicated, _), _ = jax.lax.scan(
-        _dedup_step, (seen, dedup_init, jnp.array(0, dtype=int)), combined_raw
+    pos = jnp.arange(combined_raw.size)
+    valid = combined_raw >= 0
+    first = (
+        jnp.full(n_obs, combined_raw.size)
+        .at[jnp.where(valid, combined_raw, n_obs)]
+        .min(pos, mode="drop")
     )
-
-    # Pad to original size with -1
-    indices = jnp.full(n_obs, -1, dtype=int)
-    indices = indices.at[:n_obs].set(deduplicated[:n_obs])
+    is_new = valid & (first[jnp.where(valid, combined_raw, 0)] == pos)
+    order = jnp.argsort(~is_new, stable=True)
+    indices = jnp.where(is_new[order], combined_raw[order], -1)[:n_obs].astype(int)
 
     # Combine gamma ranges: backward [-1, 0] + forward [0, 1] → [-1, 1]
     min_gamma_bwd, _ = result_bwd.gamma_range
