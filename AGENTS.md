@@ -71,16 +71,29 @@ Querying it is cheaper and more accurate than grepping. The rules:
     edge-length sigma-clipping (`edge_clip_sigma`) for outlier rejection.
   - `SOMOrderer`: 1-D Self-Organizing Map (Starkman et al. 2023); see also the
     `phasecurvefit.som` module.
+  - `RidgeOrderer`: backbone along the ridge of the weighted sample density
+    (Gaussian KDE + shortest path between the dense-core ends, trimmed and
+    smoothed); built for density fields, ignores velocities
   - `ChainOrderer`: runs stages in sequence, threading each result into the next
     as `init`. Built with `|`, e.g. `MSTOrderer(k=10) | LocalFlowOrderer()`.
 - `fit_track(positions, velocities, key=...)`: end to end — runs the default
   pipeline, then builds and trains a `PathAutoencoder`.
+- `bootstrap_track(...)` refits the track on resampled data and returns a
+  `TrackEnsemble` (per-bootstrap `offsets` and `radius`); `combine_results`
+  merges results.
 - `walk_local_flow` was **removed** in v0.4; use `order()` with
   `LocalFlowOrderer`.
 - `WalkConfig(metric=..., strategy=...)` composes a distance metric and a query
   strategy.
 - Phase-space data: Two dicts with matching keys, e.g.,
   `{"x": array, "y": array}` for positions and velocities.
+
+### Neighbor Search (`phasecurvefit.neighbors`)
+
+Exact k-nearest-neighbor backends selectable per orderer (e.g. `MSTOrderer`):
+`BucketKDTree` and `BruteForce` (JAX-native, traceable), `JaxKD` (optional
+`jaxkd`), `SciPy` (`cKDTree`, eager-only, fastest on CPU), all subclasses of
+`AbstractNeighborSearch`.
 
 ### Distance Metrics (`phasecurvefit.metrics`)
 
@@ -109,6 +122,13 @@ modelling the track. Training is built on `jaxmore.nn`.
   parameter γ; decoders include `EncoderExternalDecoder` and
   `RunningMeanDecoder`
 - `OrderingNet`, `TrackNet` / `FourierTrackNet`: ordering and track networks
+  (`AbstractTrackNet`)
+- `PhaseSpaceTrackNet` (`AbstractPhaseSpaceTrackNet`): decoder mapping γ → (q,
+  v), i.e. a track with velocities
+- Tangent couplings (`AbstractCoupling`): `SoftTangentCoupling` (constant
+  concentration) and `LearnedTangentCoupling` (fitted κ(γ)) are von Mises-Fisher
+  priors on the angle between a track's velocity and its tangent, used with
+  `PhaseSpaceTrackNet`
 - `train_autoencoder`, `train_ordering_net`, with `TrainingConfig` /
   `OrderingTrainingConfig`
 - `fill_ordering_gaps(result, autoencoder)`: Fill in skipped indices
@@ -137,21 +157,29 @@ without it the orderers raise.
 ## Folder Structure
 
 - `/src/phasecurvefit/`: Public API
-  - `__init__.py`: Main exports (`order`, `fit_track`, `WalkConfig`, result
+  - `__init__.py`: Main exports (`order`, `fit_track`, `bootstrap_track`,
+    `TrackEnsemble`, `combine_results`, `WalkConfig`, `StateMetadata`, result
     types)
   - `orderers.py`: Orderer classes, `default_pipeline`, and `OrderingResult`
   - `som.py`: Self-Organizing Map
+  - `neighbors.py`: Neighbor-search backends
   - `metrics.py`: Distance metric classes
   - `strats.py`: Query strategy classes
   - `nn.py`: Neural network module
   - `w.py`: Phase-space utilities (distances, directions, similarities)
 - `/src/phasecurvefit/_src/`: Private implementation
-  - `orderers/`: `order()`, `AbstractOrderer`, the orderers, `default_pipeline`,
-    `OrderingResult`
+  - `orderers/`: `base.py` (`order()`, `AbstractOrderer`), `localflow.py`,
+    `mst.py`, `som.py`, `ridge.py`, `chain.py`, `default_pipeline.py`,
+    `result.py` (`OrderingResult`)
+  - `graph/`: Graph primitives for the MST orderer (Borůvka, edges, clipping,
+    connection, pointer, tree)
+  - `neighbors.py`: Neighbor-search backends
   - `algorithm.py`: Local-flow walk implementation, `StateMetadata`
+  - `abstract_result.py`: Shared result base class
   - `som.py`: SOM implementation
-  - `pipeline.py`: `fit_track`
-  - `nn/`: Neural networks, training, and membership (Equinox)
+  - `pipeline.py`: `fit_track`, `bootstrap_track`, `TrackEnsemble`
+  - `nn/`: Neural networks, training, and membership (Equinox), including
+    `track_net.py`, `phase_space_track_net.py`, and `coupling.py`
   - `metrics.py`: Metric base classes and implementations
   - `strategies.py`: Query strategy classes
   - `query_config.py`: `WalkConfig`
