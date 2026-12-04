@@ -65,31 +65,30 @@ __all__: tuple[str, ...] = (
     "StandardScalerNormalizer",
 )
 
-from ._src.nn import (
-    AbstractAutoencoder,
-    AbstractExternalDecoder,
-    AbstractNormalizer,
-    AbstractTrackNet,
-    AutoencoderResult,
-    EncoderExternalDecoder,
-    FourierTrackNet,
-    MixtureMembershipConfig,
-    OrderingNet,
-    OrderingTrainingConfig,
+from ._src.nn.abstractautoencoder import AbstractAutoencoder
+from ._src.nn.autoencoder import (
     PathAutoencoder,
-    RunningMeanDecoder,
-    StandardScalerNormalizer,
-    TrackNet,
     TrainingConfig,
+    posterior_membership,
+    train_autoencoder,
+)
+from ._src.nn.externalautoencoder import EncoderExternalDecoder
+from ._src.nn.externaldecoder import AbstractExternalDecoder, RunningMeanDecoder
+from ._src.nn.membership import (
+    MixtureMembershipConfig,
     WidthNet,
-    encoder_loss,
-    fill_ordering_gaps,
     membership_rampup,
     membership_responsibility,
     mixture_membership_loss,
-    posterior_membership,
     sigma_ceiling,
-    train_autoencoder,
-    train_ordering_net,
     uniform_background_density,
 )
+from ._src.nn.normalize import AbstractNormalizer, StandardScalerNormalizer
+from ._src.nn.order_net import (
+    OrderingNet,
+    OrderingTrainingConfig,
+    encoder_loss,
+    train_ordering_net,
+)
+from ._src.nn.result import AutoencoderResult, fill_ordering_gaps
+from ._src.nn.track_net import AbstractTrackNet, FourierTrackNet, TrackNet

@@ -21,13 +21,13 @@ from phasecurvefit._src._repr import ReprMixin
 from phasecurvefit._src.abstract_result import AbstractResult
 from phasecurvefit._src.algorithm import StateMetadata
 from phasecurvefit._src.custom_types import VectorComponents
-from phasecurvefit._src.nn import (
-    AutoencoderResult,
+from phasecurvefit._src.nn.autoencoder import (
     PathAutoencoder,
-    StandardScalerNormalizer,
     TrainingConfig,
     train_autoencoder,
 )
+from phasecurvefit._src.nn.normalize import StandardScalerNormalizer
+from phasecurvefit._src.nn.result import AutoencoderResult
 from phasecurvefit._src.orderers.default_pipeline import default_pipeline
 from phasecurvefit._src.som import SOMMixture
 
