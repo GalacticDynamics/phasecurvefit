@@ -54,7 +54,7 @@ Querying it is cheaper and more accurate than grepping. The rules:
   stale or wrong, or when asked to. An uncommitted or just-rebuilt graph file is
   normal and is not a reason to skip it.
 - Contributor-facing details, including the one-time merge-driver setup, are in
-  [CONTRIBUTING.md](.github/CONTRIBUTING.md#the-code-graph).
+  [docs/contributing.md](docs/contributing.md#the-code-graph).
 
 ## Main Components
 
@@ -227,7 +227,6 @@ The `_interop/interop_unxt.py` module registers Quax dispatches for JAX
 primitives when operating on `Quantity` values:
 
 - `scan_p` dispatches handle the bounded while loop with Quantities
-- Strategy dispatches strip units before calling `jaxkd`, restore after
 - **FIRM REQUIREMENT**: Quantities must flow through the algorithm — no
   stripping at the API level
 
@@ -241,10 +240,10 @@ primitives when operating on `Quantity` values:
 Common commands:
 
 ```bash
-uv run nox -s lint      # Run linters (pre-commit + ruff, pylint, mypy)
+uv run nox -s lint      # Run linters (pre-commit + ruff, mypy)
 uv run nox -s mypy      # Type-check src/ and tests/ with mypy
 uv run nox -s test      # Run pytest suite
-uv run pytest tests/ -v # Run tests directly
+uv run pytest           # Run tests directly (README, docs, src, tests)
 uv run pre-commit run -a # Run all pre-commit hooks
 ```
 
