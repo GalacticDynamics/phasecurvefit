@@ -62,3 +62,10 @@ def test_vmap_over_keys_and_counts():
     np.testing.assert_allclose(
         losses[0], _train(ws, idxs[0], t, keys[0]), rtol=1e-4, atol=1e-5
     )
+
+
+def test_no_ordered_tracers_raises_eagerly():
+    ws, _, t = _data(N)
+    idx = -jnp.ones(N, int)
+    with pytest.raises(ValueError, match="no ordered tracers"):
+        _train(ws, idx, t)
