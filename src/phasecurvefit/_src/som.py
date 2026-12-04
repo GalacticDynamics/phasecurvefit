@@ -46,7 +46,7 @@ from jaxtyping import Array, Bool, Float, PRNGKeyArray
 from zeroth import zeroth
 
 from phasecurvefit._src._repr import ReprMixin
-from phasecurvefit._src.checks import value_error_if
+from phasecurvefit._src.checks import check_matching_keys, value_error_if
 from phasecurvefit._src.custom_types import (
     ArrayComponents,
     FSz0,
@@ -75,34 +75,6 @@ _MIN_MEMBER_FRACTION: Final = 0.5
 def _n_rows(components: VectorComponents, /) -> int:
     """Return the number of points: the length of the first component."""
     return len(zeroth(components.values()))  # type: ignore[arg-type]  # ArrayLike includes scalars; components are 1-D
-
-
-def _check_matching_keys(**components: VectorComponents) -> None:
-    """Reject component dicts that do not all carry the same keys.
-
-    Every dict here is stacked against one shared key tuple, so a mismatch is
-    either a `KeyError` from deep inside a jitted region or -- when the odd dict
-    has *extra* keys -- a silent drop of a component. Both are worse than
-    failing here with the names.
-
-    Empty dicts are rejected too, with a `ValueError` that names the dict.
-    Without this check there would be nothing to stack, and the failure would
-    surface later as a bare `StopIteration` from the first `zeroth` call, with
-    no message at all.
-    """
-    (ref_name, ref), *rest = components.items()
-    for name, comps in rest:
-        if set(comps) != set(ref):
-            msg = (
-                f"{name} and {ref_name} must have the same component keys; "
-                f"{name}={sorted(comps)}, {ref_name}={sorted(ref)}."
-            )
-            raise ValueError(msg)
-    # After the loop, so a mismatch is reported as a mismatch rather than as
-    # emptiness; the keys are equal by here, so one empty means all empty.
-    if not ref:
-        msg = f"{ref_name} has no components; expected at least one, e.g. {{'x': ...}}."
-        raise ValueError(msg)
 
 
 def _check_symmetric(metric: AbstractDistanceMetric, /) -> None:
@@ -211,7 +183,7 @@ def init_prototypes(
     (5,)
 
     """
-    _check_matching_keys(positions=positions, velocities=velocities)
+    check_matching_keys(positions=positions, velocities=velocities)
     if n_prototypes < 2:
         msg = f"n_prototypes must be >= 2, got {n_prototypes}."
         raise ValueError(msg)
@@ -666,9 +638,9 @@ def _check_schedule(
         # lattice that `densify` and `chord` then reject. Same floor as
         # `init_prototypes`, `densify` and `chord`.
         msg = (
-            f"fit needs at least 2 prototypes, got {n_prototypes}. A lattice "
-            f"that small has no neighbourhood to smooth over and cannot be "
-            f"densified into a backbone."
+            f"n_prototypes must be >= 2: fit needs at least 2 prototypes, got "
+            f"{n_prototypes}. A lattice that small has no neighbourhood to "
+            f"smooth over and cannot be densified into a backbone."
         )
         raise ValueError(msg)
     start = max(n_prototypes / 4.0, sigma_end) if sigma_start is None else sigma_start
@@ -822,7 +794,7 @@ def fit(
     49
 
     """
-    _check_matching_keys(
+    check_matching_keys(
         proto_positions=proto_positions,
         proto_velocities=proto_velocities,
         positions=positions,
@@ -851,7 +823,7 @@ def fit(
     #     h[n, k] = hkk[bmu[n], k]   =>   sum_n h[n,k] w_n
     #                                   = sum_c hkk[c,k] (sum_{bmu(n)=c} w_n)
     # Exact, not an approximation, and combines K partial sums rather than N.
-    # `_check_matching_keys` made both dicts share ``keys``.
+    # `check_matching_keys` made both dicts share ``keys``.
     n_pos = len(keys)
     stacked = _pack(data_q, data_p, keys)
     dtype = stacked.dtype
@@ -1202,7 +1174,7 @@ def densify(
         msg = f"factor must be >= 1, got {factor}."
         raise ValueError(msg)
 
-    _check_matching_keys(
+    check_matching_keys(
         proto_positions=proto_positions, proto_velocities=proto_velocities
     )
     n_prototypes = _n_rows(proto_positions)
@@ -1214,7 +1186,7 @@ def densify(
         )
         raise ValueError(msg)
 
-    keys = tuple(sorted(proto_positions))  # shared, per `_check_matching_keys`
+    keys = tuple(sorted(proto_positions))  # shared, per `check_matching_keys`
     n_q = len(keys)
     P = _pack(proto_positions, proto_velocities, keys)
     curve = _resample_uniform(
@@ -1341,7 +1313,7 @@ def chord(
     Array([ 0.,  5., 10.], dtype=float32)
 
     """
-    _check_matching_keys(
+    check_matching_keys(
         positions=positions,
         velocities=velocities,
         backbone_positions=backbone_positions,

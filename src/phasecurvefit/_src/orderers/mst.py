@@ -57,17 +57,16 @@ from scipy.sparse.csgraph import (
 )
 from scipy.spatial import cKDTree
 
-from .base import (
-    _NOT_CALLER,
-    AbstractOrderer,
-    _check_component_keys,
-    chord_along_ordering,
-)
+from .base import _NOT_CALLER, AbstractOrderer, chord_along_ordering
 from .result import OrderingResult
 from phasecurvefit._src import graph as _graph
 from phasecurvefit._src.abstract_result import AbstractResult
 from phasecurvefit._src.algorithm import NanPolicy, StateMetadata
-from phasecurvefit._src.checks import check_nan_policy, check_weights
+from phasecurvefit._src.checks import (
+    check_matching_keys,
+    check_nan_policy,
+    check_weights,
+)
 from phasecurvefit._src.custom_types import VectorComponents
 from phasecurvefit._src.neighbors import (
     SCIPY_TRACED,
@@ -1233,7 +1232,7 @@ class MSTOrderer(AbstractOrderer):
         both cases (through ``jax.debug.callback`` when traced). Velocity
         checks (``nan_policy``) behave the same way.
         """
-        _check_component_keys(positions, velocities)
+        check_matching_keys(positions=positions, velocities=velocities)
 
         comps = sorted(positions)
         P = _as_float(jnp.stack([jnp.asarray(positions[c]) for c in comps], axis=1))

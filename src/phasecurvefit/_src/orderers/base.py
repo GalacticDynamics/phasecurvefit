@@ -122,20 +122,6 @@ def chord_along_ordering(
     return out[:n_obs]
 
 
-def _check_component_keys(
-    positions: VectorComponents, velocities: VectorComponents, /
-) -> None:
-    """Reject mismatched component keys, naming both sides of the difference."""
-    if set(positions) != set(velocities):
-        missing = sorted(set(positions) - set(velocities))
-        extra = sorted(set(velocities) - set(positions))
-        msg = (
-            "positions and velocities must have the same component keys; "
-            f"missing={missing}, extra={extra}."
-        )
-        raise ValueError(msg)
-
-
 class AbstractOrderer(ReprMixin, eqx.Module):
     """Base class for ordering algorithms.
 

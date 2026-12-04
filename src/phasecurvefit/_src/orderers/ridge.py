@@ -42,11 +42,11 @@ from scipy import ndimage, sparse
 from scipy.sparse import csgraph
 from scipy.spatial import cKDTree
 
-from .base import AbstractOrderer, _check_component_keys
+from .base import AbstractOrderer
 from .result import OrderingResult
 from phasecurvefit._src.abstract_result import AbstractResult
 from phasecurvefit._src.algorithm import StateMetadata
-from phasecurvefit._src.checks import check_weights
+from phasecurvefit._src.checks import check_matching_keys, check_weights
 from phasecurvefit._src.custom_types import FSz0, FSzN, VectorComponents
 
 # The density step pairs every sample with all within 3 bandwidths, which on a
@@ -160,7 +160,7 @@ class RidgeOrderer(AbstractOrderer):
         weights: FSzN | None = None,
     ) -> OrderingResult:
         """Order samples along the ridge of their weighted density."""
-        _check_component_keys(positions, velocities)
+        check_matching_keys(positions=positions, velocities=velocities)
         # Any tracer, not only abstract ones: a grad tracer has a concrete value
         # yet still fails in NumPy, and velocities are checked too so the
         # contract is simply "not under a transform".

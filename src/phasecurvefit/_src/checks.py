@@ -1,6 +1,7 @@
 """Input checks: ``ValueError`` on concrete inputs, ``eqx.error_if`` when traced."""
 
 __all__: tuple[str, ...] = (
+    "check_matching_keys",
     "check_nan_policy",
     "check_velocities",
     "check_weights",
@@ -29,6 +30,34 @@ def value_error_if[T](x: T, pred: object, msg: str, /) -> T:
     if bool(pred):
         raise ValueError(msg)
     return x
+
+
+def check_matching_keys(**components: Mapping) -> None:
+    """Reject component dicts that do not all carry the same keys.
+
+    Every dict here is stacked against one shared key tuple, so a mismatch is
+    either a `KeyError` from deep inside a jitted region or -- when the odd dict
+    has *extra* keys -- a silent drop of a component. Both are worse than
+    failing here with the names.
+
+    Empty dicts are rejected too, with a `ValueError` that names the dict.
+    Without this check there would be nothing to stack, and the failure would
+    surface later as a bare `StopIteration` from the first `zeroth` call, with
+    no message at all.
+    """
+    (ref_name, ref), *rest = components.items()
+    for name, comps in rest:
+        if set(comps) != set(ref):
+            msg = (
+                f"{name} and {ref_name} must have the same component keys; "
+                f"{name}={sorted(comps)}, {ref_name}={sorted(ref)}."
+            )
+            raise ValueError(msg)
+    # After the loop, so a mismatch is reported as a mismatch rather than as
+    # emptiness; the keys are equal by here, so one empty means all empty.
+    if not ref:
+        msg = f"{ref_name} has no components; expected at least one, e.g. {{'x': ...}}."
+        raise ValueError(msg)
 
 
 def check_nan_policy(nan_policy: object, /) -> None:
