@@ -376,7 +376,7 @@ def compute_loss(
     )
 
 
-@dataclass
+@dataclass(kw_only=True)
 class TrackTrainingConfig(PhaseConfig):
     """Configuration for training the TrackNet decoder."""
 

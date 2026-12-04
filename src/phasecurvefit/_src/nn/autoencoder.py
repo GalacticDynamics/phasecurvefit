@@ -197,7 +197,7 @@ def compute_weights(
     return weights  # noqa: RET504
 
 
-@dataclass
+@dataclass(kw_only=True)
 class EncoderDecoderTrainingConfig(PhaseConfig):
     r"""Configuration for Phase 3: joint encoder + decoder training."""
 

@@ -54,7 +54,7 @@ class PhaseConfig:
     _: KW_ONLY
 
     optimizer: optax.GradientTransformation = default_optimizer
-    """Optax optimizer for training. Default: AdamW with lr=1e-3, weight_decay=1e-7."""
+    """Optax optimizer for training (AdamW, lr 1e-3, weight decay 1e-7 by default)."""
 
     n_epochs: int
     """Number of training epochs."""

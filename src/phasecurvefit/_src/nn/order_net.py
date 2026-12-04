@@ -316,7 +316,7 @@ def _cumulative_weight_gamma(
     return gmin + (gmax - gmin) * jnp.where(span > 0, frac, uniform)
 
 
-@dataclass
+@dataclass(kw_only=True)
 class OrderingTrainingConfig(PhaseConfig):
     """Configuration for interpolation network training."""
 
