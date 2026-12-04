@@ -79,7 +79,6 @@ def test_host(benchmark, case, n):
             nbr,
             nbr[:, 0],
             k=K,
-            nan_policy="raise",
             on_disconnected=od,
             workers=-1,
             **cfg,

@@ -258,9 +258,9 @@ class TrackEnsemble(ReprMixin, eqx.Module):
         return wrap(jnp.where(jnp.isinf(r), jnp.nan, r))
 
 
-def _take(v: Any, idx: Array, /) -> Any:
-    """``v[idx]``, keeping a Quantity's unit; other array-likes become arrays."""
-    return v[idx] if hasattr(v, "unit") else jnp.asarray(v)[idx]
+def _take(tree: Any, idx: Array, /) -> Any:
+    """``tree[idx]`` leafwise; a Quantity is a pytree with its value as one leaf."""
+    return jax.tree.map(lambda v: jnp.asarray(v)[idx], tree)
 
 
 def bootstrap_track(
@@ -352,12 +352,7 @@ def bootstrap_track(
     for k in keys:
         key_draw, key_fit = jr.split(k)
         idx = jr.randint(key_draw, (n,), 0, n)
-        members.append(
-            fit(
-                {c: _take(v, idx) for c, v in positions.items()},
-                {c: _take(v, idx) for c, v in velocities.items()},
-                None if weights is None else jnp.asarray(weights)[idx],
-                key_fit,
-            )
-        )
+        pos, vel = _take((positions, velocities), idx)
+        w = None if weights is None else jnp.asarray(weights)[idx]
+        members.append(fit(pos, vel, w, key_fit))
     return TrackEnsemble(reference=reference, members=tuple(members))

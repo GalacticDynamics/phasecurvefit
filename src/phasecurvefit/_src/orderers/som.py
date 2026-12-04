@@ -28,12 +28,13 @@ import equinox as eqx
 import jax.numpy as jnp
 import plum
 
-from .base import _NOT_CALLER, AbstractOrderer, _check_component_keys
+from .base import _NOT_CALLER, AbstractOrderer
 from .result import OrderingResult
 from phasecurvefit._src import som as _som
 from phasecurvefit._src.abstract_result import AbstractResult
 from phasecurvefit._src.algorithm import StateMetadata
 from phasecurvefit._src.checks import (
+    check_matching_keys,
     check_nan_policy,
     check_velocities,
     check_weights,
@@ -296,17 +297,12 @@ class SOMOrderer(AbstractOrderer):
             # Documented on ``metric`` above; enforced here so the failure lands
             # at construction rather than deep inside a jitted fit.
             _som._check_symmetric(self.metric)  # noqa: SLF001
-        if self.n_prototypes < 2:
-            msg = f"n_prototypes must be >= 2, got {self.n_prototypes}."
-            raise ValueError(msg)
+        # ``None``: ``sigma_start`` is still checked where it is resolved, in ``fit``.
+        _som._check_schedule(  # noqa: SLF001
+            self.n_prototypes, self.n_epochs, None, self.sigma_end
+        )
         if self.densify_factor < 1:
             msg = f"densify_factor must be >= 1, got {self.densify_factor}."
-            raise ValueError(msg)
-        if self.n_epochs < 1:
-            msg = f"n_epochs must be >= 1, got {self.n_epochs}."
-            raise ValueError(msg)
-        if self.sigma_end <= 0:
-            msg = f"sigma_end must be positive, got {self.sigma_end}."
             raise ValueError(msg)
         if self.outlier_mixture is not None and not isinstance(
             self.outlier_mixture, _som.SOMMixture
@@ -531,7 +527,7 @@ class SOMOrderer(AbstractOrderer):
         in :func:`~phasecurvefit.som.fit`), so the prototypes follow the
         weighted density, and combine with ``outlier_mixture``.
         """
-        _check_component_keys(positions, velocities)
+        check_matching_keys(positions=positions, velocities=velocities)
 
         full_q = {k: jnp.asarray(v) for k, v in positions.items()}
         full_p = {k: jnp.asarray(v) for k, v in velocities.items()}
