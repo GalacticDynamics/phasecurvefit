@@ -22,8 +22,9 @@ bootstrap_track : function
     Fit a track and its uncertainty, by refitting bootstrap resamples.
 combine_results : function
     Combine results from forward and backward walks into a single ordering.
-WalkLocalFlowResult : NamedTuple
-    Result container with ordered indices and original data.
+WalkLocalFlowResult : class
+    Result of the local-flow walk (a subclass of ``OrderingResult``) holding
+    the ordered indices and the original data.
 WalkConfig : class
     Configuration for neighbor queries, composing a metric and strategy.
 AbstractDistanceMetric : class
@@ -35,8 +36,19 @@ order_w : function
 
 Submodules
 ----------
-phasecurvefit.phasespace : module
+phasecurvefit.w : module
     Low-level phase-space operations (distances, directions, similarities).
+phasecurvefit.metrics : module
+    Distance metrics used by the local-flow walk.
+phasecurvefit.strats : module
+    Neighbor-query strategies (e.g., ``KDTree``).
+phasecurvefit.neighbors : module
+    Neighbor-search utilities.
+phasecurvefit.orderers : module
+    Ordering algorithms (e.g., ``MSTOrderer``, ``SOMOrderer``,
+    ``LocalFlowOrderer``).
+phasecurvefit.som : module
+    Self-Organizing Map refinement.
 phasecurvefit.nn : module
     Neural network for interpolating skipped tracers.
 
