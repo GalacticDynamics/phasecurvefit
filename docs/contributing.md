@@ -22,8 +22,12 @@ Thank you for your interest in contributing! This guide covers the essentials.
 2. **Install dependencies:**
 
    ```bash
-   uv sync --all-extras
+   uv sync --all-extras --all-groups
+   uv run pre-commit install
    ```
+
+   `--all-groups` installs the test, lint and docs tools. The pre-commit hooks
+   run the formatters and linters on every commit.
 
 ## Code Style
 
@@ -34,17 +38,19 @@ Thank you for your interest in contributing! This guide covers the essentials.
 
 ## Testing and Quality
 
-Run tests:
+[nox](https://nox.thea.codes) runs each check in its own environment. Run them with
+`uv run nox -s <session>`:
 
 ```bash
-uv run pytest tests/ -v
+uv run nox -s test      # the test suite, including the README and docs examples
+uv run nox -s lint      # pre-commit hooks and mypy
+uv run nox -s docs      # build the documentation (executes the tutorials)
 ```
 
-Lint your code:
-
-```bash
-uv run pre-commit run --all-files
-```
+`nox -s test` runs everything in `testpaths` in `pyproject.toml`: `README.md`, `docs`,
+`src` and `tests`. Running `pytest tests/` alone skips the examples in the
+documentation, which CI also tests. Without nox, run `uv run pytest` and
+`uv run pre-commit run --all-files`.
 
 ## The code graph
 
@@ -110,8 +116,8 @@ Day to day:
 4. **Run tests and linting:**
 
    ```bash
-   uv run pytest tests/ -v
-   uv run pre-commit run --all-files
+   uv run nox -s test
+   uv run nox -s lint
    ```
 
 5. **Commit and push:**
@@ -166,20 +172,67 @@ For hot-path code:
 
 ## Reporting Issues
 
-**Bugs**: Include minimal reproducible example, expected behavior, and error message
+**Bugs**: Include a minimal reproducible example, the expected behavior, the error
+message, your operating system and the versions of your dependencies.
 
-**Features**: Explain the use case and proposed API
+**Features**: Explain the use case and the proposed API.
+
+## Pull Requests
+
+Open pull requests against the `main` branch. A pull request includes:
+
+- **Code**: the code you are adding.
+- **Tests**: tests for a bug that you fixed, or tests that cover as much as possible
+  of the new functionality. The tests run on many platforms and configurations.
+- **Documentation**: a description of new functionality in `docs/`. A tutorial's
+  source is its MyST Markdown file in `docs/tutorials/`. Edit only the `.md`: a
+  pre-commit hook generates the `.ipynb` next to it, with no outputs, for the Colab
+  badge, and you commit both.
+- **A benchmark** in `tests/benchmarks/`, if the change affects performance.
+
+A reviewer checks the following, and a maintainer will help you meet them.
+
+**Relevance:**
+
+- Is the submission relevant to phasecurvefit, and does the code perform as expected?
+- Are references to the original algorithm included, if there is one?
+- Has the code been tested against previously existing implementations?
+
+**Code quality:**
+
+- Are the coding guidelines above followed?
+- Is the code compatible with the supported versions of Python?
+- Does the code use only the run-time dependencies listed in `pyproject.toml`?
+
+**Testing:**
+
+- Are the inputs to the functions sufficiently tested, and the exceptions they raise?
+- Are there tests for the expected performance, and are the sources for the tests
+  documented?
+- Does `uv run nox -s test` pass?
+
+**Documentation:**
+
+- Does each docstring say what the code does, the format of its inputs and outputs,
+  the exceptions it raises and the references, with an example?
+- Does `uv run nox -s docs` build without errors or warnings?
 
 ## Code Review
 
-We look for:
+We look for correctness and tests, JAX compatibility, code quality and performance.
+We aim to give feedback within a week.
 
-- Correctness and tests
-- JAX compatibility
-- Code quality
-- Performance
+## Generative AI
 
-We aim to provide feedback within 1 week.
+Contributions developed with the help of generative AI tools are welcome, and the
+use of such tools does not change what we expect of a contribution.
+
+- **Ownership:** You are responsible for everything you submit, and you must be able
+  to explain every change during review.
+- **Engagement:** The review is collaborative, and we expect you to respond to
+  reviewer feedback yourself.
+- **Style:** Comments, documentation and code follow the conventions and style
+  already in the codebase.
 
 ## License
 

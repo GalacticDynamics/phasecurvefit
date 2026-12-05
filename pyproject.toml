@@ -76,9 +76,7 @@ docs = [
   "sphinx-book-theme>=1.1.3",
   "sphinx-copybutton>=0.5.2",
   "sphinx-design>=0.6.1",
-  "sphinx-prompt>=1.9.0",
   "sphinx-reredirects>=1.1.0",
-  "sphinx-togglebutton>=0.3.2",
   "sphinxext-opengraph>=0.9.2",
   "jaxkd>=0.0.5",
   "galax>=0.1.0",
@@ -92,19 +90,13 @@ docs = [
   "unxt[interop-mpl]>=2.0",
   "ipywidgets>=8.1.8",
 ]
-lint = [
-  "cz-conventional-gitmoji>=0.6.1",
-  "mypy>=2.4.1",
-  "prek>=0.5.3",
-  "pylint>=3.3.8",
-]
+lint = ["cz-conventional-gitmoji>=0.6.1", "mypy>=2.4.1", "prek>=0.5.3"]
 nox = ["nox>=2024.10.9", "nox-uv>=0.6.3"]
 test = [
   "beartype>=0.21.0",
   "hypothesis[numpy]>=6.138.14",
   "matplotlib>=3.8",
   "pytest>=9.0.2",
-  "pytest-arraydiff>=0.6.1",
   "pytest-codspeed>=4.2.0",
   "pytest-cov>=6.2.1",
   "pytest-env>=1.1.5",
@@ -144,12 +136,10 @@ name = "cz_gitmoji"
 [tool.ruff.lint]
 extend-select = ["ALL"]
 ignore = [
-  "A002",    # Argument is shadowing a Python builtin
   "ANN401",  # Dynamically typed expressions (typing.Any) are disallowed
   "ARG001",  # Unused function argument
   "COM812",  # <- for ruff.format
   "D103",    # Missing docstring in public function
-  "D105",    # Missing docstring in magic method
   "D107",    # Missing docstring in __init__
   "D203",    # 1 blank line required before class docstring
   "D213",    # Multi-line docstring summary should start at the second line
@@ -160,57 +150,30 @@ ignore = [
   "FIX002",  # Line contains TODO
   "ISC001",  # Conflicts with formatter
   "N806",    # Variable in function should be lowercase
-  "PD",      # Pandas
   "PLR09",   # Too many <...>
   "PLR2004", # Magic value used in comparison
-  "PYI041",  # Use `complex` instead of `int | complex` <- plum is more strict
   "RUF022",  # `__all__` is not sorted
   "TD002",   # Missing author in TODO
   "TD003",   # Missing issue link on the line following this TODO
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"*.ipynb" = ["ANN", "FBT003", "N803", "T201"]
-"**tests/**" = [
-  "ANN",
-  "E731",
-  "INP001",
-  "N803",
-  "RUF059",
-  "S101",
-  "SLF001",
-  "T20",
-]
-"__init__.py" = ["F403"]
-"conftest.py" = ["ANN", "PLC0415"]
-"docs/**" = ["N803", "T201"]
-"docs/conf.py" = ["A001", "INP001", "T201"]
-"noxfile.py" = ["A001", "T20"]
+"*.ipynb"      = ["ANN", "FBT003", "N803", "T201"]
+"**tests/**"   = ["ANN", "E731", "INP001", "N803", "RUF059", "S101", "SLF001"]
+"__init__.py"  = ["F403"]
+"docs/**"      = ["N803", "T201"]
+"docs/conf.py" = ["A001", "INP001"]
+"noxfile.py"   = ["A001"]
 # CI helper scripts, run as `python script.py`.
 ".github/scripts/**" = ["INP001", "PLC0415", "S101", "T20"]
 # Throwaway research scripts, not library code.
-"prototypes/**" = [
-  "ANN",
-  "D",
-  "E501",
-  "E731",
-  "INP001",
-  "N8",
-  "PLC0415",
-  "PTH",
-  "T20",
-]
+"prototypes/**" = ["ANN", "D", "E501", "E731", "INP001", "N8", "PTH", "T20"]
 "src/phasecurvefit/_src/algorithm.py" = [
   "FBT003", # Boolean literal in function call is clearer than named constant
   "PYI025", # Set from collections.abc is clear in context
-  "RUF059", # Unpacked tuple elements required for JAX while loop state
 ]
 "src/phasecurvefit/_src/orderers/mst.py" = [
   "N803", # P, V are conventional names for the point / velocity matrices
-  "N806", # Cb is the conventional name for the backbone coordinate matrix
-]
-"src/phasecurvefit/_src/phasespace.py" = [
-  "UP040", # TypeAlias is more explicit for Python 3.12
 ]
 "src/phasecurvefit/_src/som.py" = [
   "N803", # P, C are conventional names for the stacked phase-space matrices
@@ -227,7 +190,6 @@ phasecurvefit           = "pcf"
 combine-as-imports = true
 extra-standard-library = ["typing_extensions"]
 known-first-party = [
-  "is_annotated",
   "jaxmore",
   "optional_dependencies",
   "quaxed",
@@ -296,66 +258,11 @@ module = [
 
 [[tool.mypy.overrides]]
 ignore_missing_imports = true
-module = [
-  "equinox.*",
-  "hypothesis.*",
-  "jax.*",
-  "jaxkd.*",
-  "jaxknn.*",
-  "jaxtyping.*",
-  "numpy.*",
-  "optax.*",
-  "plum.*",
-  "scipy.*",
-  "unxt.*",
-  "wadler_lindig_parts.*",
-  "zeroth.*",
-]
-
-
-[tool.pylint]
-ignore-paths = [".*/_version.py"]
-messages_control.disable = [
-  "cyclic-import",
-  "design",
-  "duplicate-code",                # Expected for public re-exports
-  "fixme",
-  "abstract-method",
-  "function-redefined",            # plum-dispatch
-  "import-error",                  # Optional dependencies handled via OptionalDependencyEnum
-  "invalid-name",                  # handled by ruff
-  "line-too-long",
-  "missing-function-docstring",
-  "missing-kwoa",                  # plum-dispatch
-  "missing-module-docstring",
-  "no-value-for-parameter",        # plum-dispatch
-  "not-callable",                  # handled by mypy
-  "property-with-parameters",      # handled by ruff
-  "protected-access",              # handled by ruff
-  "redefined-builtin",             # handled by ruff
-  "too-many-function-args",        # plum-dispatch
-  "unexpected-keyword-arg",        # plum-dispatch
-  "unnecessary-lambda-assignment", # Intentional for clarity in some cases
-  "unused-argument",               # handled by ruff
-  "unused-import",                 # handled by ruff
-  "unused-variable",               # handled by ruff
-  "unused-wildcard-import",        # handled by ruff
-  "wildcard-import",               # handled by ruff
-  "wrong-import-order",            # handled by ruff
-  "wrong-import-position",
-  "W0221",                         # Arguments in function call differ from overridden method
-]
-py-version = "3.12"
-reports.output-format = "colorized"
-similarities.ignore-imports = "yes"
-
-[tool.pylint."FORMAT"]
-max-module-lines = 2000
+module                 = ["jaxkd.*", "jaxknn.*", "optax.*", "scipy.*", "wadler_lindig_parts.*"]
 
 
 [tool.pytest.ini_options]
 addopts = [
-  "--arraydiff",
   "--showlocals",
   "--strict-config",
   "--strict-markers",
@@ -376,8 +283,6 @@ addopts = [
 ]
 filterwarnings = [
   "error",
-  # pytest
-  "ignore:The hookimpl.*uses old-style configuration options:pytest.PytestDeprecationWarning",
   # jax (restrict to relevant modules: equinox and jax use these deprecated APIs)
   "ignore:jax\\.core\\.pp_eqn_rules is deprecated:DeprecationWarning:(jax|equinox)(\\.|_)",
   "ignore:jax\\._src\\.interpreters\\.mlir\\.Primitive is deprecated:DeprecationWarning:(jax|equinox)(\\.|_)",

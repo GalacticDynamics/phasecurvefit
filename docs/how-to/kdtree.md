@@ -47,3 +47,5 @@ result = pcf.order(
 clamped to the number of points. If `k` is too small, the walk can miss the right
 next point when it lies just outside the `k` nearest; raise `k` until the ordering
 stops changing.
+
+To write a strategy of your own, see [](custom-strategy.md).

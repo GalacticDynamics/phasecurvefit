@@ -10,7 +10,8 @@ An analysis has five steps, and each has its guides:
    ([](data.md)), with physical units if you have them ([](units.md)).
 2. Order the samples: choose an orderer ([](choose-orderer.md)), chain stages
    ([](chain-orderers.md)), and tune the one you chose, either the local-flow walk
-   ([](local-flow-walk.md), [](tune-metric.md), [](custom-metric.md), [](kdtree.md))
+   ([](local-flow-walk.md), [](tune-metric.md), [](custom-metric.md), [](kdtree.md),
+   [](custom-strategy.md))
    or the self-organizing map ([](som.md)).
 3. Fit a track: give every sample a value of $\gamma$ and fit a smooth track
    ([](autoencoder.md)), or interpolate along an ordering ([](interpolate.md)).
@@ -32,6 +33,7 @@ local-flow-walk
 tune-metric
 custom-metric
 kdtree
+custom-strategy
 som
 autoencoder
 interpolate

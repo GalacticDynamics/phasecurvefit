@@ -38,7 +38,6 @@ def all(s: nox.Session, /) -> None:
 def lint(s: nox.Session, /) -> None:
     """Run all linting checks."""
     s.notify("precommit")
-    s.notify("pylint")
     s.notify("mypy")
 
 
@@ -53,12 +52,6 @@ def precommit(s: nox.Session, /) -> None:
         filter(None, [os.environ.get("SKIP"), "no-commit-to-branch,graphify-update"])
     )
     s.run("prek", "run", "--all-files", *s.posargs, env={"SKIP": skip})
-
-
-@session(uv_groups=["lint"], reuse_venv=True)
-def pylint(s: nox.Session, /) -> None:
-    """Run PyLint."""
-    s.run("pylint", "src/phasecurvefit", *s.posargs)
 
 
 @session(uv_groups=["lint", "test"], reuse_venv=True)
@@ -84,19 +77,7 @@ def test(s: nox.Session, /) -> None:
 @session(uv_groups=["test"], reuse_venv=True)
 def pytest(s: nox.Session, /) -> None:
     """Run pytest with common options."""
-    package_paths = [
-        "README.md",
-        "docs",
-        "src/",
-        "tests/",
-    ]
-    s.run("pytest", *package_paths, *s.posargs)
-
-
-@session(uv_groups=["test"])
-def codspeed(s: nox.Session, /) -> None:
-    """Run CodSpeed benchmarks for CI."""
-    s.run("pytest", "tests/benchmarks/", "--codspeed", *s.posargs)
+    s.run("pytest", *s.posargs)  # paths: `testpaths` in pyproject.toml
 
 
 # =============================================================================
@@ -128,8 +109,6 @@ def docs(s: nox.Session, /) -> None:
         "-T",  # full tracebacks
         f"-b={args.builder}",
         f"-d={args.output_dir}/doctrees",
-        "-D",
-        "language=en",
         ".",
         f"{args.output_dir}/{args.builder}",
         *posargs,

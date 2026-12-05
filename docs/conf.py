@@ -36,7 +36,6 @@ project = "phasecurvefit"
 copyright = f"{datetime.now(UTC).year}, {author}"
 version = __version__
 
-master_doc = "index"
 language = "en"
 
 # -- General configuration ---------------------------------------------------
@@ -45,15 +44,11 @@ extensions = [
     "myst_nb",  # MyST markdown + Jupyter notebook support
     "sphinx_design",
     "sphinx.ext.autodoc",
-    "sphinx.ext.autosummary",
     "sphinx.ext.intersphinx",
-    "sphinx.ext.mathjax",
     "sphinx.ext.napoleon",
     "sphinx_autodoc_typehints",
     "sphinx_copybutton",
-    "sphinx-prompt",
     "sphinxext.opengraph",
-    "sphinx_togglebutton",
     "sphinx_reredirects",
 ]
 
@@ -166,9 +161,6 @@ autodoc_type_aliases = {
     "Array": "jax.Array",
 }
 
-# Autosummary settings
-autosummary_generate = True
-
 # -- Nitpick ignore patterns -------------------------------------------------
 
 # Match single shape tokens: N (batch), D (dimension), etc.
@@ -227,22 +219,15 @@ myst_enable_extensions = [
 ]
 myst_heading_anchors = 3
 
-myst_substitutions = {
-    "ArrayLike": ":obj:`jaxtyping.ArrayLike`",
-    "Array": ":obj:`jax.Array`",
-}
-
 
 # -- HTML output -------------------------------------------------
 
 html_theme = "sphinx_book_theme"
 html_title = "phasecurvefit"
-html_copy_source = True
 html_favicon = "_static/favicon.png"
 html_logo = "_static/favicon.png"
 
 html_static_path = ["_static"]
-html_css_files = []
 
 html_theme_options: dict[str, Any] = {
     "home_page_in_toc": True,
