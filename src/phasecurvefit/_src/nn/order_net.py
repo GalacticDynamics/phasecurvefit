@@ -25,7 +25,7 @@ from jaxmore.nn import masked_mean
 
 from .trainer import EqxScanTrainer, EqxTrainCarry, PhaseConfig, eqx_step
 from phasecurvefit._src._repr import ReprMixin
-from phasecurvefit._src.checks import check_weights
+from phasecurvefit._src.checks import check_weights, value_error_if
 from phasecurvefit._src.custom_types import FSz0, FSzN
 
 
@@ -469,9 +469,13 @@ def train_ordering_net(
         # third of the tracers are unvisited. Under jit/vmap the size must be
         # static, so N is kept and the mask does the work.
         n_pad = int(n_ord)
-        if n_pad == 0:
-            msg = "`ordering_indices` has no ordered tracers (all are -1)."
-            raise ValueError(msg)
+    # A `ValueError` when concrete; under jit/vmap a run-time error, so an
+    # all-unvisited input fails instead of training on nothing.
+    ordering_indices = value_error_if(
+        ordering_indices,
+        n_ord == 0,
+        "`ordering_indices` has no ordered tracers (all are -1).",
+    )
     # Stable, so ordered tracers keep their ordering sequence.
     front = jnp.argsort(~is_ordered, stable=True)[:n_pad]
     sel = ordering_indices[front]  # padding entries are -1; masked below

@@ -69,3 +69,11 @@ def test_no_ordered_tracers_raises_eagerly():
     idx = -jnp.ones(N, int)
     with pytest.raises(ValueError, match="no ordered tracers"):
         _train(ws, idx, t)
+
+
+def test_no_ordered_tracers_raises_under_jit():
+    """All-unvisited input is not silently trained on when traced."""
+    ws, _, t = _data(N)
+    idx = -jnp.ones(N, int)
+    with pytest.raises(Exception, match="no ordered tracers"):
+        jax.block_until_ready(jax.jit(lambda i: _train(ws, i, t))(idx))
