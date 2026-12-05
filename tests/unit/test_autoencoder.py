@@ -1500,7 +1500,7 @@ class TestVelocityAlignmentLoss:
         assert jnp.allclose(frame.p_scale[0], 3 * frame.p_scale[1])
 
     @staticmethod
-    def _squared_normalizer(*, squared):
+    def _squared_normalizer(squared, /):
         """Build a scaler whose ``squared`` component "y" is quadratic."""
         x = jnp.arange(5.0)
         pos, vel = {"x": x, "y": 3 * x}, {"x": x, "y": 3 * x}
@@ -1518,7 +1518,7 @@ class TestVelocityAlignmentLoss:
     @pytest.mark.parametrize("squared", ["q", "p"])
     def test_frame_rejects_a_normalizer_that_is_not_affine(self, squared):
         """A normalizer that is not affine in a component raises, and names it."""
-        normalizer = self._squared_normalizer(squared=squared)
+        normalizer = self._squared_normalizer(squared)
 
         with pytest.raises(ValueError, match="not affine"):
             ae_mod._PhysicalFrame.from_normalizer(normalizer)
@@ -1548,7 +1548,7 @@ class TestVelocityAlignmentLoss:
     @pytest.mark.parametrize("squared", ["q", "p"])
     def test_frame_rejects_a_non_affine_normalizer_under_a_trace(self, squared):
         """The affinity check is not skipped under jit: it fails at run time."""
-        normalizer = self._squared_normalizer(squared=squared)
+        normalizer = self._squared_normalizer(squared)
 
         @eqx.filter_jit
         def scale(normalizer):
