@@ -51,7 +51,7 @@ from .track_net import (
     train_track_net,
 )
 from .trainer import EqxScanTrainer, PhaseConfig, eqx_step
-from phasecurvefit._src.checks import check_weights
+from phasecurvefit._src.checks import check_weights, value_error_if
 from phasecurvefit._src.custom_types import FLikeSz0, FSz0, FSzN
 from phasecurvefit._src.orderers.result import OrderingResult
 
@@ -475,6 +475,42 @@ def _unit_rows(x: Float[Array, "N D"], /) -> Float[Array, "N D"]:
     )
 
 
+# Relative tolerance of the affinity check, in machine epsilons of the probe dtype:
+# about 8e-6 in float32 and 1.4e-14 in float64.
+_AFFINE_RTOL = 64
+
+
+def _check_affine(name: str, x: Float[Array, "3 D"], /) -> Float[Array, "3 D"]:
+    """Return ``x``, raising if its three rows are not on a line in some component.
+
+    A `ValueError` on concrete input; under ``jit``/``vmap`` it defers to
+    `eqx.error_if` (via `value_error_if`), so the check is not skipped. Use the
+    returned array, not the argument: that keeps the traced check alive.
+    """
+    # A second difference of zero is a line. It is compared with the largest
+    # magnitude in the component, so the check does not depend on the units.
+    dev = jnp.abs(x[2] - 2 * x[1] + x[0])
+    eps = jnp.finfo(x.dtype).eps  # type: ignore[no-untyped-call]  # untyped in jax
+    tol = _AFFINE_RTOL * eps * jnp.max(jnp.abs(x), axis=0)
+    bad = ~(dev <= tol)  # a NaN or Inf deviation is not affine either
+    # The offending components are named only when concrete; a traced message
+    # cannot hold data.
+    where = (
+        ""
+        if isinstance(bad, jax.core.Tracer)
+        else (f" in component(s) {[int(i) for i in jnp.flatnonzero(bad)]}")
+    )
+    msg = (
+        f"the normalizer is not affine in the {name}: `inverse_transform` of the "
+        f"standardized rows 0, 1 and 2 is not on a line{where}. The "
+        "velocity-alignment loss reads the map from standardized to physical "
+        "coordinates off two probe rows and needs it to be affine, as "
+        "`StandardScalerNormalizer` is. Pass `frame=` to `compute_decoder_loss` "
+        "instead."
+    )
+    return value_error_if(x, jnp.any(bad), msg)
+
+
 class _PhysicalFrame(eqx.Module):
     r"""The part of the standardization map the velocity-alignment loss needs.
 
@@ -488,6 +524,11 @@ class _PhysicalFrame(eqx.Module):
     the training loop. The normalizer object is stripped from the model there,
     because it compares by identity, so a new one for each call would miss the jit
     cache.
+
+    `from_normalizer` assumes that the normalizer is affine in each component, and
+    checks it on a third probe row. A normalizer that is not affine raises a
+    ``ValueError`` there. The check is skipped when the normalizer outputs are
+    traced, because it needs concrete values.
     """
 
     q_scale: Float[Array, " D"]
@@ -502,7 +543,11 @@ class _PhysicalFrame(eqx.Module):
 
         This holds for `StandardScalerNormalizer`. It is found by sending the
         standardized origin and the point (1, ..., 1) through
-        ``normalizer.inverse_transform``.
+        ``normalizer.inverse_transform``. The point (2, ..., 2) checks the
+        assumption: the three rows must lie on a line in every component, to within
+        `_AFFINE_RTOL` machine epsilons times the largest magnitude among them, or
+        this raises a ``ValueError``. The check is skipped under a trace, where the
+        values are not concrete.
         """
         if normalizer is None:
             msg = (
@@ -512,7 +557,8 @@ class _PhysicalFrame(eqx.Module):
             )
             raise ValueError(msg)
         D = normalizer.n_spatial_dims
-        probe = jnp.array([[0.0] * D, [1.0] * D])  # the origin and (1, ..., 1)
+        # the origin, (1, ..., 1) and (2, ..., 2); the last one checks affinity
+        probe = jnp.array([[0.0] * D, [1.0] * D, [2.0] * D])
         qs, ps = normalizer.inverse_transform(probe, probe)
 
         # Stacking converts every component to the first one's unit, so the frame
@@ -524,6 +570,8 @@ class _PhysicalFrame(eqx.Module):
         stack = quax.quaxify(jnp.stack)
         q = jtu.leaves(stack(list(qs.values()), axis=1))[0]
         p = jtu.leaves(stack(list(ps.values()), axis=1))[0]
+        q = _check_affine("positions", q)
+        p = _check_affine("velocities", p)
         return cls(q_scale=q[1] - q[0], p_loc=p[0], p_scale=p[1] - p[0])
 
 
