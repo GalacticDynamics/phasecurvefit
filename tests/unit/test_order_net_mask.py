@@ -30,16 +30,14 @@ def _train(ws, idx, t, key=None):
 
 
 @pytest.mark.parametrize("n_visited", [N, 28])
-def test_jit_matches_eager_when_all_visited(n_visited):
+def test_jit_matches_eager(n_visited):
     ws, idx, t = _data(n_visited)
     eager = _train(ws, idx, t)
     jitted = jax.jit(_train)(ws, idx, t)
     assert jitted.shape == (CFG.n_epochs,)
     assert np.all(np.isfinite(jitted))
-    if n_visited == N:  # no padding, so identical programs and RNG streams
-        np.testing.assert_allclose(jitted, eager, rtol=1e-4, atol=1e-5)
-    else:  # padding reorders the shuffle, so only the training itself is checked
-        assert jitted[-1] < jitted[0]
+    # One path, eager or traced: the same padded program and RNG streams.
+    np.testing.assert_allclose(jitted, eager, rtol=1e-4, atol=1e-5)
 
 
 def test_padding_content_is_ignored():

@@ -457,18 +457,11 @@ def train_ordering_net(
     # Ordered tracers are moved to the front of a fixed-size array, in ordering
     # sequence, and any tail is padding that `ordered_mask` hides from the
     # trainer. Nothing is boolean-indexed, so shapes stay static and this is
-    # jit/vmap safe; `n_ord` may be a traced count.
+    # jit/vmap safe; `n_ord` may be a traced count. The same path runs eagerly
+    # and traced, so the two cannot drift apart.
     is_ordered = ordering_indices >= 0
     n_ord = jnp.sum(is_ordered)
-    n_pad = is_ordered.shape[0]
-    concrete = not isinstance(n_ord, jax.core.Tracer)
-    if concrete:
-        # Concrete indices: the count is known, so drop the padding entirely.
-        # The trainer's per-epoch shuffle, negatives and batch scan all scale
-        # with the array size, so padding to N would be ~10% slower when a
-        # third of the tracers are unvisited. Under jit/vmap the size must be
-        # static, so N is kept and the mask does the work.
-        n_pad = int(n_ord)
+    n_pad = is_ordered.shape[0]  # always padded to N: one path, eager or traced
     # A `ValueError` when concrete; under jit/vmap a run-time error, so an
     # all-unvisited input fails instead of training on nothing.
     ordering_indices = value_error_if(
@@ -505,15 +498,11 @@ def train_ordering_net(
     # Base target: uniform spacing in [gamma_min, gamma_max]
     gmin, gmax = model.gamma_range
     if weights is None:
-        if concrete:
-            # No padding: exactly the old values, bit for bit.
-            gamma_lin = jnp.linspace(gmin, gmax, n_total)
-        else:
-            # == linspace(gmin, gmax, n_ord) on the ordered rows.
-            frac = jnp.minimum(
-                jnp.arange(n_total, dtype=all_ws.dtype) / jnp.maximum(last, 1), 1.0
-            )
-            gamma_lin = gmin + (gmax - gmin) * frac
+        # == linspace(gmin, gmax, n_ord) on the ordered rows, clamped on padding.
+        frac = jnp.minimum(
+            jnp.arange(n_total, dtype=all_ws.dtype) / jnp.maximum(last, 1), 1.0
+        )
+        gamma_lin = gmin + (gmax - gmin) * frac
         w_ord = ordered_mask.astype(all_ws.dtype)
     else:
         # Cast to the data's dtype: float64 weights must not upcast the training.
