@@ -42,6 +42,13 @@ from .order_net import (
     _cumulative_weight_gamma,
     train_ordering_net,
 )
+from .phase_space_loss import (
+    _phase_space_sample_terms,
+    _phase_space_train_kw,
+    _warn_default_weights_with_coupling,
+)
+from .phase_space_track_net import AbstractPhaseSpaceTrackNet
+from .physical import PhysicalScales
 from .result import AutoencoderResult, _encode_to_result
 from .track_net import (
     AbstractTrackNet,
@@ -210,6 +217,9 @@ class EncoderDecoderTrainingConfig(PhaseConfig):
     lambda_p: tuple[float, float] = (0.1, 0.5)
     """Weight schedule (start, stop) for velocity alignment loss."""
 
+    lambda_v: float = 1.0
+    """Weight of the velocity reconstruction loss of a phase-space decoder."""
+
     member_threshold: float = 0.5
     """Membership p > threshold for identifying stream members.
 
@@ -281,6 +291,9 @@ class TrainingConfig:
 
     n_epochs_decoder: int = TrackTrainingConfig.n_epochs
     """Number of epochs for Phase 2 training (TrackNet)"""
+
+    lambda_v: float = TrackTrainingConfig.lambda_v
+    """Weight of the velocity loss of a phase-space decoder (Phase 2)."""
 
     # -------------------------------
     # Encoder + Decoder training
@@ -356,6 +369,7 @@ class TrainingConfig:
             n_epochs=self.n_epochs_decoder,
             batch_size=self.batch_size,
             show_pbar=self.show_pbar,
+            lambda_v=self.lambda_v,
         )
 
     def autoencoder_config(self) -> EncoderDecoderTrainingConfig:
@@ -367,6 +381,7 @@ class TrainingConfig:
             show_pbar=self.show_pbar,
             lambda_q=self.lambda_q,
             lambda_p=self.lambda_p,
+            lambda_v=self.lambda_v,
             member_threshold=self.member_threshold,
             membership=self.membership,
             freeze_encoder=self.freeze_encoder_final_training,
@@ -571,6 +586,9 @@ def _mixture_decoder_loss(
     rampup: FSz0,
     frame: _PhysicalFrame,
     key: PRNGKeyArray,
+    lambda_v: FLikeSz0 = 1.0,
+    scales: PhysicalScales | None = None,
+    coupling_rampup: FSz0 | float = 1.0,
 ) -> FSz0:
     r"""Mixture-model loss: reconstruction, membership, and width, jointly.
 
@@ -595,6 +613,10 @@ def _mixture_decoder_loss(
 
     ``weights`` scale each star's terms, as if it were that many coincident
     stars, and leave the responsibilities alone.
+
+    For a phase-space decoder the velocity-alignment term is replaced by the
+    velocity residual (times ``lambda_v``) and the coupling's negative log prior
+    (times ``coupling_rampup``), each weighted by the same responsibilities.
 
     """
     if model.width is None:  # pragma: no cover - guarded by the caller
@@ -621,6 +643,27 @@ def _mixture_decoder_loss(
         rampup=rampup,
         weights=weights,
     )
+
+    # A phase-space decoder replaces the tangent term below with its velocity
+    # and coupling terms, averaged with the same gradient-stopped member mass.
+    if isinstance(model.decoder, AbstractPhaseSpaceTrackNet):
+        sq_v, nlp = _phase_space_sample_terms(model.decoder, ws, gamma, scales, skey2)
+        ps_resp = jax.lax.stop_gradient(responsibility) * weights * mask
+        ps_denom = jnp.sum(ps_resp)
+
+        def resp_mean(x: Float[Array, " B"], /) -> FSz0:
+            return jnp.asarray(
+                jnp.where(
+                    ps_denom > 0,
+                    jnp.sum(ps_resp * x) / jnp.maximum(ps_denom, 1e-12),
+                    0.0,
+                )
+            )
+
+        loss = nll + lambda_v * resp_mean(sq_v)
+        if nlp is not None:
+            loss = loss + coupling_rampup * resp_mean(nlp)
+        return loss
 
     if lambda_velocity == 0:
         return nll
@@ -656,6 +699,9 @@ def compute_decoder_loss(
     sigma_ceil: FSz0 | float = 1.0,
     rampup: FSz0 | float = 1.0,
     frame: _PhysicalFrame | None = None,
+    lambda_v: FLikeSz0 = 1.0,
+    scales: PhysicalScales | None = None,
+    coupling_rampup: FSz0 | float = 1.0,
 ) -> FSz0:
     r"""Compute the Phase 3 (joint encoder + decoder) loss.
 
@@ -694,6 +740,24 @@ def compute_decoder_loss(
     is a *posterior* driven by the reconstruction residual. That is the path you
     want if outliers are a problem.
 
+    Phase-space decoders
+    --------------------
+    For an `AbstractPhaseSpaceTrackNet` the path loss is instead
+
+    .. math::
+
+        \lambda_q L_q + \lambda_v L_v + s\,L_{\rm couple},
+
+    the member-masked, weighted means of the squared position residual, the
+    squared velocity residual (normalized units), and the coupling's negative
+    log prior of the angle between the decoded velocity and the track tangent,
+    measured in physical directions using ``scales`` (see `physical_scales`).
+    $s$ is ``coupling_rampup``, the warm-up ramp of the coupling. The
+    velocity-alignment term and ``lambda_p`` are not used. The coupling sees a
+    gradient-stopped $\gamma$, so it trains both the position and velocity
+    networks but never the encoder. A decoder whose ``coupling`` is ``None``
+    has no $L_{\rm couple}$; one with a coupling requires ``scales``.
+
     """
     # Get phase-space q,p separation index
     if ws.shape[1] % 2 != 0:
@@ -722,6 +786,9 @@ def compute_decoder_loss(
             rampup=jnp.asarray(rampup, dtype=float),
             frame=frame,
             key=key,
+            lambda_v=lambda_v,
+            scales=scales,
+            coupling_rampup=jnp.asarray(coupling_rampup, dtype=float),
         )
 
     # Compute q_predict by w -encoder-> gamma -decoder-> q
@@ -751,6 +818,27 @@ def compute_decoder_loss(
     # `member_mask` is all-False, and `masked_mean` is documented to return NaN
     # on an empty mask -- which would poison the epoch loss. See `_path_loss`.
     member_mask = mask & is_member
+
+    # A phase-space decoder has its own path loss. The empty-mask guard is the
+    # same `lax.cond` as for the q-only path below; see the comment there.
+    if isinstance(model.decoder, AbstractPhaseSpaceTrackNet):
+        decoder = model.decoder
+
+        def _ps_path_loss() -> FSz0:
+            sq_q = jnp.sum(jnp.square(ws[:, :D] - q_predict), axis=1)
+            sq_v, nlp = _phase_space_sample_terms(
+                decoder, ws, gamma_predict, scales, skey2
+            )
+            loss = lambda_q * masked_mean(weights * sq_q, member_mask)
+            loss = loss + lambda_v * masked_mean(weights * sq_v, member_mask)
+            if nlp is not None:
+                loss = loss + coupling_rampup * masked_mean(weights * nlp, member_mask)
+            return jnp.asarray(loss)
+
+        ps_loss_path = jax.lax.cond(
+            jnp.any(member_mask), _ps_path_loss, lambda: jnp.zeros_like(loss_mismember)
+        )
+        return loss_mismember + ps_loss_path
 
     ps_hat, t_hat = _velocity_and_tangent_hats(model, ws, gamma_predict, frame)
 
@@ -841,6 +929,9 @@ class PathAutoencoderTrainer(EqxScanTrainer):
       These two schedules bracket the mixture likelihood's two degenerate
       optima -- width inflation and membership collapse. See
       `phasecurvefit._src.nn.membership`.
+    - (phase-space decoder with a coupling only) the **coupling ramp**, raised
+      from 0 to 1 over ``coupling_warmup_frac`` of training, with the shape of
+      `membership_rampup`.
 
     """
 
@@ -849,6 +940,9 @@ class PathAutoencoderTrainer(EqxScanTrainer):
 
     membership: MixtureMembershipConfig | None = None
     """Mixture-model membership config, or None for the legacy classifier loss."""
+
+    coupling_warmup_frac: float | None = None
+    """Warm-up fraction of a phase-space decoder's coupling, or None (no ramp)."""
 
     def prepare_step_kw(
         self, /, *, epoch_idx: Int[Array, ""], num_epochs: int, epoch_key: PRNGKeyArray
@@ -870,6 +964,11 @@ class PathAutoencoderTrainer(EqxScanTrainer):
             )
             kw["rampup"] = membership_rampup(
                 epoch_idx, num_epochs, warmup_frac=self.membership.warmup_frac
+            )
+
+        if self.coupling_warmup_frac is not None:
+            kw["coupling_rampup"] = membership_rampup(
+                epoch_idx, num_epochs, warmup_frac=self.coupling_warmup_frac
             )
 
         return kw
@@ -1005,6 +1104,14 @@ def train_ordering_and_track_net(
         mask, all_ws, weights, batch_size=config.batch_size, pad_value=1
     )
 
+    # A phase-space decoder also fits velocities and, with a coupling, measures
+    # angles in physical directions. Those need the normalizer's scales, read
+    # here because the normalizer is removed below. q-only decoders get none of
+    # these keywords, so their training step is unchanged.
+    step_kw, trainer_kw = _phase_space_train_kw(
+        model.decoder, model.normalizer, all_ws.shape[1] // 2, config.lambda_v
+    )
+
     # The normalizer is a plain object that compares by identity, so inside
     # the jitted training loop it would make every call a cache miss. Training
     # works on normalized data, and the loss needs only the `frame` of arrays
@@ -1023,11 +1130,13 @@ def train_ordering_and_track_net(
             membership=membership,
             log_bg_density=log_bg_density,
             frame=frame,
+            **step_kw,
         ),
         loss_agg_fn=masked_mean,
         filter_spec=filter_spec,
         lambda_p_range=config.lambda_p,
         membership=membership,
+        **trainer_kw,
     )
     model, opt_state, epoch_losses = trainer.fit(
         model, (padded_ws, padded_weights), padded_mask, config, key=key
@@ -1148,6 +1257,7 @@ def train_autoencoder(
     # Build default config if none provided
     if config is None:
         config = TrainingConfig()
+    _warn_default_weights_with_coupling(model.decoder, config.lambda_q, config.lambda_v)
 
     # Split the keys
     keys: Key[Array, " 5"] = jr.split(key, 5)
@@ -1204,14 +1314,22 @@ def train_autoencoder(
 
     D = all_ws.shape[1] // 2
     all_qs = all_ws[:, :D]
+    is_phase_space = isinstance(model.decoder, AbstractPhaseSpaceTrackNet)
     mean_fn = RunningMeanDecoder(
         window_size=0.05,
         gamma_train=gamma_ord,
         positions_train=all_qs,
         member_train=decoder_mask,
         weights_train=weights,
+        velocities_train=all_ws[:, D:] if is_phase_space else None,
     )
-    mean_qs = jax.vmap(mean_fn, (0, None))(gamma_ord, keys[2])
+    mean_ps = None
+    if is_phase_space:
+        # One pass gives both running means (each pass is O(N^2)).
+        mean_qs, mean_ps = jax.vmap(mean_fn.phase_space, (0, None))(gamma_ord, keys[2])
+        mean_ps = jnp.where(decoder_mask[:, None], mean_ps, 0.0)
+    else:
+        mean_qs = jax.vmap(mean_fn, (0, None))(gamma_ord, keys[2])
     # Masked-out points can have empty windows (NaN targets). They don't enter
     # the loss, but NaN * 0 is still NaN, so zero them explicitly.
     mean_qs = jnp.where(decoder_mask[:, None], mean_qs, 0.0)
@@ -1225,6 +1343,7 @@ def train_autoencoder(
         mask=decoder_mask,
         config=config_decoder,
         weights=weights,
+        ps_mean=mean_ps,
         key=keys[3],
     )
 

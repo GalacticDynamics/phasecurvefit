@@ -35,6 +35,12 @@ __all__: tuple[str, ...] = (
     "AbstractTrackNet",
     "TrackNet",
     "FourierTrackNet",
+    "AbstractPhaseSpaceTrackNet",
+    "PhaseSpaceTrackNet",
+    # Velocity-tangent couplings
+    "AbstractCoupling",
+    "SoftTangentCoupling",
+    "LearnedTangentCoupling",
     "AbstractAutoencoder",
     "PathAutoencoder",
     "AbstractExternalDecoder",
@@ -72,6 +78,11 @@ from ._src.nn.autoencoder import (
     posterior_membership,
     train_autoencoder,
 )
+from ._src.nn.coupling import (
+    AbstractCoupling,
+    LearnedTangentCoupling,
+    SoftTangentCoupling,
+)
 from ._src.nn.externalautoencoder import EncoderExternalDecoder
 from ._src.nn.externaldecoder import AbstractExternalDecoder, RunningMeanDecoder
 from ._src.nn.membership import (
@@ -89,6 +100,10 @@ from ._src.nn.order_net import (
     OrderingTrainingConfig,
     encoder_loss,
     train_ordering_net,
+)
+from ._src.nn.phase_space_track_net import (
+    AbstractPhaseSpaceTrackNet,
+    PhaseSpaceTrackNet,
 )
 from ._src.nn.result import AutoencoderResult, fill_ordering_gaps
 from ._src.nn.track_net import AbstractTrackNet, FourierTrackNet, TrackNet
