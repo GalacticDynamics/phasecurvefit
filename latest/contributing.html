@@ -11,12 +11,12 @@
 <meta property="og:type" content="website" />
 <meta property="og:url" content="contributing.html" />
 <meta property="og:site_name" content="phasecurvefit" />
-<meta property="og:description" content="Thank you for your interest in contributing! This guide covers the essentials. Setup: Clone the repository:, Install dependencies:. Code Style: Type hints: Complete type annotations on all function..." />
+<meta property="og:description" content="Thank you for your interest in contributing! This guide covers the essentials. Setup: Clone the repository:, Install dependencies:--all-groups installs the test, lint and docs tools. The pre-commit..." />
 <meta property="og:image:width" content="1146" />
 <meta property="og:image:height" content="600" />
-<meta property="og:image" content="_images/social_previews/summary_contributing_6686eb8b.png" />
-<meta property="og:image:alt" content="Thank you for your interest in contributing! This guide covers the essentials. Setup: Clone the repository:, Install dependencies:. Code Style: Type hints: Complete type annotations on all function..." />
-<meta name="description" content="Thank you for your interest in contributing! This guide covers the essentials. Setup: Clone the repository:, Install dependencies:. Code Style: Type hints: Complete type annotations on all function..." />
+<meta property="og:image" content="_images/social_previews/summary_contributing_1179a8f1.png" />
+<meta property="og:image:alt" content="Thank you for your interest in contributing! This guide covers the essentials. Setup: Clone the repository:, Install dependencies:--all-groups installs the test, lint and docs tools. The pre-commit..." />
+<meta name="description" content="Thank you for your interest in contributing! This guide covers the essentials. Setup: Clone the repository:, Install dependencies:--all-groups installs the test, lint and docs tools. The pre-commit..." />
 <meta name="twitter:card" content="summary_large_image" />
 
     <title>Contributing to phasecurvefit &#8212; phasecurvefit</title>
@@ -43,7 +43,6 @@
     <link rel="stylesheet" type="text/css" href="_static/styles/sphinx-book-theme.css?v=eba8b062" />
     <link rel="stylesheet" type="text/css" href="_static/mystnb.11b39860a7a0cbfd473a3ad8a317855267ff0bd372690045ca344a6b62be495e.css" />
     <link rel="stylesheet" type="text/css" href="_static/copybutton.css?v=76b2166b" />
-    <link rel="stylesheet" type="text/css" href="_static/togglebutton.css?v=9c3e77be" />
     <link rel="stylesheet" type="text/css" href="_static/sphinx-design.min.css?v=95c83b7e" />
   
   <!-- Pre-loaded scripts that we'll load fully later -->
@@ -56,13 +55,8 @@
     <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="_static/clipboard.min.js?v=a7894cd8"></script>
     <script src="_static/copybutton.js?v=f281be69"></script>
-    <script>let toggleHintShow = 'Click to show';</script>
-    <script>let toggleHintHide = 'Click to hide';</script>
-    <script>let toggleOpenOnPrint = 'true';</script>
-    <script src="_static/togglebutton.js?v=1ae7504c"></script>
     <script src="_static/scripts/sphinx-book-theme.js?v=887ef09a"></script>
     <script src="_static/design-tabs.js?v=f930bc37"></script>
-    <script>var togglebuttonSelector = '.toggle, .admonition.dropdown';</script>
     <script>DOCUMENTATION_OPTIONS.pagename = 'contributing';</script>
     <script>
         DOCUMENTATION_OPTIONS.theme_version = '0.15.4';
@@ -273,6 +267,7 @@ document.write(`
 <li class="toctree-l2"><a class="reference internal" href="how-to/tune-metric.html">Choose and tune the walk’s metric</a></li>
 <li class="toctree-l2"><a class="reference internal" href="how-to/custom-metric.html">Write a custom metric</a></li>
 <li class="toctree-l2"><a class="reference internal" href="how-to/kdtree.html">Restrict the walk to nearby points</a></li>
+<li class="toctree-l2"><a class="reference internal" href="how-to/custom-strategy.html">Write a custom query strategy</a></li>
 <li class="toctree-l2"><a class="reference internal" href="how-to/som.html">Refine an ordering with a self-organizing map</a></li>
 <li class="toctree-l2"><a class="reference internal" href="how-to/autoencoder.html">Fill gaps and fit a track with the autoencoder</a></li>
 <li class="toctree-l2"><a class="reference internal" href="how-to/interpolate.html">Interpolate positions along an ordering</a></li>
@@ -517,7 +512,9 @@ document.write(`
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#documentation">Documentation</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#performance">Performance</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#reporting-issues">Reporting Issues</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#pull-requests">Pull Requests</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#code-review">Code Review</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#generative-ai">Generative AI</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#license">License</a></li>
 </ul>
             </nav>
@@ -543,9 +540,12 @@ document.write(`
 </div>
 </li>
 <li><p><strong>Install dependencies:</strong></p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>sync<span class="w"> </span>--all-extras
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>sync<span class="w"> </span>--all-extras<span class="w"> </span>--all-groups
+uv<span class="w"> </span>run<span class="w"> </span>pre-commit<span class="w"> </span>install
 </pre></div>
 </div>
+<p><code class="docutils literal notranslate"><span class="pre">--all-groups</span></code> installs the test, lint and docs tools. The pre-commit hooks
+run the formatters and linters on every commit.</p>
 </li>
 </ol>
 </section>
@@ -560,14 +560,17 @@ document.write(`
 </section>
 <section id="testing-and-quality">
 <h2>Testing and Quality<a class="headerlink" href="#testing-and-quality" title="Link to this heading">#</a></h2>
-<p>Run tests:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>pytest<span class="w"> </span>tests/<span class="w"> </span>-v
+<p><a class="reference external" href="https://nox.thea.codes">nox</a> runs each check in its own environment. Run them with
+<code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">run</span> <span class="pre">nox</span> <span class="pre">-s</span> <span class="pre">&lt;session&gt;</span></code>:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>nox<span class="w"> </span>-s<span class="w"> </span><span class="nb">test</span><span class="w">      </span><span class="c1"># the test suite, including the README and docs examples</span>
+uv<span class="w"> </span>run<span class="w"> </span>nox<span class="w"> </span>-s<span class="w"> </span>lint<span class="w">      </span><span class="c1"># pre-commit hooks and mypy</span>
+uv<span class="w"> </span>run<span class="w"> </span>nox<span class="w"> </span>-s<span class="w"> </span>docs<span class="w">      </span><span class="c1"># build the documentation (executes the tutorials)</span>
 </pre></div>
 </div>
-<p>Lint your code:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>pre-commit<span class="w"> </span>run<span class="w"> </span>--all-files
-</pre></div>
-</div>
+<p><code class="docutils literal notranslate"><span class="pre">nox</span> <span class="pre">-s</span> <span class="pre">test</span></code> runs everything in <code class="docutils literal notranslate"><span class="pre">testpaths</span></code> in <code class="docutils literal notranslate"><span class="pre">pyproject.toml</span></code>: <code class="docutils literal notranslate"><span class="pre">README.md</span></code>, <code class="docutils literal notranslate"><span class="pre">docs</span></code>,
+<code class="docutils literal notranslate"><span class="pre">src</span></code> and <code class="docutils literal notranslate"><span class="pre">tests</span></code>. Running <code class="docutils literal notranslate"><span class="pre">pytest</span> <span class="pre">tests/</span></code> alone skips the examples in the
+documentation, which CI also tests. Without nox, run <code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">run</span> <span class="pre">pytest</span></code> and
+<code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">run</span> <span class="pre">pre-commit</span> <span class="pre">run</span> <span class="pre">--all-files</span></code>.</p>
 </section>
 <section id="the-code-graph">
 <h2>The code graph<a class="headerlink" href="#the-code-graph" title="Link to this heading">#</a></h2>
@@ -624,8 +627,8 @@ community numbering even though the symbols are identical.</p></li>
 <li><p><strong>Write code</strong> following the style guide above</p></li>
 <li><p><strong>Add tests</strong> in <code class="docutils literal notranslate"><span class="pre">tests/</span></code> for your changes</p></li>
 <li><p><strong>Run tests and linting:</strong></p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>pytest<span class="w"> </span>tests/<span class="w"> </span>-v
-uv<span class="w"> </span>run<span class="w"> </span>pre-commit<span class="w"> </span>run<span class="w"> </span>--all-files
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>nox<span class="w"> </span>-s<span class="w"> </span><span class="nb">test</span>
+uv<span class="w"> </span>run<span class="w"> </span>nox<span class="w"> </span>-s<span class="w"> </span>lint
 </pre></div>
 </div>
 </li>
@@ -687,19 +690,67 @@ git<span class="w"> </span>push<span class="w"> </span>origin<span class="w"> </
 </section>
 <section id="reporting-issues">
 <h2>Reporting Issues<a class="headerlink" href="#reporting-issues" title="Link to this heading">#</a></h2>
-<p><strong>Bugs</strong>: Include minimal reproducible example, expected behavior, and error message</p>
-<p><strong>Features</strong>: Explain the use case and proposed API</p>
+<p><strong>Bugs</strong>: Include a minimal reproducible example, the expected behavior, the error
+message, your operating system and the versions of your dependencies.</p>
+<p><strong>Features</strong>: Explain the use case and the proposed API.</p>
+</section>
+<section id="pull-requests">
+<h2>Pull Requests<a class="headerlink" href="#pull-requests" title="Link to this heading">#</a></h2>
+<p>Open pull requests against the <code class="docutils literal notranslate"><span class="pre">main</span></code> branch. A pull request includes:</p>
+<ul class="simple">
+<li><p><strong>Code</strong>: the code you are adding.</p></li>
+<li><p><strong>Tests</strong>: tests for a bug that you fixed, or tests that cover as much as possible
+of the new functionality. The tests run on many platforms and configurations.</p></li>
+<li><p><strong>Documentation</strong>: a description of new functionality in <code class="docutils literal notranslate"><span class="pre">docs/</span></code>. A tutorial’s
+source is its MyST Markdown file in <code class="docutils literal notranslate"><span class="pre">docs/tutorials/</span></code>. Edit only the <code class="docutils literal notranslate"><span class="pre">.md</span></code>: a
+pre-commit hook generates the <code class="docutils literal notranslate"><span class="pre">.ipynb</span></code> next to it, with no outputs, for the Colab
+badge, and you commit both.</p></li>
+<li><p><strong>A benchmark</strong> in <code class="docutils literal notranslate"><span class="pre">tests/benchmarks/</span></code>, if the change affects performance.</p></li>
+</ul>
+<p>A reviewer checks the following, and a maintainer will help you meet them.</p>
+<p><strong>Relevance:</strong></p>
+<ul class="simple">
+<li><p>Is the submission relevant to phasecurvefit, and does the code perform as expected?</p></li>
+<li><p>Are references to the original algorithm included, if there is one?</p></li>
+<li><p>Has the code been tested against previously existing implementations?</p></li>
+</ul>
+<p><strong>Code quality:</strong></p>
+<ul class="simple">
+<li><p>Are the coding guidelines above followed?</p></li>
+<li><p>Is the code compatible with the supported versions of Python?</p></li>
+<li><p>Does the code use only the run-time dependencies listed in <code class="docutils literal notranslate"><span class="pre">pyproject.toml</span></code>?</p></li>
+</ul>
+<p><strong>Testing:</strong></p>
+<ul class="simple">
+<li><p>Are the inputs to the functions sufficiently tested, and the exceptions they raise?</p></li>
+<li><p>Are there tests for the expected performance, and are the sources for the tests
+documented?</p></li>
+<li><p>Does <code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">run</span> <span class="pre">nox</span> <span class="pre">-s</span> <span class="pre">test</span></code> pass?</p></li>
+</ul>
+<p><strong>Documentation:</strong></p>
+<ul class="simple">
+<li><p>Does each docstring say what the code does, the format of its inputs and outputs,
+the exceptions it raises and the references, with an example?</p></li>
+<li><p>Does <code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">run</span> <span class="pre">nox</span> <span class="pre">-s</span> <span class="pre">docs</span></code> build without errors or warnings?</p></li>
+</ul>
 </section>
 <section id="code-review">
 <h2>Code Review<a class="headerlink" href="#code-review" title="Link to this heading">#</a></h2>
-<p>We look for:</p>
+<p>We look for correctness and tests, JAX compatibility, code quality and performance.
+We aim to give feedback within a week.</p>
+</section>
+<section id="generative-ai">
+<h2>Generative AI<a class="headerlink" href="#generative-ai" title="Link to this heading">#</a></h2>
+<p>Contributions developed with the help of generative AI tools are welcome, and the
+use of such tools does not change what we expect of a contribution.</p>
 <ul class="simple">
-<li><p>Correctness and tests</p></li>
-<li><p>JAX compatibility</p></li>
-<li><p>Code quality</p></li>
-<li><p>Performance</p></li>
+<li><p><strong>Ownership:</strong> You are responsible for everything you submit, and you must be able
+to explain every change during review.</p></li>
+<li><p><strong>Engagement:</strong> The review is collaborative, and we expect you to respond to
+reviewer feedback yourself.</p></li>
+<li><p><strong>Style:</strong> Comments, documentation and code follow the conventions and style
+already in the codebase.</p></li>
 </ul>
-<p>We aim to provide feedback within 1 week.</p>
 </section>
 <section id="license">
 <h2>License<a class="headerlink" href="#license" title="Link to this heading">#</a></h2>
@@ -753,7 +804,9 @@ git<span class="w"> </span>push<span class="w"> </span>origin<span class="w"> </
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#documentation">Documentation</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#performance">Performance</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#reporting-issues">Reporting Issues</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#pull-requests">Pull Requests</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#code-review">Code Review</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#generative-ai">Generative AI</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#license">License</a></li>
 </ul>
   </nav></div>
