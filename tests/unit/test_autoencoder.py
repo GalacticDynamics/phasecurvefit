@@ -1534,8 +1534,8 @@ class TestVelocityAlignmentLoss:
 
         assert jnp.allclose(frame.p_loc[0], 1e5 + 2, rtol=1e-6)
 
-    def test_frame_check_is_skipped_under_a_trace(self):
-        """With traced statistics the values are not concrete, so nothing raises."""
+    def test_frame_accepts_an_affine_normalizer_under_a_trace(self):
+        """With traced statistics an affine normalizer still passes the check."""
         x = jnp.arange(5.0)
 
         @jax.jit
@@ -1544,3 +1544,16 @@ class TestVelocityAlignmentLoss:
             return ae_mod._PhysicalFrame.from_normalizer(normalizer).q_scale
 
         assert jnp.allclose(q_scale(x), jnp.std(x))
+
+    @pytest.mark.parametrize("squared", ["q", "p"])
+    def test_frame_rejects_a_non_affine_normalizer_under_a_trace(self, squared):
+        """The affinity check is not skipped under jit: it fails at run time."""
+        normalizer = self._squared_normalizer(squared=squared)
+
+        @eqx.filter_jit
+        def scale(normalizer):
+            # Return the whole frame: an error tied to an unused output is dropped.
+            return ae_mod._PhysicalFrame.from_normalizer(normalizer)
+
+        with pytest.raises(Exception, match="not affine"):
+            jax.block_until_ready(scale(normalizer))

@@ -51,7 +51,7 @@ from .track_net import (
     train_track_net,
 )
 from .trainer import EqxScanTrainer, PhaseConfig, eqx_step
-from phasecurvefit._src.checks import check_weights
+from phasecurvefit._src.checks import check_weights, value_error_if
 from phasecurvefit._src.custom_types import FLikeSz0, FSz0, FSzN
 from phasecurvefit._src.orderers.result import OrderingResult
 
@@ -480,26 +480,33 @@ def _unit_rows(x: Float[Array, "N D"], /) -> Float[Array, "N D"]:
 _AFFINE_RTOL = 64
 
 
-def _check_affine(name: str, x: Float[Array, "3 D"], /) -> None:
-    """Raise if the three rows of ``x`` are not on a line in some component."""
+def _check_affine(name: str, x: Float[Array, "3 D"], /) -> Float[Array, "3 D"]:
+    """Return ``x``, raising if its three rows are not on a line in some component.
+
+    A `ValueError` on concrete input; under ``jit``/``vmap`` it defers to
+    `eqx.error_if` (via `value_error_if`), so the check is not skipped. Use the
+    returned array, not the argument: that keeps the traced check alive.
+    """
     # A second difference of zero is a line. It is compared with the largest
     # magnitude in the component, so the check does not depend on the units.
     dev = jnp.abs(x[2] - 2 * x[1] + x[0])
     eps = jnp.finfo(x.dtype).eps  # type: ignore[no-untyped-call]  # untyped in jax
     tol = _AFFINE_RTOL * eps * jnp.max(jnp.abs(x), axis=0)
     bad = ~(dev <= tol)  # a NaN or Inf deviation is not affine either
-    if isinstance(bad, jax.core.Tracer):  # not concrete, so it cannot be checked
-        return
-    if bool(jnp.any(bad)):
-        msg = (
-            f"the normalizer is not affine in the {name}: `inverse_transform` of the "
-            "standardized rows 0, 1 and 2 is not on a line in component(s) "
-            f"{[int(i) for i in jnp.flatnonzero(bad)]}. The velocity-alignment loss "
-            "reads the map from standardized to physical coordinates off two probe "
-            "rows and needs it to be affine, as `StandardScalerNormalizer` is. Pass "
-            "`frame=` to `compute_decoder_loss` instead."
-        )
-        raise ValueError(msg)
+    # The offending components are named only when concrete; a traced message
+    # cannot hold data.
+    where = "" if isinstance(bad, jax.core.Tracer) else (
+        f" in component(s) {[int(i) for i in jnp.flatnonzero(bad)]}"
+    )
+    msg = (
+        f"the normalizer is not affine in the {name}: `inverse_transform` of the "
+        f"standardized rows 0, 1 and 2 is not on a line{where}. The "
+        "velocity-alignment loss reads the map from standardized to physical "
+        "coordinates off two probe rows and needs it to be affine, as "
+        "`StandardScalerNormalizer` is. Pass `frame=` to `compute_decoder_loss` "
+        "instead."
+    )
+    return value_error_if(x, jnp.any(bad), msg)
 
 
 class _PhysicalFrame(eqx.Module):
@@ -561,8 +568,8 @@ class _PhysicalFrame(eqx.Module):
         stack = quax.quaxify(jnp.stack)
         q = jtu.leaves(stack(list(qs.values()), axis=1))[0]
         p = jtu.leaves(stack(list(ps.values()), axis=1))[0]
-        _check_affine("positions", q)
-        _check_affine("velocities", p)
+        q = _check_affine("positions", q)
+        p = _check_affine("velocities", p)
         return cls(q_scale=q[1] - q[0], p_loc=p[0], p_scale=p[1] - p[0])
 
 
