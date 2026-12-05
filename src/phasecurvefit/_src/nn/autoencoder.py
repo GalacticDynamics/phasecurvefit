@@ -527,8 +527,8 @@ class _PhysicalFrame(eqx.Module):
 
     `from_normalizer` assumes that the normalizer is affine in each component, and
     checks it on a third probe row. A normalizer that is not affine raises a
-    ``ValueError`` there. The check is skipped when the normalizer outputs are
-    traced, because it needs concrete values.
+    ``ValueError`` there. When the normalizer outputs are traced, the check runs at
+    run time instead and raises through `eqx.error_if`.
     """
 
     q_scale: Float[Array, " D"]
@@ -546,8 +546,8 @@ class _PhysicalFrame(eqx.Module):
         ``normalizer.inverse_transform``. The point (2, ..., 2) checks the
         assumption: the three rows must lie on a line in every component, to within
         `_AFFINE_RTOL` machine epsilons times the largest magnitude among them, or
-        this raises a ``ValueError``. The check is skipped under a trace, where the
-        values are not concrete.
+        this raises a ``ValueError``. Under a trace the check still runs, at run time,
+        and raises through `eqx.error_if`.
         """
         if normalizer is None:
             msg = (
