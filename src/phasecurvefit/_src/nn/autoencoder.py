@@ -480,19 +480,37 @@ def _unit_rows(x: Float[Array, "N D"], /) -> Float[Array, "N D"]:
 _AFFINE_RTOL = 64
 
 
-def _check_affine(name: str, x: Float[Array, "3 D"], /) -> Float[Array, "3 D"]:
-    """Return ``x``, raising if its three rows are not on a line in some component.
+def _affine_probe_points(D: int, /) -> Float[Array, "3 D"]:
+    """Three standardized points to read the map's Jacobian at.
+
+    The origin, and two points whose components differ and are not integers, so a
+    nonlinearity that vanishes on the integer diagonal is still seen.
+    """
+    v = 0.6 + 0.37 * jnp.arange(D, dtype=float)
+    return jnp.stack([jnp.zeros(D), v, -2.3 * v])
+
+
+def _check_affine(name: str, jac: Float[Array, "3 D D"], /) -> Float[Array, "3 D D"]:
+    """Return ``jac``, raising if the map is not a per-component scale and offset.
+
+    ``jac[k]`` is the Jacobian of the physical coordinates with respect to the
+    standardized ones, at the k-th probe point. The frame assumes that each
+    physical component depends on its own standardized component only, with the
+    same slope everywhere, so ``jac`` must be diagonal and the same at every point.
+    Each row is compared with its own largest entry, so the check does not depend
+    on the units.
 
     A `ValueError` on concrete input; under ``jit``/``vmap`` it defers to
     `eqx.error_if` (via `value_error_if`), so the check is not skipped. Use the
     returned array, not the argument: that keeps the traced check alive.
     """
-    # A second difference of zero is a line. It is compared with the largest
-    # magnitude in the component, so the check does not depend on the units.
-    dev = jnp.abs(x[2] - 2 * x[1] + x[0])
-    eps = jnp.finfo(x.dtype).eps  # type: ignore[no-untyped-call]  # untyped in jax
-    tol = _AFFINE_RTOL * eps * jnp.max(jnp.abs(x), axis=0)
-    bad = ~(dev <= tol)  # a NaN or Inf deviation is not affine either
+    eps = jnp.finfo(jac.dtype).eps  # type: ignore[no-untyped-call]  # untyped in jax
+    tol = _AFFINE_RTOL * eps * jnp.max(jnp.abs(jac[0]), axis=1)  # one per row
+    off_diag = jac[0] - jnp.diag(jnp.diag(jac[0]))
+    not_diagonal = ~(jnp.max(jnp.abs(off_diag), axis=1) <= tol)
+    not_constant = ~(jnp.max(jnp.abs(jac[1:] - jac[0]), axis=(0, 2)) <= tol)
+    # NaN or Inf fails both comparisons above: it is not affine either.
+    bad = not_diagonal | not_constant
     # The offending components are named only when concrete; a traced message
     # cannot hold data.
     where = (
@@ -501,14 +519,14 @@ def _check_affine(name: str, x: Float[Array, "3 D"], /) -> Float[Array, "3 D"]:
         else (f" in component(s) {[int(i) for i in jnp.flatnonzero(bad)]}")
     )
     msg = (
-        f"the normalizer is not affine in the {name}: `inverse_transform` of the "
-        f"standardized rows 0, 1 and 2 is not on a line{where}. The "
-        "velocity-alignment loss reads the map from standardized to physical "
-        "coordinates off two probe rows and needs it to be affine, as "
+        f"the normalizer is not affine per component in the {name}: "
+        "the Jacobian of `inverse_transform` is not diagonal and constant"
+        f"{where}. The velocity-alignment loss reads the map from standardized to "
+        "physical coordinates as one scale and offset per component, as "
         "`StandardScalerNormalizer` is. Pass `frame=` to `compute_decoder_loss` "
         "instead."
     )
-    return value_error_if(x, jnp.any(bad), msg)
+    return value_error_if(jac, jnp.any(bad), msg)
 
 
 class _PhysicalFrame(eqx.Module):
@@ -541,13 +559,14 @@ class _PhysicalFrame(eqx.Module):
     ) -> "_PhysicalFrame":
         """Read the frame off a normalizer that is affine in each component.
 
-        This holds for `StandardScalerNormalizer`. It is found by sending the
-        standardized origin and the point (1, ..., 1) through
-        ``normalizer.inverse_transform``. The point (2, ..., 2) checks the
-        assumption: the three rows must lie on a line in every component, to within
-        `_AFFINE_RTOL` machine epsilons times the largest magnitude among them, or
-        this raises a ``ValueError``. Under a trace the check still runs, at run time,
-        and raises through `eqx.error_if`.
+        This holds for `StandardScalerNormalizer`. The frame is the Jacobian of
+        ``normalizer.inverse_transform``, found by forward-mode autodiff, so the
+        scales are exact and do not depend on a probe spacing. The Jacobian is read
+        at three standardized points, and the assumption is checked on it: it must
+        be diagonal, one scale per component, and the same at every point, to
+        within `_AFFINE_RTOL` machine epsilons of its largest entry in each row.
+        Otherwise this raises a ``ValueError``. Under a trace the check still runs,
+        at run time, and raises through `eqx.error_if`.
         """
         if normalizer is None:
             msg = (
@@ -557,9 +576,8 @@ class _PhysicalFrame(eqx.Module):
             )
             raise ValueError(msg)
         D = normalizer.n_spatial_dims
-        # the origin, (1, ..., 1) and (2, ..., 2); the last one checks affinity
-        probe = jnp.array([[0.0] * D, [1.0] * D, [2.0] * D])
-        qs, ps = normalizer.inverse_transform(probe, probe)
+        pts = _affine_probe_points(D)
+        zero = jnp.zeros((1, D))
 
         # Stacking converts every component to the first one's unit, so the frame
         # is a vector in one common unit. Only its direction is used, and that does
@@ -568,11 +586,23 @@ class _PhysicalFrame(eqx.Module):
         # A `Quantity` keeps its unit as a static field, so its only leaf is the
         # value in that unit, and a bare array is its own only leaf.
         stack = quax.quaxify(jnp.stack)
-        q = jtu.leaves(stack(list(qs.values()), axis=1))[0]
-        p = jtu.leaves(stack(list(ps.values()), axis=1))[0]
-        q = _check_affine("positions", q)
-        p = _check_affine("velocities", p)
-        return cls(q_scale=q[1] - q[0], p_loc=p[0], p_scale=p[1] - p[0])
+
+        def physical(z: Float[Array, " D"], which: int, /) -> Float[Array, " D"]:
+            out = normalizer.inverse_transform(
+                *((z[None], zero) if which == 0 else (zero, z[None]))
+            )[which]
+            return jtu.leaves(stack(list(out.values()), axis=1))[0][0]
+
+        def jacobians(which: int, /) -> Float[Array, "3 D D"]:
+            return jax.vmap(jax.jacfwd(lambda z: physical(z, which)))(pts)
+
+        jac_q = _check_affine("positions", jacobians(0))
+        jac_p = _check_affine("velocities", jacobians(1))
+        return cls(
+            q_scale=jnp.diagonal(jac_q[0]),
+            p_loc=physical(jnp.zeros(D), 1),
+            p_scale=jnp.diagonal(jac_p[0]),
+        )
 
 
 def _velocity_and_tangent_hats(

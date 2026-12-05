@@ -1557,3 +1557,39 @@ class TestVelocityAlignmentLoss:
 
         with pytest.raises(Exception, match="not affine"):
             jax.block_until_ready(scale(normalizer))
+
+    @pytest.mark.parametrize(
+        "name",
+        ["swap", "shear", "periodic"],
+    )
+    def test_frame_rejects_what_a_second_difference_misses(self, name):
+        """Affine-but-mixing and nonlinear-but-zero-on-the-diagonal maps are rejected."""
+        x = jnp.arange(5.0)
+        pos, vel = {"x": x, "y": 3 * x}, {"x": x, "y": 3 * x}
+        maps = {
+            "swap": lambda z: z[..., ::-1],
+            "shear": lambda z: jnp.stack([z[..., 0], z[..., 1] + 0.5 * z[..., 0]], -1),
+            # zero second difference at the integers 0, 1, 2
+            "periodic": lambda z: z + 0.3 * jnp.sin(jnp.pi * z),
+        }
+
+        class Odd(pcf.nn.StandardScalerNormalizer):
+            def inverse_transform(self, qs, ps):
+                out_qs, out_ps = super().inverse_transform(qs, ps)
+                z = jnp.stack(list(out_ps.values()), axis=-1)
+                new = maps[name](z)
+                return out_qs, {k: new[..., i] for i, k in enumerate(out_ps)}
+
+        with pytest.raises(ValueError, match="not affine"):
+            ae_mod._PhysicalFrame.from_normalizer(Odd(pos, vel))
+
+    def test_frame_scale_is_the_exact_jacobian(self):
+        """The frame is the Jacobian, not a finite difference over a probe spacing."""
+        x = jnp.arange(5.0)
+        pos, vel = {"x": 1e6 + x, "y": 3 * x}, {"x": 1e5 + x, "y": -3 * x}
+        norm = pcf.nn.StandardScalerNormalizer(pos, vel)
+
+        frame = ae_mod._PhysicalFrame.from_normalizer(norm)
+
+        assert jnp.array_equal(frame.q_scale, norm.q_std)
+        assert jnp.array_equal(frame.p_scale, norm.p_std)
