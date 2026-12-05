@@ -99,6 +99,38 @@ of a different shape, such as a separate width in each direction across a 3-D tr
 ensemble.offsets(gamma).shape
 ```
 
+## With measurement errors
+
+If you know each tracer's position error, pass it as `position_errors`, a dict with
+the same keys as the positions, holding the 1σ error of each tracer in the units of
+the positions. Both {func}`~phasecurvefit.fit_track` and
+{func}`~phasecurvefit.bootstrap_track` take it, and a resampled tracer keeps its
+error. With a {class}`~phasecurvefit.nn.MixtureMembershipConfig` the errors enter the
+likelihood, so the fitted width `model.width` is the width of the stream itself, with
+the measurement error taken out. Without one, each position residual is weighted by
+its inverse variance.
+
+```{code-cell} python
+err = {"x": jnp.full(200, 0.2), "y": jnp.full(200, 0.2)}
+config = pcf.nn.TrainingConfig(
+    n_epochs_encoder=100,
+    n_epochs_decoder=50,
+    n_epochs_both=50,
+    membership=pcf.nn.MixtureMembershipConfig(),
+    show_pbar=False,
+)
+_, fitted, _ = pcf.fit_track(
+    pos, vel, key=jax.random.key(0), position_errors=err, training_config=config
+)
+fitted.model.width(jnp.array(0.0))
+```
+
+The width is in the normalized units of the networks, like `sigma_init`. The errors
+are used only in the last, joint phase of training. The MST and SOM ordering ignores
+them, and so do velocities, whose errors are not used at all. The band from
+`bootstrap_track` is still the spread over resamples, so it narrows where the tracers
+are precise, and the measurement error is not added to it a second time.
+
 ## With weights
 
 `weights` are resampled along with the samples, so a resampled sample keeps its

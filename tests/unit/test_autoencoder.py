@@ -316,6 +316,7 @@ class TestTrainAutoencoder:
             ae,
             ws,
             jnp.ones(n),
+            jnp.ones((n, d)),
             mask,
             lambda_q=1.0,
             lambda_p=1.0,
@@ -429,6 +430,7 @@ class TestTrainAutoencoder:
                 ae,
                 jnp.zeros((4, 3)),
                 jnp.ones(4),
+                jnp.ones((4, 1)),
                 jnp.ones(4, dtype=bool),
                 lambda_q=1.0,
                 lambda_p=1.0,
@@ -1043,6 +1045,7 @@ class TestVelocityAlignmentLoss:
             model,
             ws,
             jnp.ones(n),
+            jnp.ones_like(ws[:, : ws.shape[1] // 2]),
             jnp.ones(n, dtype=bool),
             lambda_q=lambda_q,
             lambda_p=lambda_p,
@@ -1256,6 +1259,7 @@ class TestVelocityAlignmentLoss:
                 model,
                 ws,
                 jnp.ones(len(ws)),
+                jnp.ones_like(ws[:, : ws.shape[1] // 2]),
                 jnp.ones(len(ws), dtype=bool),
                 lambda_q=1.0,
                 lambda_p=1.0,
@@ -1277,6 +1281,7 @@ class TestVelocityAlignmentLoss:
                 m,
                 ws,
                 jnp.ones(len(ws)),
+                jnp.ones_like(ws[:, : ws.shape[1] // 2]),
                 jnp.ones(len(ws), dtype=bool),
                 lambda_q=1.0,
                 lambda_p=1.0,
@@ -1293,6 +1298,7 @@ class TestVelocityAlignmentLoss:
             model,
             ws,
             jnp.ones(len(ws)),
+            jnp.ones_like(ws[:, : ws.shape[1] // 2]),
             jnp.ones(len(ws), dtype=bool),
             lambda_q=0.0,
             lambda_p=1.0,
@@ -1371,6 +1377,7 @@ class TestVelocityAlignmentLoss:
                 model,
                 ws,
                 jnp.ones(len(ws)),
+                jnp.ones_like(ws[:, : ws.shape[1] // 2]),
                 jnp.ones(len(ws), dtype=bool),
                 lambda_q=0.0,
                 lambda_p=1.0,
@@ -1441,10 +1448,10 @@ class TestVelocityAlignmentLoss:
         seen = []
         real = compute_decoder_loss
 
-        def spy(model, ws, weights, mask, **kw):
+        def spy(model, ws, weights, sigma_q_obs, mask, **kw):
             # The loss runs under jit, so record the traced value at run time.
             jax.debug.callback(lambda *x: seen.append(x), *jax.tree.leaves(kw["frame"]))
-            return real(model, ws, weights, mask, **kw)
+            return real(model, ws, weights, sigma_q_obs, mask, **kw)
 
         monkeypatch.setattr(ae_mod, "compute_decoder_loss", spy)
         config = pcf.nn.TrainingConfig(

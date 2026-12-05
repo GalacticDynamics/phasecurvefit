@@ -322,7 +322,7 @@ class TestTrainAutoencoderWeights:
         seen = {}
 
         def _capture(self, model, data, mask, /, **kw):
-            _padded_ws, seen["w"] = data
+            _padded_ws, seen["w"], _padded_sigma_q_obs = data
             msg = "stop"
             raise RuntimeError(msg)
 
@@ -387,6 +387,7 @@ class TestTrainAutoencoderWeights:
                     model,
                     ws,
                     weights,
+                    jnp.zeros((200, 2)),
                     mask,
                     lambda_q=1.0,
                     lambda_p=1.0,
