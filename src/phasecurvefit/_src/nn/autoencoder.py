@@ -495,8 +495,10 @@ def _check_affine(name: str, x: Float[Array, "3 D"], /) -> Float[Array, "3 D"]:
     bad = ~(dev <= tol)  # a NaN or Inf deviation is not affine either
     # The offending components are named only when concrete; a traced message
     # cannot hold data.
-    where = "" if isinstance(bad, jax.core.Tracer) else (
-        f" in component(s) {[int(i) for i in jnp.flatnonzero(bad)]}"
+    where = (
+        ""
+        if isinstance(bad, jax.core.Tracer)
+        else (f" in component(s) {[int(i) for i in jnp.flatnonzero(bad)]}")
     )
     msg = (
         f"the normalizer is not affine in the {name}: `inverse_transform` of the "
