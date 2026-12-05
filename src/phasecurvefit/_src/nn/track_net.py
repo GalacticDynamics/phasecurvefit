@@ -8,6 +8,7 @@ __all__: tuple[str, ...] = (
 
 import abc
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import equinox as eqx
 import jax
@@ -22,6 +23,11 @@ from .trainer import EqxScanTrainer, PhaseConfig, eqx_step
 from phasecurvefit._src._repr import ReprMixin
 from phasecurvefit._src.checks import check_weights
 from phasecurvefit._src.custom_types import FLikeSz0, FSz0, RSz0, RSzN
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from .phase_space_track_net import AbstractPhaseSpaceTrackNet
 
 
 class AbstractTrackNet(ReprMixin, eqx.Module):
@@ -385,12 +391,49 @@ def compute_loss(
     )
 
 
+def compute_phase_space_loss(
+    model: "AbstractPhaseSpaceTrackNet",
+    gamma: Float[Array, " B"],
+    qs_mean: Real[Array, " B D"],
+    ps_mean: Real[Array, " B D"],
+    weights: RSzN,
+    mask: Bool[Array, " B"],
+    *,
+    lambda_v: float = 1.0,
+    key: PRNGKeyArray | None = None,
+) -> FSz0:
+    r"""Phase-2 loss of a phase-space decoder: $L_q + \lambda_v L_v$.
+
+    $L_q$ is the position loss of `compute_loss`. $L_v$ is the weighted mean
+    squared error between the decoded velocity and ``ps_mean`` in normalized
+    units, summed over components and masked like $L_q$.
+    """
+    qs_pred, ps_pred = jax.vmap(model.phase_space, (0, None))(gamma, key)
+
+    loss_q = decoder_loss(
+        qs_meas=qs_mean,
+        weights=weights,
+        qs_pred=qs_pred,
+        t_hat=jnp.zeros_like(qs_pred),  # Not used in current loss
+        p_hat=jnp.zeros_like(qs_pred),  # Not used in current loss
+        mask=mask,
+        lambda_q=1,
+        lambda_p=0.1,  # set to small value in loss
+    )
+    sq_vel = jnp.sum(jnp.square(ps_mean - ps_pred), axis=1)
+    loss_v = masked_mean(weights * sq_vel, mask)
+    return loss_q + lambda_v * loss_v
+
+
 @dataclass(kw_only=True)
 class TrackTrainingConfig(PhaseConfig):
     """Configuration for training the TrackNet decoder."""
 
     n_epochs: int = 100
     """Number of epochs for training."""
+
+    lambda_v: float = 1.0
+    """Weight of the velocity loss; only used by phase-space decoders."""
 
 
 def train_track_net(
@@ -401,6 +444,7 @@ def train_track_net(
     *,
     config: TrackTrainingConfig | None = None,
     weights: Float[Array, " N"] | None = None,
+    ps_mean: Real[Array, " N D"] | None = None,
     key: PRNGKeyArray,
 ) -> tuple[TrackNet, optax.OptState, Float[Array, " n_epochs"]]:
     """Train the TrackNet decoder using the provided data.
@@ -408,6 +452,11 @@ def train_track_net(
     ``weights`` are optional per-tracer weights, in the same order as
     ``gamma``. They are scaled to mean 1 over the masked tracers and weight
     each tracer's term in the loss. ``None`` (default) weighs them equally.
+
+    ``ps_mean`` holds the running-mean velocity targets (normalized). A
+    phase-space decoder (`AbstractPhaseSpaceTrackNet`) requires it and
+    minimizes ``L_q + config.lambda_v * L_v``; for any other decoder it is
+    ignored and the position-only loss runs.
 
     Notes
     -----
@@ -429,8 +478,23 @@ def train_track_net(
         # Mean 1 over the tracers that train, so the loss keeps its scale.
         w = _mean_one(check_weights(weights, gamma.shape[0], qs_mean.dtype), mask)
 
+    # Imported here: phase_space_track_net imports this module.
+    from .phase_space_track_net import AbstractPhaseSpaceTrackNet  # noqa: PLC0415
+
+    loss_fn: Callable[..., Array]
+    data: tuple[Array, ...]
+    if isinstance(model, AbstractPhaseSpaceTrackNet):
+        if ps_mean is None:
+            msg = "A phase-space decoder needs the velocity targets `ps_mean`."
+            raise ValueError(msg)
+        loss_fn = eqx.Partial(compute_phase_space_loss, lambda_v=config.lambda_v)
+        data = (gamma, qs_mean, ps_mean, w)
+    else:
+        loss_fn = compute_loss
+        data = (gamma, qs_mean, w)
+
     trainer = EqxScanTrainer(
-        make_step=eqx.Partial(eqx_step, loss_fn=compute_loss, optimizer=optimizer),
+        make_step=eqx.Partial(eqx_step, loss_fn=loss_fn, optimizer=optimizer),
         loss_agg_fn=masked_mean,
     )
-    return trainer.fit(model, (gamma, qs_mean, w), mask, config, key=key)
+    return trainer.fit(model, data, mask, config, key=key)

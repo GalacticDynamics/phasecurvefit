@@ -144,6 +144,7 @@ phase 3 both ([](../explanation/autoencoder.md)).
 | `n_epochs_both` | `200` | phase 3 epochs |
 | `lambda_q` | `1.0` | weight of position reconstruction in phase 3 |
 | `lambda_p` | `(0.1, 0.5)` | `(start, stop)` of the velocity-alignment weight, ramped over phase 3 |
+| `lambda_v` | `1.0` | weight of the velocity reconstruction error of a phase-space decoder, in phases 2 and 3; ignored by position-only decoders ([](../how-to/autoencoder.md)) |
 | `weight_by_density` | `False` | weight samples by inverse density: `True`, or a mapping of keyword arguments passed to the density estimate; use with care |
 | `freeze_encoder_final_training` | `None` | freeze the encoder during phase 3; `None` freezes it when `membership` is set, and then its membership head still trains |
 | `membership` | `None` | a `MixtureMembershipConfig` to turn on outlier rejection, see below |

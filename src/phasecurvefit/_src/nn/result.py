@@ -88,15 +88,113 @@ class AutoencoderResult(AbstractResult):
             (...) as gamma.
 
         """
-        # Error if gamma is out of range
+        return self.model.decode(self._in_range(gamma), key=key)
+
+    def _in_range(self, gamma: Array, /) -> Array:
+        """Return ``gamma``, erroring if any of it is outside ``gamma_range``."""
         min_gamma, max_gamma = self.gamma_range
-        gamma = eqx.error_if(
+        return eqx.error_if(
             gamma,
             (gamma < min_gamma) | (gamma > max_gamma),
             "gamma must be within the valid gamma_range",
         )
 
-        return self.model.decode(gamma, key=key)
+    def phase_space(
+        self, gamma: Array, /, *, key: PRNGKeyArray | None = None
+    ) -> tuple[ArrayComponents, ArrayComponents]:
+        r"""Interpolate positions *and* velocities using a phase-space decoder.
+
+        Parameters
+        ----------
+        gamma : Array
+            Ordering parameter within `gamma_range`, shape (N,) or a scalar.
+        key : PRNGKeyArray, optional
+            JAX random key passed to the decoder. Default is None.
+
+        Returns
+        -------
+        positions, velocities : ArrayComponents
+            The decoded track and the velocity along it, in physical units.
+            The positions equal ``self(gamma)``.
+
+        Raises
+        ------
+        TypeError
+            If the decoder is position-only.
+
+        Examples
+        --------
+        >>> import jax.numpy as jnp
+        >>> import jax.random as jr
+        >>> import phasecurvefit as pcf
+
+        >>> t = jnp.linspace(0.0, 1.0, 20)
+        >>> qs, ps = {"x": t, "y": t**2}, {"vx": 1 + t, "vy": 2 * t}
+        >>> norm = pcf.nn.StandardScalerNormalizer(qs, ps)
+        >>> kq, kv, ka = jr.split(jr.key(0), 3)
+        >>> decoder = pcf.nn.PhaseSpaceTrackNet(
+        ...     pcf.nn.TrackNet(out_size=2, key=kq), pcf.nn.TrackNet(out_size=2, key=kv)
+        ... )
+        >>> model = pcf.nn.PathAutoencoder.make(
+        ...     norm, gamma_range=(0.0, 1.0), decoder=decoder, key=ka
+        ... )
+        >>> result = pcf.nn.AutoencoderResult(
+        ...     positions=qs,
+        ...     velocities=ps,
+        ...     indices=jnp.arange(20),
+        ...     gamma=t,
+        ...     membership_prob=jnp.ones(20),
+        ...     model=model,
+        ...     gamma_range=(0.0, 1.0),
+        ... )
+        >>> q, p = result.phase_space(jnp.linspace(0.0, 1.0, 5))
+        >>> q["x"].shape, p["vx"].shape
+        ((5,), (5,))
+
+        """
+        return self.model.decode_phase_space(self._in_range(gamma), key=key)
+
+    def misalignment(self, gamma: Array, /) -> Array:
+        r"""Angle in radians between the decoded velocity and the track tangent.
+
+        See `AbstractAutoencoder.misalignment`. ``gamma`` must lie within
+        `gamma_range`.
+        """
+        return self.model.misalignment(self._in_range(gamma))
+
+    def coupling_kappa(self, gamma: Array, /) -> Array:
+        r"""Return the decoder's coupling concentration $\kappa(\gamma)$.
+
+        For a `SoftTangentCoupling` this is its constant at every $\gamma$; for a
+        `LearnedTangentCoupling`, the fitted curve.
+
+        Parameters
+        ----------
+        gamma : Array
+            Ordering parameter within `gamma_range`, shape (N,) or a scalar.
+
+        Returns
+        -------
+        kappa : Array
+            Same shape as ``gamma``.
+
+        Raises
+        ------
+        ValueError
+            If the decoder has no coupling (a position-only decoder, or a
+            phase-space decoder built with ``coupling=None``).
+
+        """
+        coupling = getattr(self.model.decoder, "coupling", None)
+        if coupling is None:
+            msg = (
+                "coupling_kappa needs a decoder with a coupling (e.g. a "
+                "PhaseSpaceTrackNet built with a SoftTangentCoupling or "
+                f"LearnedTangentCoupling); got {type(self.model.decoder).__name__} "
+                "without one."
+            )
+            raise ValueError(msg)
+        return jnp.vectorize(coupling.kappa)(self._in_range(gamma))
 
 
 def fill_ordering_gaps(

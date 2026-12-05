@@ -3,9 +3,11 @@
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import optax
 import pytest
 
 import phasecurvefit as pcf
+from phasecurvefit._src.nn.track_net import TrackTrainingConfig, train_track_net
 
 
 class TestFourierTrackNet:
@@ -80,3 +82,133 @@ class TestSwappableDecoder:
             pcf.nn.PathAutoencoder.make(
                 norm, gamma_range=(0.0, 1.0), decoder=dec, key=jr.key(2)
             )
+
+
+def _circle(n=200):
+    gamma = jnp.linspace(0.0, 1.0, n)
+    ang = 2 * jnp.pi * gamma
+    q = jnp.stack([jnp.cos(ang), jnp.sin(ang)], axis=1)
+    v = jnp.stack([-jnp.sin(ang), jnp.cos(ang)], axis=1)
+    return gamma, q, v
+
+
+class TestRunningMeanPhaseSpace:
+    """RunningMeanDecoder.phase_space and the velocity targets of Phase 2."""
+
+    def test_running_mean_phase_space_matches_call_for_positions(self):
+        """The position half of ``phase_space`` is exactly ``__call__``."""
+        gamma, q, v = _circle()
+        member = jnp.arange(200) % 7 != 0
+        mean = pcf.nn.RunningMeanDecoder(
+            window_size=0.1,
+            gamma_train=gamma,
+            positions_train=q,
+            member_train=member,
+            velocities_train=v,
+        )
+        g = jnp.linspace(0.05, 0.95, 9)
+        pos, vel = jax.vmap(mean.phase_space)(g)
+        assert jnp.array_equal(pos, jax.vmap(mean)(g))
+        assert vel.shape == pos.shape
+        assert jnp.all(jnp.isfinite(vel))
+
+    def test_running_mean_phase_space_requires_velocities(self):
+        """Without ``velocities_train`` the phase-space mean raises."""
+        gamma, q, _ = _circle()
+        mean = pcf.nn.RunningMeanDecoder(
+            window_size=0.1,
+            gamma_train=gamma,
+            positions_train=q,
+            member_train=jnp.ones(200, dtype=bool),
+        )
+        with pytest.raises(Exception, match="velocities"):
+            mean.phase_space(jnp.array(0.5))
+
+    def test_phase_space_decoder_phase2_fits_velocity(self):
+        """A PhaseSpaceTrackNet fits the running-mean velocity of a circle."""
+        gamma, q, v = _circle()
+        mask = jnp.ones(200, dtype=bool)
+        mean = pcf.nn.RunningMeanDecoder(
+            window_size=0.05,
+            gamma_train=gamma,
+            positions_train=q,
+            member_train=mask,
+            velocities_train=v,
+        )
+        mean_q, mean_v = jax.vmap(mean.phase_space, (0, None))(gamma, None)
+        kq, kv = jr.split(jr.key(0))
+        decoder = pcf.nn.PhaseSpaceTrackNet(
+            pcf.nn.TrackNet(out_size=2, width_size=32, depth=2, key=kq),
+            pcf.nn.TrackNet(out_size=2, width_size=32, depth=2, key=kv),
+        )
+        decoder, _, losses = train_track_net(
+            decoder,
+            gamma,
+            mean_q,
+            mask,
+            ps_mean=mean_v,
+            config=TrackTrainingConfig(
+                n_epochs=300,
+                batch_size=100,
+                show_pbar=False,
+                optimizer=optax.adam(5e-3),
+            ),
+            key=jr.key(1),
+        )
+        assert jnp.all(jnp.isfinite(losses))
+        pred_v = jax.vmap(decoder.velocity)(gamma)
+        rms = jnp.sqrt(jnp.mean(jnp.sum(jnp.square(pred_v - v), axis=1)))
+        assert rms < 0.1
+
+    def test_phase_space_decoder_requires_ps_mean(self):
+        """A phase-space decoder cannot be trained without velocity targets."""
+        gamma, q, _ = _circle(20)
+        kq, kv = jr.split(jr.key(0))
+        decoder = pcf.nn.PhaseSpaceTrackNet(
+            pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=kq),
+            pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=kv),
+        )
+        with pytest.raises(ValueError, match="ps_mean"):
+            train_track_net(
+                decoder,
+                gamma,
+                q,
+                jnp.ones(20, dtype=bool),
+                config=TrackTrainingConfig(n_epochs=1, show_pbar=False),
+                key=jr.key(1),
+            )
+
+    def test_lambda_v_is_forwarded(self):
+        """``TrainingConfig.lambda_v`` reaches the Phase 2 and Phase 3 configs."""
+        cfg = pcf.nn.TrainingConfig(lambda_v=3.0)
+        assert cfg.decoderonly_config().lambda_v == 3.0
+        assert cfg.autoencoder_config().lambda_v == 3.0
+        assert pcf.nn.TrainingConfig().decoderonly_config().lambda_v == 1.0
+
+    def test_phase2_trains_phase_space_decoder_end_to_end(self):
+        """``train_autoencoder`` runs Phase 2 on a phase-space decoder."""
+        _, q, v = _circle(60)
+        ws = jnp.concatenate([q, v], axis=1)
+        norm = pcf.nn.StandardScalerNormalizer(
+            {"x": q[:, 0], "y": q[:, 1]}, {"x": v[:, 0], "y": v[:, 1]}
+        )
+        kq, kv, kae, kt = jr.split(jr.key(0), 4)
+        decoder = pcf.nn.PhaseSpaceTrackNet(
+            pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=kq),
+            pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=kv),
+        )
+        ae = pcf.nn.PathAutoencoder.make(
+            norm, gamma_range=(0.0, 1.0), decoder=decoder, key=kae
+        )
+        config = pcf.nn.TrainingConfig(
+            n_epochs_encoder=2,
+            n_epochs_decoder=2,
+            n_epochs_both=0,
+            batch_size=30,
+            show_pbar=False,
+        )
+        result, _, losses = pcf.nn.train_autoencoder(
+            ae, ws, jnp.arange(60), config=config, key=kt
+        )
+        assert isinstance(result.model.decoder, pcf.nn.PhaseSpaceTrackNet)
+        assert jnp.all(jnp.isfinite(losses))
