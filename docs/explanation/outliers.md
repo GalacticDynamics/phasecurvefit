@@ -111,7 +111,7 @@ to the track.
 
 A third failure comes from the encoder. If it keeps training while the mixture is
 fitted, $\gamma$ can move under the track during the warm-up, before the width and
-the membership have settled. The track then drifts off the track, and once the
+the membership have settled. The fitted track then drifts off the data, and once the
 warm-up ends the fit calls every star background. On the outlier tutorial's data,
 ordered with the default pipeline, this happened on 3 of 5 training seeds, measured with v0.4.
 
