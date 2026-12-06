@@ -35,7 +35,7 @@ from phasecurvefit._src.som import SOMMixture
 _DEFAULT_MIXTURE = SOMMixture()
 
 
-def _require_eager(name: str, *trees: object) -> None:
+def _require_eager(name: str, /, *trees: object) -> None:
     """Raise `TypeError` if any array in ``trees`` is traced.
 
     Fitting a track trains networks and builds the result in NumPy, so it runs
