@@ -20,6 +20,15 @@ This guide shows how to use the orderers under `jit`, `vmap` and `grad`.
 - Calling any result to interpolate along it, `result(gamma)`, traces whichever
   orderer produced it ([](interpolate.md)).
 
+These run eagerly, by design, and raise a `TypeError` under `jit`, `vmap` or `grad`:
+
+- {class}`~phasecurvefit.orderers.RidgeOrderer`, which runs on the host with SciPy.
+- {func}`~phasecurvefit.fit_track` and {func}`~phasecurvefit.bootstrap_track`, which
+  train networks and build their result in NumPy. Call them outside the transform.
+  Training itself, `pcf.nn.train_ordering_net` and `pcf.nn.train_autoencoder`'s
+  ordering step, uses masks rather than boolean indexing, so a partly visited
+  ordering gives the same result eagerly and traced.
+
 The examples below use the local-flow walk.
 
 ## Compile with `jit`

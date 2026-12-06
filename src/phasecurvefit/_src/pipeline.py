@@ -15,6 +15,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import jax.tree as jt
 from jaxtyping import Array, Float, PRNGKeyArray
 
 from phasecurvefit._src._repr import ReprMixin
@@ -32,6 +33,22 @@ from phasecurvefit._src.orderers.default_pipeline import default_pipeline
 from phasecurvefit._src.som import SOMMixture
 
 _DEFAULT_MIXTURE = SOMMixture()
+
+
+def _require_eager(name: str, *trees: object) -> None:
+    """Raise `TypeError` if any array in ``trees`` is traced.
+
+    Fitting a track trains networks and builds the result in NumPy, so it runs
+    eagerly. Under ``jit``, ``vmap`` or ``grad`` it would fail deep inside with an
+    error about a boolean index or a NumPy conversion; say so up front instead.
+    """
+    if any(isinstance(x, jax.core.Tracer) for x in jt.leaves(trees)):
+        msg = (
+            f"{name} trains networks and builds its result in NumPy, so it cannot "
+            "be traced under jit, vmap or grad. Call it outside the transform. "
+            "The orderers and `order` do trace."
+        )
+        raise TypeError(msg)
 
 
 def fit_track(
@@ -130,6 +147,7 @@ def fit_track(
     2
 
     """
+    _require_eager("fit_track", positions, velocities, weights, key)
     key_model, key_train = jr.split(key)
     ordering_result = default_pipeline(
         positions,
@@ -354,6 +372,7 @@ def bootstrap_track(
     (2, 5, 2)
 
     """
+    _require_eager("bootstrap_track", positions, velocities, weights, key)
     if n_samples < 1:
         msg = f"n_samples must be >= 1, got {n_samples}."
         raise ValueError(msg)
