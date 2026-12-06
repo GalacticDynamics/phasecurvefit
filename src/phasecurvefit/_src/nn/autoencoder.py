@@ -59,7 +59,7 @@ from phasecurvefit._src.orderers.result import OrderingResult
 class PathAutoencoder(AbstractAutoencoder):
     r"""Autoencoder combining OrderingNet and TrackNet.
 
-    This autoencoder is trained to assign $\gamma$ values to stream tracers
+    This autoencoder is trained to assign $\gamma$ values to tracers
     that were skipped by the phase-flow walk algorithm. It consists of two
     parts:
 
@@ -76,7 +76,7 @@ class PathAutoencoder(AbstractAutoencoder):
     normalizer: AbstractNormalizer
 
     width: WidthNet | None = None
-    r"""Foreground half-width $\sigma(\gamma)$ (e.g. a stream's), or None.
+    r"""Foreground half-width $\sigma(\gamma)$ (e.g. a track's), or None.
 
     Present only when the autoencoder was trained with mixture-model membership
     (see `MixtureMembershipConfig`). It is kept on the model because it is needed
@@ -140,7 +140,7 @@ def compute_weights(
 
     Uses Gaussian kernel density estimation (KDE) on predicted $\gamma$ values
     to compute sample weights inversely proportional to density. This provides
-    importance weighting that upweights rare regions of the stream.
+    importance weighting that upweights rare regions of the track.
 
     The algorithm:
     1. Predict $\gamma$ values for all samples using the OrderingNet
@@ -211,7 +211,7 @@ class EncoderDecoderTrainingConfig(PhaseConfig):
     """Weight schedule (start, stop) for velocity alignment loss."""
 
     member_threshold: float = 0.5
-    """Membership p > threshold for identifying stream members.
+    """Membership p > threshold for identifying track members.
 
     Only used by the legacy (classifier) membership loss. The mixture model
     replaces this arbitrary cut with a calibrated posterior; see
@@ -224,7 +224,7 @@ class EncoderDecoderTrainingConfig(PhaseConfig):
     ``None`` (the default) keeps the existing classifier-style membership loss.
     Its velocity term changed in v0.5 (see the v0.4 to v0.5 migration guide).
     Supply a `MixtureMembershipConfig` to model the data as a
-    stream + background mixture in the sense of Hogg, Bovy & Lang (2010), §3, so
+    foreground + background mixture in the sense of Hogg, Bovy & Lang (2010), §3, so
     that membership becomes a *posterior* driven by the reconstruction residual
     rather than a label inherited from the orderer.
 
@@ -265,7 +265,7 @@ class TrainingConfig:
     """Show an epoch progress bar via `tqdm`."""
 
     member_threshold: float = EncoderDecoderTrainingConfig.member_threshold
-    """Membership p > threshold for identifying stream members."""
+    """Membership p > threshold for identifying track members."""
 
     # -------------------------------
     # Encoder-only training
@@ -313,7 +313,7 @@ class TrainingConfig:
 
     ``None`` (the default) keeps the classifier-style membership path, whose
     velocity term changed in v0.5 (see the v0.4 to v0.5 migration guide). Supply a
-    `MixtureMembershipConfig` to model the field as a stream + background mixture
+    `MixtureMembershipConfig` to model the field as a foreground + background mixture
     (Hogg, Bovy & Lang 2010, §3) so that membership is a calibrated posterior
     driven by the distance from the fitted track.
 
@@ -385,7 +385,7 @@ def posterior_membership(
 ) -> FSzN:
     r"""Posterior probability that each point belongs to the foreground component.
 
-    The foreground is whatever the model fits a track through -- a stream is the
+    The foreground is whatever the model fits a track through -- a track is the
     running example. This is the number you want when deciding which points are
     members. It is
     **not** the encoder's raw ``prob`` output: that is only the *prior* $\pi_n$,
@@ -436,7 +436,7 @@ def posterior_membership(
         msg = (
             "posterior_membership requires a model trained with mixture membership "
             "(TrainingConfig(membership=MixtureMembershipConfig(...))). "
-            "Without it there is no fitted stream width, and the encoder's `prob` "
+            "Without it there is no fitted track width, and the encoder's `prob` "
             "output is an uncalibrated classifier score, not a posterior."
         )
         raise ValueError(msg)
@@ -585,7 +585,7 @@ def _mixture_decoder_loss(
        the decoded track is explained by the background component, and its
        $\pi$ is pushed down. In the default loss no gradient connects "far from
        the track" to "not a member" at all.
-    2. **The stream width is fitted**, as a function of $\gamma$, under an
+    2. **The track width is fitted**, as a function of $\gamma$, under an
        annealing ceiling that stops it inflating to absorb outliers.
     3. **The velocity-alignment term is weighted by the posterior
        responsibility**, so that a star the model has decided is background
@@ -608,7 +608,7 @@ def _mixture_decoder_loss(
     gamma, prob = jax.vmap(model.encoder, (0, None))(ws, skey1)
     qs_pred = jax.vmap(model.decoder, (0, None))(gamma, skey2)
 
-    # Stream half-width at each star's gamma, capped by the annealing ceiling.
+    # Track half-width at each star's gamma, capped by the annealing ceiling.
     sigma = jax.vmap(ft.partial(model.width, ceiling=sigma_ceil))(gamma)
 
     nll, responsibility = mixture_membership_loss(
@@ -674,7 +674,7 @@ def compute_decoder_loss(
     The decoder tangent $\hat{t}$ is computed from $\frac{\partial q}{\partial
     \gamma}$, the Jacobian of the decoder output with respect to $\gamma$,
     normalized to unit length. This represents the predicted direction of the
-    stream at each point.
+    track at each point.
 
     The ``frame`` keyword maps the standardized data back to physical coordinates for
     the alignment term. When omitted it is read off ``model.normalizer``, so a model
@@ -797,7 +797,7 @@ def _pad_to_multiple(
     loss that is *not* a neutral choice: `compute_decoder_loss` penalises
     ``~mask`` rows as membership false-positives, and padding rows are ``~mask``.
     Padding with zeros would therefore plant fabricated "non-member" points at
-    the origin of the normalised phase space -- i.e. right where the stream is --
+    the origin of the normalised phase space -- i.e. right where the track is --
     and actively train the encoder to reject its own centre.
 
     By padding here to an exact multiple of `batch_size`, `shuffle_and_batch`
@@ -836,7 +836,7 @@ class PathAutoencoderTrainer(EqxScanTrainer):
       ``lambda_p_range[0]`` to ``lambda_p_range[1]``. Early epochs prioritise
       spatial reconstruction; later ones increasingly enforce alignment with the
       velocity field.
-    - (mixture membership only) the **stream-width ceiling**, annealed
+    - (mixture membership only) the **track-width ceiling**, annealed
       geometrically downward, and the **membership ramp**, raised from 0 to 1.
       These two schedules bracket the mixture likelihood's two degenerate
       optima -- width inflation and membership collapse. See
@@ -905,7 +905,7 @@ def train_ordering_and_track_net(
     all_ws : Array, shape (N, 2*n_dims)
         All phase-space coordinates (positions + velocities).
     mask : Array, shape (N,)
-        Binary mask where True = use for training (stream members).
+        Binary mask where True = use for training (track members).
     config : EncoderDecoderTrainingConfig
         Phase 3 configuration: epochs, batch size, loss weights, etc. Build it
         from the full config with `TrainingConfig.autoencoder_config`.
@@ -931,7 +931,7 @@ def train_ordering_and_track_net(
 
     """
     # Uniform weights unless inverse-density weighting is requested. The key is
-    # split either way, so seeded runs draw the same stream as before.
+    # split either way, so seeded runs draw the same data as before.
     key, subkey = jr.split(key)
     if config.weight_by_density:
         kde_kw = config.weight_by_density
@@ -1095,7 +1095,7 @@ def train_autoencoder(
 
     **Phase 2 (TrackNet/Decoder)**: Trains the decoder, with the encoder
     frozen, to reproduce a running mean of member positions as a function of
-    $\gamma$. Uses the trained encoder to filter stream members based on the
+    $\gamma$. Uses the trained encoder to filter track members based on the
     membership probability threshold.
 
     **Phase 3 (joint)**: Trains encoder and decoder together on spatial

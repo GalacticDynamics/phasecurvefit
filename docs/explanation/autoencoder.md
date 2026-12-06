@@ -33,7 +33,7 @@ autoencoder, from Appendix A.2 of Nibauer et al. (2022), fills both gaps.
    The two directions are compared as physical vectors: the loss undoes the
    standardization first, because centering and rescaling each velocity component
    would otherwise change their directions. The comparison ignores the sign of the velocity, so
-   it does not matter which way $\gamma$ runs along the stream. The ordering
+   it does not matter which way $\gamma$ runs along the track. The ordering
    parameter is held fixed in this term, so it moves the decoder and leaves the
    encoder alone.
 
@@ -57,7 +57,7 @@ ordering. [](outliers.md) explains why, and the mixture model that fixes it.
 ## Interlopers at the tips
 
 The default pipeline orders every sample it is given, interlopers included. An
-interloper beyond the end of a stream lands at the end of the ordering, so the encoder
+interloper beyond the end of a track lands at the end of the ordering, so the encoder
 learns to map it to the most extreme $\gamma$, and the decoder bends the end of the
 track out to reach it. On a gapped stream of width 0.2 with 4% interlopers (the
 reproducer in issue #224, measured with v0.4), the two interlopers ordered last got
@@ -66,7 +66,7 @@ the true curve.
 
 Two things guard against this.
 
-- `track_range` does not count scattered samples as the end of the stream. Each end
+- `track_range` does not count scattered samples as the end of the track. Each end
   needs the few bins of line density just inside it to be non-empty. A track that
   bends out to a handful of interlopers passes them one at a time, with empty bins
   in between, and that stretch is cut. This applies to every trained result.

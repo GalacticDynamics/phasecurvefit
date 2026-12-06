@@ -44,8 +44,8 @@ class AutoencoderResult(AbstractResult):
         ``result(jnp.linspace(*result.track_range, n))``. Each end is where
         the weighted number of member tracers per unit length along the track
         falls below half its value just inside, so faint tracers past the end
-        of a stream -- the blurred tail of a density field -- don't carry the
-        track past the end, while a stream that narrows or fades keeps its
+        of a track -- the blurred tail of a density field -- don't carry the
+        track past the end, while a track that narrows or fades keeps its
         ends. Within ``gamma_range``. ``None`` for a result built by hand;
         training sets it.
     gamma : FSzN
@@ -202,7 +202,7 @@ def _track_range(
     the weighted number of members per unit length falls below half its local
     value (`_trim_ends`). Physical length, because near an end the encoder
     squeezes many samples into little gamma, so counting per unit gamma makes a
-    faint tail look dense. Local, because a non-uniform stream's line density
+    faint tail look dense. Local, because a non-uniform track's line density
     varies along it: a narrow or faint stretch near an end is not an end.
 
     For a curve blurred by any symmetric kernel the line density at the true end
@@ -320,7 +320,7 @@ def _trim_ends(
     median weight of the next ``window`` bins inward. A cap falls off within a
     bin or two, while widening, brightening and fading vary over many bins, so
     only the cap is cut. A faint stretch longer than ``window`` bins counts as
-    part of the stream: it is too long to be a cap.
+    part of the track: it is too long to be a cap.
 
     An end bin also needs the ``window`` bins inward of it to be non-empty. A few
     interlopers that the track bends out to reach fill scattered bins with empty
