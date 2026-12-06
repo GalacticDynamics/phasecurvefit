@@ -480,6 +480,17 @@ def _unit_rows(x: Float[Array, "N D"], /) -> Float[Array, "N D"]:
 _AFFINE_RTOL = 64
 
 
+# The message of the affinity check; `{name}` is "positions" or "velocities" and
+# `{where}` is empty or names the failing components.
+_NOT_AFFINE_MSG = (
+    "the normalizer is not affine per component in the {name}: the Jacobian of "
+    "`inverse_transform` is not diagonal and constant{where}. The velocity-alignment "
+    "loss reads the map from standardized to physical coordinates as one scale and "
+    "offset per component, as `StandardScalerNormalizer` is. Pass `frame=` to "
+    "`compute_decoder_loss` instead."
+)
+
+
 def _affine_probe_points(n_dim: int, /) -> Float[Array, "3 D"]:
     """Three standardized points to read the map's Jacobian at.
 
@@ -518,14 +529,7 @@ def _check_affine(name: str, jac: Float[Array, "3 D D"], /) -> Float[Array, "3 D
         if isinstance(bad, jax.core.Tracer)
         else (f" in component(s) {[int(i) for i in jnp.flatnonzero(bad)]}")
     )
-    msg = (
-        f"the normalizer is not affine per component in the {name}: "
-        "the Jacobian of `inverse_transform` is not diagonal and constant"
-        f"{where}. The velocity-alignment loss reads the map from standardized to "
-        "physical coordinates as one scale and offset per component, as "
-        "`StandardScalerNormalizer` is. Pass `frame=` to `compute_decoder_loss` "
-        "instead."
-    )
+    msg = _NOT_AFFINE_MSG.format(name=name, where=where)
     return value_error_if(jac, jnp.any(bad), msg)
 
 
