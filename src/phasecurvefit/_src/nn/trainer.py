@@ -143,15 +143,18 @@ class EqxScanTrainer(AbstractScanNNTrainer):
         key: PRNGKeyArray,
     ) -> tuple[M, optax.OptState, Array]:
         """Initialise and run the scan: ``(model, opt_state, epoch_losses)``."""
+        # Independent keys: the carry's key feeds the loss (negatives, noise) and
+        # `run`'s key drives the shuffling. One key for both would correlate them.
+        key_init, key_run = jr.split(key)
         initial_carry, epoch_data = self.init(
-            model, data, mask, optimizer=config.optimizer, key=key
+            model, data, mask, optimizer=config.optimizer, key=key_init
         )
         (model, opt_state, _), epoch_losses = self.run(
             initial_carry,
             epoch_data,
             num_epochs=config.n_epochs,
             batch_size=config.batch_size,
-            key=key,
+            key=key_run,
             show_pbar=config.show_pbar,
             # Reuse the compiled training loop across calls; jaxmore's default is eager.
             jit=True,
