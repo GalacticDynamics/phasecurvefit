@@ -351,22 +351,26 @@ class TestPosteriorMembership:
 class TestFitTrack:
     """fit_track and bootstrap_track take position_errors."""
 
-    def _data(self):
-        ang = jnp.linspace(0.0, jnp.pi, 60)
-        pos = {"x": 5.0 * jnp.cos(ang), "y": 5.0 * jnp.sin(ang)}
-        vel = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
-        err = {"x": jnp.full(60, 0.1), "y": jnp.full(60, 0.1)}
-        cfg = pcf.nn.TrainingConfig(
-            n_epochs_encoder=5, n_epochs_decoder=5, n_epochs_both=5, show_pbar=False
-        )
-        return pos, vel, err, cfg
+    @pytest.fixture
+    def curve(self, arc):
+        """Build a noiseless half-circle with unit-speed velocities, in order."""
+        return arc(n=60, unit_velocity=True, shuffle=False)
 
-    def test_fit_track(self):
+    @pytest.fixture
+    def err(self):
+        """Build a 0.1 error on each of the 60 tracers, on both axes."""
+        return {"x": jnp.full(60, 0.1), "y": jnp.full(60, 0.1)}
+
+    @pytest.fixture
+    def cfg(self, fast_config):
+        """Build a short training schedule."""
+        return fast_config(n_epochs_encoder=5, n_epochs_decoder=5, n_epochs_both=5)
+
+    def test_fit_track(self, curve, err, cfg):
         """fit_track runs with errors and returns finite losses."""
-        pos, vel, err, cfg = self._data()
         _, fitted, losses = pcf.fit_track(
-            pos,
-            vel,
+            curve.positions,
+            curve.velocities,
             key=jr.key(0),
             n_prototypes=12,
             position_errors=err,
@@ -375,12 +379,11 @@ class TestFitTrack:
         assert bool(jnp.all(jnp.isfinite(losses)))
         assert fitted.model.normalizer.n_spatial_dims == 2
 
-    def test_bootstrap_track(self):
+    def test_bootstrap_track(self, curve, err, cfg):
         """bootstrap_track resamples the errors with their tracers."""
-        pos, vel, err, cfg = self._data()
         ens = pcf.bootstrap_track(
-            pos,
-            vel,
+            curve.positions,
+            curve.velocities,
             key=jr.key(0),
             n_samples=2,
             n_prototypes=12,
