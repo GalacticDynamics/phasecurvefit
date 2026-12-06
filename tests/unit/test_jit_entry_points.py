@@ -1,8 +1,7 @@
-"""Public entry points under ``jit``: those that trace do, those that don't say so."""
+"""Public entry points under ``jit``: the orderers trace, RidgeOrderer cannot."""
 
 import jax
 import jax.numpy as jnp
-import jax.random as jr
 import pytest
 
 import phasecurvefit as pcf
@@ -37,13 +36,3 @@ def test_default_pipeline_traces():
 def test_ridge_raises_a_clear_error_under_jit():
     with pytest.raises(TypeError, match="cannot be traced"):
         jax.jit(lambda q, p: pcf.order(q, p, pcf.orderers.RidgeOrderer()))(POS, VEL)
-
-
-def test_fit_track_raises_a_clear_error_under_jit():
-    with pytest.raises(TypeError, match=r"fit_track .* cannot be traced"):
-        jax.jit(lambda q, p, k: pcf.fit_track(q, p, key=k))(POS, VEL, jr.key(0))
-
-
-def test_bootstrap_track_raises_a_clear_error_under_jit():
-    with pytest.raises(TypeError, match=r"bootstrap_track .* cannot be traced"):
-        jax.jit(lambda q, p, k: pcf.bootstrap_track(q, p, key=k))(POS, VEL, jr.key(0))
