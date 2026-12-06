@@ -139,7 +139,7 @@ class StandardScalerNormalizer(AbstractNormalizer):
     def tree_flatten_with_keys(
         self,
     ) -> tuple[
-        tuple[tuple[jax.tree_util.GetAttrKey, Any], ...],
+        tuple[tuple[Any, Any], ...],
         tuple[tuple[str, ...], tuple[str, ...]],
     ]:
         """Flatten to the statistics, with the component names as static data."""
