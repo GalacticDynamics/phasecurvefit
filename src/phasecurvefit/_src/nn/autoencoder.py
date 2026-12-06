@@ -54,7 +54,7 @@ from .track_net import (
 )
 from .trainer import EqxScanTrainer, PhaseConfig, eqx_step
 from phasecurvefit._src.checks import (
-    check_errors,
+    _check_error_array,
     check_position_errors,
     check_weights,
     value_error_if,
@@ -388,7 +388,7 @@ def posterior_membership(
     /,
     *,
     background_density: float | None = None,
-    sigma_q_obs: Float[Array, "N D"] | None = None,
+    position_errors: Float[Array, "N D"] | None = None,
     key: PRNGKeyArray | None = None,
 ) -> FSzN:
     r"""Posterior probability that each point belongs to the foreground component.
@@ -425,7 +425,7 @@ def posterior_membership(
         **Pass the same value used at training time** if you are scoring a
         different field from the one you trained on -- otherwise the posterior is
         calibrated against the wrong background.
-    sigma_q_obs : Array, shape (N, D) | None
+    position_errors : Array, shape (N, D) | None
         Position errors in the same normalised frame, as given to training
         (`StandardScalerNormalizer.transform_position_errors` makes them). Each
         axis then has variance $\sigma^2(\gamma_n) + \sigma_{\mathrm{obs},n,d}^2$.
@@ -468,13 +468,13 @@ def posterior_membership(
         if background_density is not None
         else uniform_background_density(qs)
     )
-    if sigma_q_obs is None:
+    if position_errors is None:
         return membership_responsibility(
             prob, r2, sigma, log_bg_density=jnp.log(rho_bg), n_dims=D
         )
     prob = jnp.clip(prob, _EPS, 1.0 - _EPS)
     log_fg = jnp.log(prob) + _log_foreground_density_obs(
-        qs - qs_pred, sigma, sigma_q_obs
+        qs - qs_pred, sigma, position_errors
     )
     return jax.nn.sigmoid(log_fg - (jnp.log1p(-prob) + jnp.log(rho_bg)))
 
@@ -662,7 +662,7 @@ def _mixture_decoder_loss(
     model: PathAutoencoder,
     ws: Float[Array, " B TwoF"],
     weights: Float[Array, " B"],
-    sigma_q_obs: Float[Array, " B D"],
+    position_errors: Float[Array, " B D"],
     mask: Bool[Array, " B"],
     /,
     *,
@@ -696,7 +696,7 @@ def _mixture_decoder_loss(
        member.
 
     ``weights`` scale each star's terms, as if it were that many coincident
-    stars, and leave the responsibilities alone. ``sigma_q_obs`` are the stars'
+    stars, and leave the responsibilities alone. ``position_errors`` are the stars'
     position errors, so the fitted width is the intrinsic one.
 
     """
@@ -723,7 +723,7 @@ def _mixture_decoder_loss(
         log_bg_density=log_bg_density,
         rampup=rampup,
         weights=weights,
-        sigma_q_obs=sigma_q_obs,
+        position_errors=position_errors,
     )
 
     if lambda_velocity == 0:
@@ -749,7 +749,7 @@ def compute_decoder_loss(
     model: PathAutoencoder,
     ws: Float[Array, " B TwoF"],
     weights: Float[Array, " B"],
-    sigma_q_obs: Float[Array, " B D"],
+    position_errors: Float[Array, " B D"],
     mask: Bool[Array, " B"],
     *,
     lambda_q: FLikeSz0,
@@ -787,7 +787,7 @@ def compute_decoder_loss(
 
     Position errors
     ---------------
-    ``sigma_q_obs`` are per-axis position errors in the normalised frame. With
+    ``position_errors`` are per-axis position errors in the normalised frame. With
     ``membership`` they enter the mixture likelihood and ``sigma`` is the
     intrinsic width. Without it they weight the position residual by the inverse
     variance, as a relative weighting (`train_ordering_and_track_net` rescales
@@ -827,7 +827,7 @@ def compute_decoder_loss(
             model,
             ws,
             weights,
-            sigma_q_obs,
+            position_errors,
             mask,
             lambda_p=lambda_p,
             lambda_velocity=membership.lambda_velocity,
@@ -878,7 +878,7 @@ def compute_decoder_loss(
             mask=member_mask,
             lambda_q=lambda_q,
             lambda_p=lambda_p,
-            sigma_q_obs=sigma_q_obs,
+            position_errors=position_errors,
         )
 
     # If the encoder currently claims no member in this batch, there is no track
@@ -990,8 +990,8 @@ class PathAutoencoderTrainer(EqxScanTrainer):
         return kw
 
 
-def _resolve_sigma_q_obs(
-    sigma_q_obs: Float[Array, "N D"] | None,
+def _resolve_position_errors(
+    position_errors: Float[Array, "N D"] | None,
     all_ws: Float[Array, "N TwoF"],
     mask: Bool[Array, " N"],
     /,
@@ -1004,14 +1004,14 @@ def _resolve_sigma_q_obs(
     weighted residual. Given errors, the weighted residual is rescaled to the
     masked mean precision 1, so it only reweights and the loss scale holds.
     """
-    if sigma_q_obs is None:
+    if position_errors is None:
         fill = jnp.zeros if mixture else jnp.ones
         return fill((all_ws.shape[0], all_ws.shape[1] // 2), dtype=all_ws.dtype)
-    sigma_q_obs = jnp.asarray(sigma_q_obs).astype(all_ws.dtype)
+    position_errors = jnp.asarray(position_errors).astype(all_ws.dtype)
     if mixture:
-        return sigma_q_obs
-    mean_prec = masked_mean(jnp.mean(1.0 / jnp.square(sigma_q_obs), axis=1), mask)
-    return sigma_q_obs * jnp.sqrt(jnp.where(mean_prec > 0, mean_prec, 1.0))
+        return position_errors
+    mean_prec = masked_mean(jnp.mean(1.0 / jnp.square(position_errors), axis=1), mask)
+    return position_errors * jnp.sqrt(jnp.where(mean_prec > 0, mean_prec, 1.0))
 
 
 def train_ordering_and_track_net(
@@ -1022,7 +1022,7 @@ def train_ordering_and_track_net(
     config: EncoderDecoderTrainingConfig,
     *,
     weights: Float[Array, " N"] | None = None,
-    sigma_q_obs: Float[Array, "N D"] | None = None,
+    position_errors: Float[Array, "N D"] | None = None,
     key: PRNGKeyArray,
 ) -> tuple[PathAutoencoder, optax.OptState, Float[Array, " {config.n_epochs}"]]:
     r"""Train encoder and decoder jointly: Phase 3 of autoencoder training.
@@ -1057,7 +1057,7 @@ def train_ordering_and_track_net(
         per-tracer weights never changes the loss scale. With
         ``config.membership`` they scale each tracer's mixture terms but not
         its responsibility. ``None`` (default) weighs tracers equally.
-    sigma_q_obs : Array, shape (N, D), optional
+    position_errors : Array, shape (N, D), optional
         1-sigma position errors per axis, in the normalised frame. With
         ``config.membership`` they join the width in the mixture likelihood, so
         the fitted width is the intrinsic one. Without it they weight the
@@ -1099,8 +1099,8 @@ def train_ordering_and_track_net(
             masked_mean(density_w, mask) / jnp.where(c_mean > 0, c_mean, 1.0)
         )
 
-    sigma_q_obs = _resolve_sigma_q_obs(
-        sigma_q_obs, all_ws, mask, mixture=config.membership is not None
+    position_errors = _resolve_position_errors(
+        position_errors, all_ws, mask, mixture=config.membership is not None
     )
 
     # Mixture-model membership is opt-in. When enabled the model must carry a
@@ -1152,8 +1152,13 @@ def train_ordering_and_track_net(
     optimizer = config.optimizer
 
     # Preserve the original ``pad_value=1``; see `_pad_to_multiple`.
-    padded_mask, (padded_ws, padded_weights, padded_sigma_q_obs) = _pad_to_multiple(
-        mask, all_ws, weights, sigma_q_obs, batch_size=config.batch_size, pad_value=1
+    padded_mask, (padded_ws, padded_weights, padded_position_errors) = _pad_to_multiple(
+        mask,
+        all_ws,
+        weights,
+        position_errors,
+        batch_size=config.batch_size,
+        pad_value=1,
     )
 
     # The normalizer is a plain object that compares by identity, so inside
@@ -1182,7 +1187,7 @@ def train_ordering_and_track_net(
     )
     model, opt_state, epoch_losses = trainer.fit(
         model,
-        (padded_ws, padded_weights, padded_sigma_q_obs),
+        (padded_ws, padded_weights, padded_position_errors),
         padded_mask,
         config,
         key=key,
@@ -1317,7 +1322,7 @@ def train_autoencoder(
         config = TrainingConfig()
 
     if position_errors is not None:
-        position_errors = check_errors(
+        position_errors = _check_error_array(
             position_errors, (all_ws.shape[0], all_ws.shape[1] // 2)
         )
 
@@ -1412,7 +1417,7 @@ def train_autoencoder(
         mask=is_member,
         config=config.autoencoder_config(),
         weights=weights,
-        sigma_q_obs=position_errors,
+        position_errors=position_errors,
         key=keys[4],
     )
 

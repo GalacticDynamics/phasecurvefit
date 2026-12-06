@@ -174,8 +174,7 @@ class LocalFlowOrderer(AbstractOrderer):
         ``weights`` and ``position_errors`` do not change the walk; they are
         validated and carried through on the result.
         """
-        if position_errors is not None:
-            position_errors = check_position_errors(position_errors, positions)
+        position_errors = check_position_errors(position_errors, positions)
         if weights is not None:
             weights = check_weights(
                 weights, jnp.shape(next(iter(positions.values())))[0]

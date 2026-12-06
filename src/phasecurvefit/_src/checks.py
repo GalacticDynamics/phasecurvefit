@@ -1,7 +1,6 @@
 """Input checks: ``ValueError`` on concrete inputs, ``eqx.error_if`` when traced."""
 
 __all__: tuple[str, ...] = (
-    "check_errors",
     "check_matching_keys",
     "check_nan_policy",
     "check_position_errors",
@@ -125,9 +124,12 @@ def check_weights(
 
 
 def check_position_errors(
-    errors: Mapping[str, object], positions: Mapping[str, object], /
-) -> dict[str, Any]:
+    errors: Mapping[str, object] | None, positions: Mapping[str, object], /
+) -> dict[str, Any] | None:
     """Validate raw per-tracer position errors against the positions.
+
+    ``None`` (no errors given) is returned as ``None``, so a caller needs no
+    ``if``.
 
     ``errors`` must have the positions' keys, one entry per tracer, and be
     finite and strictly positive. The values may be arrays or Quantities and are
@@ -136,6 +138,8 @@ def check_position_errors(
     ``jit`` the positivity check is a run-time check on the returned values, so
     use what this returns.
     """
+    if errors is None:
+        return None
     if set(errors) != set(positions):
         msg = (
             "position_errors needs the same keys as the positions: "
@@ -158,16 +162,22 @@ def check_position_errors(
                 f"tracer; got {jnp.shape(leaf)}."
             )
             raise ValueError(msg)
-        leaf = value_error_if(
-            leaf,
-            ~jnp.all(jnp.isfinite(leaf) & (leaf > 0)),
-            "position_errors must be finite and positive.",
-        )
+        leaf = _require_positive(leaf)
         checked[key] = jax.tree.map(lambda _, new=leaf: new, err)
     return checked
 
 
-def check_errors(errors: object, shape: tuple[int, int], /) -> jax.Array:
+def _require_positive[T](errors: T, /) -> T:
+    """Raise unless every error is finite and positive (run-time check under jit)."""
+    e = jnp.asarray(errors)
+    return value_error_if(
+        errors,
+        ~jnp.all(jnp.isfinite(e) & (e > 0)),
+        "position_errors must be finite and positive.",
+    )
+
+
+def _check_error_array(errors: object, shape: tuple[int, int], /) -> jax.Array:
     """Validate per-observation position errors and return them as a float array.
 
     ``errors`` must have shape ``(n_obs, n_dims)`` and be finite and strictly
@@ -181,9 +191,4 @@ def check_errors(errors: object, shape: tuple[int, int], /) -> jax.Array:
             f"and position component; got {e.shape}."
         )
         raise ValueError(msg)
-    e = e.astype(jnp.result_type(e.dtype, float))
-    return value_error_if(
-        e,
-        ~jnp.all(jnp.isfinite(e) & (e > 0)),
-        "position_errors must be finite and positive.",
-    )
+    return _require_positive(e.astype(jnp.result_type(e.dtype, float)))

@@ -18,7 +18,7 @@ __all__: tuple[str, ...] = ("ChainOrderer",)
 
 from jaxtyping import Array, Float
 
-from .base import AbstractOrderer, _OrderKwargs
+from .base import AbstractOrderer, _set_kwargs
 from phasecurvefit._src.abstract_result import AbstractResult
 from phasecurvefit._src.algorithm import StateMetadata
 from phasecurvefit._src.custom_types import VectorComponents
@@ -82,16 +82,13 @@ class ChainOrderer(AbstractOrderer):
 
         ``weights`` and ``position_errors`` go to every stage.
         """
-        # Omit ``weights`` when unset, so stages predating it still work.
         result = init
         for stage in self.stages:
-            kw: _OrderKwargs = {} if weights is None else {"weights": weights}
-            if position_errors is not None:
-                kw["position_errors"] = position_errors
-            # Omit ``init`` while there is none, so a stage written against
+            # ``init`` is omitted while there is none, so a stage written against
             # v0.3.1's ``order()`` still works as the head of a chain.
-            if result is not None:
-                kw["init"] = result
+            kw = _set_kwargs(
+                init=result, weights=weights, position_errors=position_errors
+            )
             result = stage.order(positions, velocities, metadata=metadata, **kw)
         assert result is not None  # noqa: S101  # __init__ rejects zero stages
         return result

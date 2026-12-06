@@ -466,10 +466,7 @@ def _order_with_backbone_and_chord(
     components agree, and in ``usys["length"]`` when they do not.
     """
     usys = _require_usys(metadata)
-    if position_errors is not None:
-        # Validated and carried as given, in the caller's units: the orderers do
-        # not use them, and training converts them in its own frame.
-        position_errors = check_position_errors(position_errors, positions)
+    position_errors = check_position_errors(position_errors, positions)
     q_plain = {k: u.ustrip(usys, v) for k, v in positions.items()}
     p_plain = {k: u.ustrip(usys, v) for k, v in velocities.items()}
 
@@ -629,8 +626,7 @@ def order(
     usys = _require_usys(metadata)
     if weights is not None:
         weights = check_weights(weights, next(iter(positions.values())).shape[0])
-    if position_errors is not None:
-        position_errors = check_position_errors(position_errors, positions)
+    position_errors = check_position_errors(position_errors, positions)
 
     def _as_length_q(val: object, /) -> AbcQ:
         return val if isinstance(val, u.AbstractQuantity) else u.Q(val, usys["length"])

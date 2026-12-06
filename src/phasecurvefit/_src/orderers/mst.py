@@ -1123,8 +1123,7 @@ class MSTOrderer(AbstractOrderer):
         n = P.shape[0]
         if weights is not None:
             weights = check_weights(weights, n)
-        if position_errors is not None:
-            position_errors = check_position_errors(position_errors, positions)
+        position_errors = check_position_errors(position_errors, positions)
         traced = _traced(P, V)
         neighbors = self.neighbors
         if neighbors is None:  # host SciPy when concrete; the JAX kd-tree when traced

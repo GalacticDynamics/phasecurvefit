@@ -190,8 +190,7 @@ class RidgeOrderer(AbstractOrderer):
         n = pts.shape[0]
         if weights is not None:
             weights = check_weights(weights, n)
-        if position_errors is not None:
-            position_errors = check_position_errors(position_errors, positions)
+        position_errors = check_position_errors(position_errors, positions)
         w = np.ones(n) if weights is None else np.asarray(weights, dtype=float)
         opts: _RidgeOpts = {"k": self.k, "core": self.core, "trim": self.trim}
 

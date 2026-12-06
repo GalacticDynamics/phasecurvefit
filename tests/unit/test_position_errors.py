@@ -1,7 +1,7 @@
 """Tests for per-tracer position errors in the track fit.
 
 The oracles are the ones the model implies. In the mixture each axis has
-variance ``sigma**2 + sigma_q_obs**2``, so the fitted ``sigma`` is the intrinsic
+variance ``sigma**2 + position_errors**2``, so the fitted ``sigma`` is the intrinsic
 width and falls when errors are given. Without the mixture a tracer's residual
 is weighted by its inverse variance, so two parallel lines with errors 0.1 and
 0.4 give a centre line at ``0.4**-2 / (0.1**-2 + 0.4**-2)`` of the way across.
@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 import phasecurvefit as pcf
-from phasecurvefit._src.checks import check_errors, check_position_errors
+from phasecurvefit._src.checks import _check_error_array, check_position_errors
 from phasecurvefit._src.nn import autoencoder as ae_mod
 from phasecurvefit._src.nn.membership import (
     membership_responsibility,
@@ -45,16 +45,51 @@ def _model(pos, vel, result):
     )
 
 
+@pytest.fixture
+def curve(arc):
+    """Build a noiseless half-circle of 40 tracers with unit-speed velocities."""
+    return arc(n=40, unit_velocity=True, shuffle=False)
+
+
+@pytest.fixture
+def err():
+    """Build a 0.1 error on each of the 40 tracers, on both axes."""
+    return {"x": jnp.full(40, 0.1), "y": jnp.full(40, 0.1)}
+
+
+@pytest.fixture
+def cfg(fast_config):
+    """Build a short training schedule."""
+    return fast_config(n_epochs_encoder=5, n_epochs_decoder=5, n_epochs_both=5)
+
+
+_ORDERERS = {
+    "mst": pcf.orderers.MSTOrderer,
+    "localflow": lambda: pcf.orderers.LocalFlowOrderer(metric_scale=1.0),
+    "som": lambda: pcf.orderers.SOMOrderer(n_prototypes=6),
+    "ridge": pcf.orderers.RidgeOrderer,
+    "mst|som": lambda: (
+        pcf.orderers.MSTOrderer() | pcf.orderers.SOMOrderer(n_prototypes=6)
+    ),
+}
+
+
+@pytest.fixture(params=list(_ORDERERS))
+def orderer(request):
+    """Build each built-in orderer, and a chain, in turn."""
+    return _ORDERERS[request.param]()
+
+
 # ---------------------------------------------------------------------------
 # Validation
 
 
 class TestCheckErrors:
-    """Tests for check_errors."""
+    """Tests for the array form of the error check."""
 
     def test_returns_float(self):
         """Integer errors come back as floats."""
-        e = check_errors(jnp.ones((3, 2), dtype=int), (3, 2))
+        e = _check_error_array(jnp.ones((3, 2), dtype=int), (3, 2))
         assert jnp.issubdtype(e.dtype, jnp.floating)
 
     @pytest.mark.parametrize(
@@ -71,7 +106,7 @@ class TestCheckErrors:
     def test_rejects(self, errors, match):
         """Wrong shape, zero, negative and non-finite errors raise."""
         with pytest.raises(ValueError, match=match):
-            check_errors(errors, (3, 2))
+            _check_error_array(errors, (3, 2))
 
 
 # ---------------------------------------------------------------------------
@@ -79,7 +114,7 @@ class TestCheckErrors:
 
 
 class TestMixtureLoss:
-    """mixture_membership_loss with sigma_q_obs."""
+    """mixture_membership_loss with position_errors."""
 
     def _inputs(self):
         qs_meas = jnp.array([[0.0, 0.0], [1.0, 0.0], [0.0, 3.0]])
@@ -90,14 +125,14 @@ class TestMixtureLoss:
         return qs_meas, qs_pred, prob, sigma, mask
 
     def test_zero_errors_match_none(self):
-        """No error is the same likelihood as ``sigma_q_obs=None``."""
+        """No error is the same likelihood as ``position_errors=None``."""
         qs_meas, qs_pred, prob, sigma, mask = self._inputs()
         kw: dict[str, Any] = {"log_bg_density": float(jnp.log(0.01))}
         loss0, resp0 = mixture_membership_loss(
             qs_meas, qs_pred, prob, sigma, mask, **kw
         )
         loss1, resp1 = mixture_membership_loss(
-            qs_meas, qs_pred, prob, sigma, mask, sigma_q_obs=jnp.zeros((3, 2)), **kw
+            qs_meas, qs_pred, prob, sigma, mask, position_errors=jnp.zeros((3, 2)), **kw
         )
         np.testing.assert_allclose(loss1, loss0, rtol=1e-6)
         np.testing.assert_allclose(resp1, resp0, rtol=1e-5, atol=1e-7)
@@ -109,10 +144,10 @@ class TestMixtureLoss:
         small = jnp.full((3, 2), 0.1)
         large = small.at[2].set(3.0)
         _, resp_small = mixture_membership_loss(
-            qs_meas, qs_pred, prob, sigma, mask, sigma_q_obs=small, **kw
+            qs_meas, qs_pred, prob, sigma, mask, position_errors=small, **kw
         )
         _, resp_large = mixture_membership_loss(
-            qs_meas, qs_pred, prob, sigma, mask, sigma_q_obs=large, **kw
+            qs_meas, qs_pred, prob, sigma, mask, position_errors=large, **kw
         )
         assert resp_small[2] < 0.01
         assert resp_large[2] > 0.5
@@ -124,13 +159,13 @@ class TestMixtureLoss:
         kw: dict[str, Any] = {"log_bg_density": float(jnp.log(0.01))}
         along_y = jnp.full((3, 2), 0.1).at[2, 1].set(3.0)
         _, resp = mixture_membership_loss(
-            qs_meas, qs_pred, prob, sigma, mask, sigma_q_obs=along_y, **kw
+            qs_meas, qs_pred, prob, sigma, mask, position_errors=along_y, **kw
         )
         assert resp[2] < 0.01
 
 
 class TestDecoderLoss:
-    """decoder_loss with sigma_q_obs."""
+    """decoder_loss with position_errors."""
 
     def _inputs(self):
         qs_meas = jnp.array([[1.0, 0.0], [0.0, 2.0]])
@@ -151,7 +186,7 @@ class TestDecoderLoss:
         """Errors of 1 leave the residual alone."""
         kw = self._inputs()
         np.testing.assert_allclose(
-            decoder_loss(**kw, sigma_q_obs=jnp.ones((2, 2))), decoder_loss(**kw)
+            decoder_loss(**kw, position_errors=jnp.ones((2, 2))), decoder_loss(**kw)
         )
 
     def test_residual_is_divided_by_its_error(self):
@@ -159,7 +194,7 @@ class TestDecoderLoss:
         kw = self._inputs()
         err = jnp.array([[1.0, 1.0], [2.0, 2.0]])
         # (1**2 / 1 + 2**2 / 4) / 2 tracers
-        np.testing.assert_allclose(decoder_loss(**kw, sigma_q_obs=err), 1.0)
+        np.testing.assert_allclose(decoder_loss(**kw, position_errors=err), 1.0)
 
 
 # ---------------------------------------------------------------------------
@@ -309,7 +344,7 @@ class TestTrainAutoencoderErrors:
 
 
 class TestPosteriorMembership:
-    """posterior_membership with sigma_q_obs."""
+    """posterior_membership with position_errors."""
 
     def test_error_joins_the_width(self):
         """With errors the posterior uses the width sqrt(sigma^2 + e^2)."""
@@ -327,7 +362,7 @@ class TestPosteriorMembership:
         ws = jnp.concatenate([qs, ps], axis=1)
         none = ae_mod.posterior_membership(ae.model, ws, background_density=0.5)
         zero = ae_mod.posterior_membership(
-            ae.model, ws, background_density=0.5, sigma_q_obs=jnp.zeros((200, 2))
+            ae.model, ws, background_density=0.5, position_errors=jnp.zeros((200, 2))
         )
         np.testing.assert_allclose(zero, none, atol=1e-5)
 
@@ -344,28 +379,13 @@ class TestPosteriorMembership:
             n_dims=2,
         )
         got = ae_mod.posterior_membership(
-            ae.model, ws, background_density=0.5, sigma_q_obs=jnp.full((200, 2), e)
+            ae.model, ws, background_density=0.5, position_errors=jnp.full((200, 2), e)
         )
         np.testing.assert_allclose(got, want, rtol=1e-4, atol=1e-6)
 
 
 class TestFitTrack:
     """fit_track and bootstrap_track take position_errors."""
-
-    @pytest.fixture
-    def curve(self, arc):
-        """Build a noiseless half-circle with unit-speed velocities, in order."""
-        return arc(n=60, unit_velocity=True, shuffle=False)
-
-    @pytest.fixture
-    def err(self):
-        """Build a 0.1 error on each of the 60 tracers, on both axes."""
-        return {"x": jnp.full(60, 0.1), "y": jnp.full(60, 0.1)}
-
-    @pytest.fixture
-    def cfg(self, fast_config):
-        """Build a short training schedule."""
-        return fast_config(n_epochs_encoder=5, n_epochs_decoder=5, n_epochs_both=5)
 
     def test_fit_track(self, curve, err, cfg):
         """fit_track runs with errors and returns finite losses."""
@@ -395,30 +415,41 @@ class TestFitTrack:
         gamma = jnp.linspace(*ens.reference.track_range, 5)
         assert ens.offsets(gamma).shape == (2, 5, 2)
 
+    def test_bootstrap_resamples_each_error_with_its_tracer(
+        self, curve, cfg, monkeypatch
+    ):
+        """A resampled tracer keeps its own error, not the error at its index."""
+        from phasecurvefit._src import pipeline  # noqa: PLC0415
 
-ORDERERS = [
-    pcf.orderers.MSTOrderer(),
-    pcf.orderers.LocalFlowOrderer(metric_scale=1.0),
-    pcf.orderers.SOMOrderer(n_prototypes=6),
-    pcf.orderers.RidgeOrderer(),
-    pcf.orderers.MSTOrderer() | pcf.orderers.SOMOrderer(n_prototypes=6),
-]
+        pos = curve.positions
+        # An error that is a function of the tracer's own position.
+        err = {"x": 0.1 + pos["x"] ** 2, "y": 0.1 + pos["y"]}
+        seen = []
+        real = pipeline.fit_track
+
+        def spy(p, v, **kw):
+            seen.append((p, kw["position_errors"]))
+            return real(p, v, **kw)
+
+        monkeypatch.setattr(pipeline, "fit_track", spy)
+        pcf.bootstrap_track(
+            pos,
+            curve.velocities,
+            key=jr.key(0),
+            n_samples=2,
+            n_prototypes=12,
+            position_errors=err,
+            training_config=cfg,
+        )
+        assert len(seen) == 3  # the reference fit and two resamples
+        for p, e in seen:
+            np.testing.assert_allclose(e["x"], 0.1 + p["x"] ** 2)
+            np.testing.assert_allclose(e["y"], 0.1 + p["y"])
 
 
 class TestOrderCarriesErrors:
     """``order()`` accepts position_errors, validates and carries them."""
 
-    @pytest.fixture
-    def curve(self, arc):
-        """Build a noiseless half-circle with unit-speed velocities, in order."""
-        return arc(n=40, unit_velocity=True, shuffle=False)
-
-    @pytest.fixture
-    def err(self):
-        """Build a 0.1 error on each of the 40 tracers, on both axes."""
-        return {"x": jnp.full(40, 0.1), "y": jnp.full(40, 0.1)}
-
-    @pytest.mark.parametrize("orderer", ORDERERS, ids=lambda o: type(o).__name__)
     def test_result_carries_errors(self, curve, err, orderer):
         """Every built-in orderer puts the errors on the result unchanged."""
         res = pcf.order(curve.positions, curve.velocities, orderer, position_errors=err)
@@ -435,15 +466,11 @@ class TestOrderCarriesErrors:
         res = pcf.order(curve.positions, curve.velocities)
         assert res.position_errors is None
 
-    @pytest.mark.parametrize("orderer", ORDERERS, ids=lambda o: type(o).__name__)
-    def test_key_mismatch_raises(self, curve, err, orderer):
+    def test_key_mismatch_raises(self, curve, err):
         """Errors need the positions' keys."""
         with pytest.raises(ValueError, match="same keys"):
             pcf.order(
-                curve.positions,
-                curve.velocities,
-                orderer,
-                position_errors={"x": err["x"]},
+                curve.positions, curve.velocities, position_errors={"x": err["x"]}
             )
 
     def test_wrong_length_raises(self, curve):
@@ -521,7 +548,6 @@ class TestOrderCarriesErrors:
 class TestQuantityErrors:
     """Quantity positions carry Quantity errors through order()."""
 
-    @pytest.mark.parametrize("orderer", ORDERERS, ids=lambda o: type(o).__name__)
     def test_quantity_errors_are_carried(self, orderer):
         """Every orderer's Quantity dispatch accepts and carries the errors."""
         u = pytest.importorskip("unxt")
@@ -544,7 +570,9 @@ class TestCheckPositionErrors:
 
         @jax.jit
         def run(e):
-            return check_position_errors({"x": e}, pos)["x"]
+            checked = check_position_errors({"x": e}, pos)
+            assert checked is not None
+            return checked["x"]
 
         assert bool(jnp.all(run(jnp.array([0.1, 0.2, 0.3])) > 0))
         with pytest.raises(Exception, match="finite and positive"):

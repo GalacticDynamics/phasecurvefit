@@ -1448,10 +1448,10 @@ class TestVelocityAlignmentLoss:
         seen = []
         real = compute_decoder_loss
 
-        def spy(model, ws, weights, sigma_q_obs, mask, **kw):
+        def spy(model, ws, weights, position_errors, mask, **kw):
             # The loss runs under jit, so record the traced value at run time.
             jax.debug.callback(lambda *x: seen.append(x), *jax.tree.leaves(kw["frame"]))
-            return real(model, ws, weights, sigma_q_obs, mask, **kw)
+            return real(model, ws, weights, position_errors, mask, **kw)
 
         monkeypatch.setattr(ae_mod, "compute_decoder_loss", spy)
         config = pcf.nn.TrainingConfig(

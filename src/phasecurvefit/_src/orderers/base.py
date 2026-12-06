@@ -50,6 +50,27 @@ class _OrderKwargs(TypedDict, total=False):
     position_errors: VectorComponents
 
 
+def _set_kwargs(
+    *,
+    init: AbstractResult | None = None,
+    weights: Float[Array, " n_obs"] | None = None,
+    position_errors: VectorComponents | None = None,
+) -> _OrderKwargs:
+    """Collect the optional ``order`` keywords that are set, omitting the rest.
+
+    An orderer written before a keyword existed still works, as long as that
+    keyword is not given.
+    """
+    kw: _OrderKwargs = {}
+    if init is not None:
+        kw["init"] = init
+    if weights is not None:
+        kw["weights"] = weights
+    if position_errors is not None:
+        kw["position_errors"] = position_errors
+    return kw
+
+
 # Frames a warning should skip to land on the user's line: this package, and the
 # plum dispatch and equinox bound-method wrappers between it and the caller. A
 # fixed ``stacklevel`` can't be right for every entry point (``orderer.order``,
@@ -271,13 +292,5 @@ def order(
             weights=weights,
             position_errors=position_errors,
         )
-    # Omit ``init``, ``weights`` and ``position_errors`` when unset, so orderers
-    # predating them work.
-    kw: _OrderKwargs = {}
-    if init is not None:
-        kw["init"] = init
-    if weights is not None:
-        kw["weights"] = weights
-    if position_errors is not None:
-        kw["position_errors"] = position_errors
+    kw = _set_kwargs(init=init, weights=weights, position_errors=position_errors)
     return orderer.order(positions, velocities, metadata=metadata, **kw)

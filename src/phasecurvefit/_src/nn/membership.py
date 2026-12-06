@@ -538,15 +538,15 @@ def _log_foreground_density(r2: FSzN, sigma: FSzN, n_dims: int, /) -> FSzN:
 
 
 def _log_foreground_density_obs(
-    resid: Float[Array, "N D"], sigma: FSzN, sigma_q_obs: Float[Array, "N D"], /
+    resid: Float[Array, "N D"], sigma: FSzN, position_errors: Float[Array, "N D"], /
 ) -> FSzN:
     r"""Log foreground density with per-axis measurement errors folded in.
 
     Each axis has variance $\sigma^2 + \sigma_{\mathrm{obs},n,d}^2$: the intrinsic
     foreground width plus that tracer's own measurement error, so $\sigma$ stays the
-    intrinsic width. With ``sigma_q_obs == 0`` this is `_log_foreground_density`.
+    intrinsic width. With ``position_errors == 0`` this is `_log_foreground_density`.
     """
-    var = jnp.square(sigma)[:, None] + jnp.square(sigma_q_obs)
+    var = jnp.square(sigma)[:, None] + jnp.square(position_errors)
     norm = 0.5 * resid.shape[1] * jnp.log(2 * jnp.pi)
     return -0.5 * jnp.sum(jnp.square(resid) / var + jnp.log(var), axis=1) - norm
 
@@ -636,7 +636,7 @@ def mixture_membership_loss(
     log_bg_density: float,
     rampup: FSz0 | float = 1.0,
     weights: FSzN | None = None,
-    sigma_q_obs: Float[Array, "N D"] | None = None,
+    position_errors: Float[Array, "N D"] | None = None,
 ) -> tuple[FSz0, FSzN]:
     r"""Negative log-likelihood of the foreground/background mixture.
 
@@ -686,7 +686,7 @@ def mixture_membership_loss(
         stars, so it scales that star's term in the loss. It does not change the
         star's responsibility, which depends only on where the star is. ``None``
         (default) weighs every star equally.
-    sigma_q_obs : Array, shape (N, D), optional
+    position_errors : Array, shape (N, D), optional
         1-sigma measurement error of each star's position, per axis, in the same
         (normalised) frame as ``qs_meas``. Each axis then has variance
         $\sigma_n^2 + \sigma_{\mathrm{obs},n,d}^2$, so ``sigma`` is the foreground's
@@ -744,8 +744,8 @@ def mixture_membership_loss(
 
     log_density = (
         _log_foreground_density(r2, sigma, n_dims)
-        if sigma_q_obs is None
-        else _log_foreground_density_obs(resid, sigma, sigma_q_obs)
+        if position_errors is None
+        else _log_foreground_density_obs(resid, sigma, position_errors)
     )
     log_fg = jnp.log(prob_eff) + log_density
     log_bg = jnp.log1p(-prob_eff) + log_bg_density

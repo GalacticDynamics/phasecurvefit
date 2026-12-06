@@ -539,8 +539,7 @@ class SOMOrderer(AbstractOrderer):
         n_obs = int(next(iter(full_q.values())).shape[0])
         if weights is not None:
             weights = check_weights(weights, n_obs)
-        if position_errors is not None:
-            position_errors = check_position_errors(position_errors, positions)
+        position_errors = check_position_errors(position_errors, positions)
 
         # Working set: everything, or exactly what a prior stage visited.
         # Points a prior stage rejected as outliers stay rejected.
