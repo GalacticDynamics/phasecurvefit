@@ -1,5 +1,6 @@
 """Public entry points under ``jit``: the orderers trace, RidgeOrderer cannot."""
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import pytest
@@ -36,3 +37,38 @@ def test_default_pipeline_traces():
 def test_ridge_raises_a_clear_error_under_jit():
     with pytest.raises(TypeError, match="cannot be traced"):
         jax.jit(lambda q, p: pcf.order(q, p, pcf.orderers.RidgeOrderer()))(POS, VEL)
+
+
+CFG = pcf.nn.TrainingConfig(
+    n_epochs_encoder=20, n_epochs_decoder=20, n_epochs_both=20, show_pbar=False
+)
+
+
+def _fit(q, p, key):
+    return pcf.fit_track(q, p, key=key, training_config=CFG)
+
+
+def test_fit_track_traces_and_matches_eager():
+    key = jax.random.key(0)
+    _, eager, _ = _fit(POS, VEL, key)
+    _, traced, _ = eqx.filter_jit(_fit)(POS, VEL, key)
+    assert traced.indices.shape == eager.indices.shape
+    for a, b in zip(traced.track_range, eager.track_range, strict=True):
+        assert jnp.isfinite(a)
+        assert jnp.allclose(a, b, atol=1e-2)
+    lo, hi = traced.track_range
+    assert traced.gamma_range[0] <= lo < hi <= traced.gamma_range[1]
+    track = traced(jnp.linspace(lo, hi, 5))
+    assert all(jnp.isfinite(v).all() for v in track.values())
+
+
+def test_bootstrap_track_traces():
+    key = jax.random.key(1)
+
+    def run(q, p, k):
+        return pcf.bootstrap_track(q, p, key=k, n_samples=2, training_config=CFG)
+
+    out = eqx.filter_jit(run)(POS, VEL, key)
+    floats = jax.tree.leaves(eqx.filter(out, eqx.is_inexact_array))
+    assert floats
+    assert all(jnp.isfinite(x).all() for x in floats)

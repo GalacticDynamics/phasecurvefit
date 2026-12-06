@@ -5,6 +5,7 @@ __all__: tuple[str, ...] = ("AbstractNormalizer", "StandardScalerNormalizer")
 import abc
 from typing import Any
 
+import jax
 import jax.numpy as jnp
 import plum
 import wadler_lindig as wl
@@ -178,3 +179,27 @@ class StandardScalerNormalizer(AbstractNormalizer):
     def n_spatial_dims(self) -> int:
         """Number of spatial dimensions the normalizer was fitted on."""
         return len(self.q_comps)
+
+
+def _flatten_standard_scaler(
+    n: StandardScalerNormalizer, /
+) -> tuple[tuple[Any, ...], tuple[tuple[str, ...], tuple[str, ...]]]:
+    return (n.q_mean, n.q_std, n.p_mean, n.p_std), (tuple(n.q_comps), tuple(n.p_comps))
+
+
+def _unflatten_standard_scaler(
+    comps: tuple[tuple[str, ...], tuple[str, ...]], arrays: tuple[Any, ...], /
+) -> StandardScalerNormalizer:
+    # Bypass ``__init__``: it computes the statistics, which are already here.
+    n = object.__new__(StandardScalerNormalizer)
+    n.q_comps, n.p_comps = list(comps[0]), list(comps[1])
+    n.q_mean, n.q_std, n.p_mean, n.p_std = arrays
+    return n
+
+
+# A pytree, so a model that holds one can be returned from ``jit``: the
+# statistics are traced values there, and an opaque leaf would keep them
+# as leaked tracers.
+jax.tree_util.register_pytree_node(
+    StandardScalerNormalizer, _flatten_standard_scaler, _unflatten_standard_scaler
+)

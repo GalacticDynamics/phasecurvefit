@@ -1297,6 +1297,22 @@ def train_ordering_and_track_net(
             jnp.log(membership.resolve_background_density(all_ws[:, :D]))
         )
 
+    # A phase-space decoder also fits velocities and, with a coupling, measures
+    # angles in physical directions. Those need the normalizer's scales, read
+    # here because the normalizer is removed below. q-only decoders get none of
+    # these keywords, so their training step is unchanged.
+    step_kw, trainer_kw = _phase_space_train_kw(
+        model.decoder, model.normalizer, all_ws.shape[1] // 2, config.lambda_v
+    )
+
+    # The normalizer is held out of the jitted training loop, where its
+    # statistics would be extra arrays to train or to hash. Training
+    # works on normalized data, and the loss needs only the `frame` of arrays
+    # built from the normalizer; the normalizer itself is put back afterwards.
+    normalizer = model.normalizer
+    frame = _PhysicalFrame.from_normalizer(normalizer)
+    model = eqx.tree_at(lambda m: m.normalizer, model, None)
+
     # Model surgery: decide which parts of the model are trainable.
     # ``None`` means: freeze when fitting the mixture (see the config field).
     freeze = config.freeze_encoder
@@ -1335,22 +1351,6 @@ def train_ordering_and_track_net(
         batch_size=config.batch_size,
         pad_value=1,
     )
-
-    # A phase-space decoder also fits velocities and, with a coupling, measures
-    # angles in physical directions. Those need the normalizer's scales, read
-    # here because the normalizer is removed below. q-only decoders get none of
-    # these keywords, so their training step is unchanged.
-    step_kw, trainer_kw = _phase_space_train_kw(
-        model.decoder, model.normalizer, all_ws.shape[1] // 2, config.lambda_v
-    )
-
-    # The normalizer is a plain object that compares by identity, so inside
-    # the jitted training loop it would make every call a cache miss. Training
-    # works on normalized data, and the loss needs only the `frame` of arrays
-    # built from the normalizer; the normalizer itself is put back afterwards.
-    normalizer = model.normalizer
-    frame = _PhysicalFrame.from_normalizer(normalizer)
-    model = eqx.tree_at(lambda m: m.normalizer, model, None)
 
     trainer = PathAutoencoderTrainer(
         make_step=eqx.Partial(

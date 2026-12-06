@@ -8,9 +8,7 @@ from typing import Literal
 import equinox as eqx
 import jax
 import jax.numpy as jnp
-import numpy as np
 from jaxtyping import Array, PRNGKeyArray
-from scipy.spatial import cKDTree
 
 from .abstractautoencoder import AbstractAutoencoder
 from phasecurvefit._src.abstract_result import AbstractResult
@@ -36,7 +34,9 @@ class AutoencoderResult(AbstractResult):
     velocities : VectorComponents
         Original velocity data (dict with 1D arrays).
     indices : ISzN
-        Indices sorted by gamma value.
+        Indices of the members (membership probability at or above the
+        threshold), sorted by gamma value, padded with ``-1`` to one entry per
+        tracer so the shape does not depend on the data.
     gamma_range : tuple[float, float]
         Valid range for the ordering parameter: calling the result accepts any
         $\gamma$ in it, including every tracer's own.
@@ -66,7 +66,7 @@ class AutoencoderResult(AbstractResult):
     model: AbstractAutoencoder
     _: KW_ONLY
     gamma_range: tuple[float, float]
-    track_range: tuple[float, float] | None = None
+    track_range: tuple[float | Array, float | Array] | None = None
 
     def __call__(
         self, gamma: Array, /, *, key: PRNGKeyArray | None = None
@@ -262,21 +262,34 @@ def _encode_to_result(
     weights: FSzN | None = None,
     track_ends: Literal["half_max", "mask"] = "half_max",
 ) -> AutoencoderResult:
-    """Encode every tracer; order by gamma, keeping those with p >= threshold."""
+    """Encode every tracer; order by gamma, keeping those with p >= threshold.
+
+    Shapes are static, so this traces under ``jit``: ``indices`` has one entry
+    per tracer, the members by increasing gamma first and ``-1`` after them,
+    as for an orderer's result.
+    """
     gamma, prob = model.encode(q, p)
+    member = prob >= prob_threshold
+    n_obs = gamma.shape[0]
     order = jnp.argsort(gamma)
+    front = jnp.argsort(~member[order], stable=True)  # members first, gamma order
+    n_member = jnp.sum(member)
+    indices = jnp.where(jnp.arange(n_obs) < n_member, order[front], -1)
     return AutoencoderResult(
         positions=q,
         velocities=p,
-        indices=order[prob[order] >= prob_threshold],
+        indices=indices,
         gamma_range=gamma_range,
-        track_range=_track_range(
-            model, q, gamma, prob >= prob_threshold, weights, ends=track_ends
-        ),
+        track_range=_track_range(model, q, gamma, member, weights, ends=track_ends),
         gamma=gamma,
         membership_prob=prob,
         model=model,
     )
+
+
+_GRID = 400  # points the track is decoded at
+_MAX_BINS = 40  # most bins `_trim_ends` counts in
+_BATCH = 1024  # tracers whose distances to the track are computed at once
 
 
 def _track_range(
@@ -288,7 +301,7 @@ def _track_range(
     /,
     *,
     ends: Literal["half_max", "mask"] = "half_max",
-) -> tuple[float, float]:
+) -> tuple[Array, Array]:
     """Find the span of gamma between the ends of the curve the samples trace.
 
     ``ends="half_max"`` (default) cuts where the line density falls to half,
@@ -309,68 +322,103 @@ def _track_range(
     built by thickening a curve has a cap past each end that holds more weight,
     so the cut falls partway into the cap.
 
-    Eager: it runs in NumPy when a trained result is built, which happens
-    outside ``jit``. With no members it falls back to the span of all the
-    gamma; with members of total weight 0, or a track that can't be decoded,
-    to the members' span.
+    Every array has a static shape, with masks standing in for the data-dependent
+    selections, so eager and traced calls run the same code. With no members it
+    falls back to the span of all the gamma; with members of total weight 0, or a
+    track that can't be decoded, to the members' span.
     """
     if ends not in ("half_max", "mask"):
         msg = f"track_ends must be 'half_max' or 'mask', got {ends!r}."
         raise ValueError(msg)
-    g = np.asarray(gamma, dtype=float)
-    keep = np.asarray(member, dtype=bool)
-    if not keep.any():  # nothing to trim against
-        return float(g.min()), float(g.max())
-    w = np.ones_like(g) if weights is None else np.asarray(weights, dtype=float)
-    g, w = g[keep], w[keep]
-    lo, hi = float(g.min()), float(g.max())
-    if not (w > 0).any() or hi <= lo:  # nothing to trim by
-        return lo, hi
+    g = jnp.asarray(gamma)
+    dtype = g.dtype if jnp.issubdtype(g.dtype, jnp.floating) else float
+    g = g.astype(dtype)
+    keep = jnp.asarray(member, dtype=bool)
+    w = jnp.ones_like(g) if weights is None else jnp.asarray(weights, dtype=dtype)
+    wk = jnp.where(keep, w, 0.0)
 
-    grid = np.linspace(lo, hi, 400)
+    any_member = jnp.any(keep)
+    all_lo, all_hi = jnp.min(g), jnp.max(g)
+    lo = jnp.where(any_member, jnp.min(jnp.where(keep, g, jnp.inf)), all_lo)
+    hi = jnp.where(any_member, jnp.max(jnp.where(keep, g, -jnp.inf)), all_hi)
+    cannot_trim = ~jnp.any(wk > 0) | (hi <= lo)  # nothing to trim by
+
+    grid = jnp.linspace(lo, hi, _GRID)
     keys = list(q)
-    track = _magnitudes(model.decode(jnp.asarray(grid)), keys)
-    finite = np.isfinite(track).all(axis=1)  # a running mean can leave gaps
-    grid, track = grid[finite], track[finite]
-    if len(grid) < 2:
-        return lo, hi
-    s = np.concatenate(
-        [[0.0], np.cumsum(np.linalg.norm(np.diff(track, axis=0), axis=1))]
+    track = _magnitudes(model.decode(grid), keys)
+    # A running mean can leave gaps: move the finite points to the front and
+    # repeat the last one after them, which adds no length.
+    finite = jnp.isfinite(track).all(axis=1)
+    n_fin = jnp.sum(finite)
+    perm = jnp.argsort(~finite, stable=True)
+    pad = jnp.minimum(jnp.arange(_GRID), jnp.maximum(n_fin - 1, 0))
+    grid, track = grid[perm][pad], track[perm][pad]
+    s = jnp.concatenate(
+        [
+            jnp.zeros(1, dtype),
+            jnp.cumsum(jnp.linalg.norm(jnp.diff(track, axis=0), axis=1)),
+        ]
     )
-    tangent = np.gradient(track, axis=0)
-    tangent /= np.maximum(np.linalg.norm(tangent, axis=1, keepdims=True), 1e-300)
-    pts = _magnitudes(q, keys)[keep]
-    _, near = cKDTree(track).query(pts)
+    length = s[-1]
+    tangent = jnp.asarray(jnp.gradient(track, axis=0))
+    norm = jnp.linalg.norm(tangent, axis=1, keepdims=True)
+    tangent = jnp.where(norm > 0, tangent / jnp.where(norm > 0, norm, 1.0), 0.0)
+
+    pts = _magnitudes(q, keys)
+    valid = jnp.arange(_GRID) < n_fin
+
+    def nearest(pt: Array, /) -> Array:
+        return jnp.argmin(jnp.where(valid, jnp.sum((track - pt) ** 2, axis=1), jnp.inf))
+
+    near = jax.lax.map(nearest, pts, batch_size=_BATCH)
     offset = pts - track[near]
-    step = np.einsum("ij,ij->i", offset, tangent[near])
+    step = jnp.sum(offset * tangent[near], axis=1)
     along = s[near] + step
 
     if ends == "mask":
-        across = np.linalg.norm(offset - step[:, None] * tangent[near], axis=1)
-        s_lo, s_hi = _mask_ends(along, across, s[-1])
+        across = jnp.linalg.norm(offset - step[:, None] * tangent[near], axis=1)
+        s_lo, s_hi = _mask_ends(along, across, length, keep)
     else:
-        s_lo, s_hi = _trim_ends(along, w)
-    s_lo, s_hi = np.clip([s_lo, s_hi], 0.0, s[-1])
-    # np.interp needs strictly increasing lengths; repeated vertices (a running
-    # mean's plateaus) give equal ones, and all their gamma decode to one point.
-    s, first = np.unique(s, return_index=True)
-    grid = grid[first]
-    return float(np.interp(s_lo, s, grid)), float(np.interp(s_hi, s, grid))
+        s_lo, s_hi = _trim_ends(along, w, keep)
+    s_lo, s_hi = jnp.clip(s_lo, 0.0, length), jnp.clip(s_hi, 0.0, length)
+
+    # Interpolate gamma at these lengths. Repeated vertices (a running mean's
+    # plateaus) give equal lengths, and all their gamma decode to one point, so
+    # interpolate between the first vertex of each distinct length.
+    is_first = jnp.concatenate([jnp.ones(1, bool), jnp.diff(s) != 0]) & valid
+    n_u = jnp.sum(is_first)
+    u = jnp.argsort(~is_first, stable=True)
+    u = u[jnp.minimum(jnp.arange(_GRID), jnp.maximum(n_u - 1, 0))]
+    s_u, g_u = s[u], grid[u]
+
+    def interp(x: Array, /) -> Array:
+        k = jnp.clip(jnp.searchsorted(s_u, x, side="right") - 1, 0, _GRID - 2)
+        k = jnp.minimum(k, jnp.maximum(n_u - 2, 0))
+        span = s_u[k + 1] - s_u[k]
+        frac = jnp.where(span > 0, (x - s_u[k]) / jnp.where(span > 0, span, 1.0), 0.0)
+        return jnp.where(
+            n_u < 2, g_u[0], g_u[k] + jnp.clip(frac, 0.0, 1.0) * (g_u[k + 1] - g_u[k])
+        )
+
+    trimmed = jnp.stack([interp(s_lo), interp(s_hi)])
+    span_all = jnp.stack([all_lo, all_hi])
+    span_members = jnp.stack([lo, hi])
+    out = jnp.where(cannot_trim | (n_fin < 2), span_members, trimmed)
+    out = jnp.where(any_member, out, span_all)
+    return out[0], out[1]
 
 
-def _magnitudes(comps: VectorComponents, keys: list[str], /) -> np.ndarray:
-    """Stack position components as float64 magnitudes, shape ``(N, D)``.
+def _magnitudes(comps: VectorComponents, keys: list[str], /) -> Array:
+    """Stack position components as magnitudes, shape ``(N, D)``.
 
     Quantities are taken in the first component's unit, so lengths along the
-    track are physical whatever units the components carry. Float64 because the
-    tangent's 1e-300 guard underflows to 0 in float32.
+    track are physical whatever units the components carry.
     """
     unit = getattr(comps[keys[0]], "unit", None)
-    return np.stack(
+    return jnp.stack(
         [
-            np.asarray(
-                comps[k] if unit is None else comps[k].ustrip(unit),  # type: ignore[union-attr]  # Quantity iff unit
-                dtype=float,
+            jnp.asarray(
+                comps[k] if unit is None else comps[k].ustrip(unit)  # type: ignore[union-attr]  # Quantity iff unit
             )
             for k in keys
         ],
@@ -378,7 +426,9 @@ def _magnitudes(comps: VectorComponents, keys: list[str], /) -> np.ndarray:
     )
 
 
-def _mask_ends(along: FSzN, across: FSzN, length: float, /) -> tuple[float, float]:
+def _mask_ends(
+    along: FSzN, across: FSzN, length: float | Array, /, keep: BSzN | None = None
+) -> tuple[Array, Array]:
     """Read each end of a thickened curve from the shape of its cap.
 
     A mask made by thickening a curve by a half-width ``w`` has a cap past each
@@ -388,30 +438,38 @@ def _mask_ends(along: FSzN, across: FSzN, length: float, /) -> tuple[float, floa
     widths of that end (first guessed from the outer 15% of the track). This
     uses where samples are, not their weights, so the end shifts linearly with
     the cap rather than through a slow fall in density.
-    """
-    a = np.asarray(along, dtype=float)
-    r = np.asarray(across, dtype=float)
 
-    def half_width(inner: np.ndarray, /) -> float:
+    ``keep`` masks out the samples to ignore; all are used by default.
+    """
+    a = jnp.asarray(along)
+    r = jnp.asarray(across)
+    k = jnp.ones(a.shape, bool) if keep is None else jnp.asarray(keep, dtype=bool)
+    a_min, a_max = jnp.min(jnp.where(k, a, jnp.inf)), jnp.max(jnp.where(k, a, -jnp.inf))
+
+    def half_width(inner: Array, /) -> Array:
         # Widest reach across the track among samples that project onto the
         # stretch `inner` of the track measured from this end.
-        def widest(d: float, /) -> float:
-            near = (inner >= 0) & (inner <= d)
-            return float(r[near].max()) if near.any() else 0.0
+        def widest(d: float | Array, /) -> Array:
+            return jnp.max(jnp.where(k & (inner >= 0) & (inner <= d), r, 0.0))
 
         first = widest(0.15 * length)
-        return widest(2 * first) if first > 0 else first
+        return jnp.where(first > 0, widest(2 * first), first)
 
-    s_lo = a.min() + half_width(a)
-    s_hi = a.max() - half_width(length - a)
-    if s_hi <= s_lo:  # too short to have caps: keep everything
-        return float(a.min()), float(a.max())
-    return float(s_lo), float(s_hi)
+    s_lo = a_min + half_width(a)
+    s_hi = a_max - half_width(length - a)
+    short = s_hi <= s_lo  # too short to have caps: keep everything
+    return jnp.where(short, a_min, s_lo), jnp.where(short, a_max, s_hi)
 
 
 def _trim_ends(
-    along: FSzN, weights: FSzN, /, *, frac: float = 0.5, window: int = 3
-) -> tuple[float, float]:
+    along: FSzN,
+    weights: FSzN,
+    keep: BSzN | None = None,
+    /,
+    *,
+    frac: float = 0.5,
+    window: int = 3,
+) -> tuple[Array, Array]:
     """Cut each end where the line density falls below ``frac`` of its local value.
 
     Bins ``along`` (distance along the track), one bin per 10 samples up to 40.
@@ -425,32 +483,55 @@ def _trim_ends(
     interlopers that the track bends out to reach fill scattered bins with empty
     ones between them, and would otherwise pass as a faint tail. If no bin
     passes that test on both sides, as for sparse samples, the test is dropped.
-    """
-    a = np.asarray(along, dtype=float)
-    w = np.asarray(weights, dtype=float)
-    n_bins = int(np.clip(a.size // 10, 1, 40))
-    edges = np.linspace(a.min(), a.max(), n_bins + 1)
-    count, _ = np.histogram(a, edges, weights=w)
 
-    def first(c: np.ndarray, /, *, contiguous: bool) -> int:
-        for j in range(len(c) - 1):
-            inward = c[j + 1 : j + 1 + window]
-            if contiguous and not (inward > 0).all():
-                continue
-            if c[j] > 0 and c[j] >= frac * np.median(inward):
-                return j
+    ``keep`` masks out the samples to ignore; all are used by default. The number
+    of bins depends on how many remain, so the bins are held in an array of the
+    most there can be, with the unused ones empty and skipped.
+    """
+    a = jnp.asarray(along)
+    k = jnp.ones(a.shape, bool) if keep is None else jnp.asarray(keep, dtype=bool)
+    w = jnp.where(k, jnp.asarray(weights, dtype=a.dtype), 0.0)
+    nb = jnp.clip(jnp.sum(k) // 10, 1, _MAX_BINS)
+    a_min, a_max = jnp.min(jnp.where(k, a, jnp.inf)), jnp.max(jnp.where(k, a, -jnp.inf))
+    width = a_max - a_min
+    pos = jnp.where(width > 0, (a - a_min) / jnp.where(width > 0, width, 1.0), 1.0)
+    bin_ = jnp.clip(jnp.floor(pos * nb).astype(int), 0, nb - 1)  # last edge inclusive
+    count = jnp.zeros(_MAX_BINS, a.dtype).at[bin_].add(w)
+    j = jnp.arange(_MAX_BINS)
+    je = jnp.arange(_MAX_BINS + 1)
+    edges = jnp.where(je == nb, a_max, a_min + width * je / nb)
+
+    def first(c: Array, /, *, contiguous: bool) -> Array:
+        # `c` holds ``nb`` bins then padding.
+        idx = j[:, None] + 1 + jnp.arange(window)[None, :]
+        inward_ok = idx < nb  # only the bins that exist
+        inward = jnp.where(inward_ok, c[jnp.minimum(idx, _MAX_BINS - 1)], jnp.inf)
+        srt = jnp.sort(inward, axis=1)
+        n_in = jnp.sum(inward_ok, axis=1)  # 1..window while j <= nb - 2
+        lo_mid = jnp.take_along_axis(
+            srt, (jnp.maximum(n_in - 1, 0) // 2)[:, None], axis=1
+        )[:, 0]
+        hi_mid = jnp.take_along_axis(srt, (n_in // 2)[:, None], axis=1)[:, 0]
+        med = jnp.where(n_in > 0, (lo_mid + hi_mid) / 2, 0.0)
+        ok = (j <= nb - 2) & (c > 0) & (c >= frac * med)
+        if contiguous:
+            ok &= jnp.all(~inward_ok | (inward > 0), axis=1)
         # No bin passed: with the contiguity test, past the far end, so that
         # lo > hi below and the scan reruns without it.
-        return len(c) if contiguous else len(c) - 1
+        none = nb if contiguous else nb - 1
+        return jnp.min(jnp.where(ok, j, none))
 
-    def scan(*, contiguous: bool) -> tuple[int, int]:
+    reverse = jnp.where(j < nb, count[jnp.clip(nb - 1 - j, 0, _MAX_BINS - 1)], 0.0)
+
+    def scan(*, contiguous: bool) -> tuple[Array, Array]:
         lo = first(count, contiguous=contiguous)
-        return lo, len(count) - 1 - first(count[::-1], contiguous=contiguous)
+        return lo, nb - 1 - first(reverse, contiguous=contiguous)
 
     # Without the contiguity test the fullest bin passes from both sides (its
     # inward median is at most itself), so the scan from the left stops at or
     # before it, the scan from the right at or after it, and lo <= hi.
-    lo, hi = scan(contiguous=True)
-    if lo > hi:
-        lo, hi = scan(contiguous=False)
-    return float(edges[lo]), float(edges[hi + 1])
+    lo_c, hi_c = scan(contiguous=True)
+    lo_f, hi_f = scan(contiguous=False)
+    redo = lo_c > hi_c
+    lo, hi = jnp.where(redo, lo_f, lo_c), jnp.where(redo, hi_f, hi_c)
+    return edges[jnp.clip(lo, 0, _MAX_BINS)], edges[jnp.clip(hi + 1, 0, _MAX_BINS)]
