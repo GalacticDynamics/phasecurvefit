@@ -1,5 +1,7 @@
 """`EqxScanTrainer.fit` gives `init` and `run` independent keys."""
 
+from typing import Any
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp
@@ -13,13 +15,13 @@ from phasecurvefit._src.nn.trainer import EqxScanTrainer, PhaseConfig, eqx_step
 class _Recorder(EqxScanTrainer):
     """Records the keys that `fit` hands to `init` and to `run`."""
 
-    seen: dict
+    seen: dict[str, Any]
 
-    def init(self, *args, key, **kw):
+    def init(self, *args: Any, key: Any, **kw: Any) -> Any:  # type: ignore[override]
         self.seen["init"] = key
         return super().init(*args, key=key, **kw)
 
-    def run(self, *args, key, **kw):
+    def run(self, *args: Any, key: Any, **kw: Any) -> Any:
         self.seen["run"] = key
         return super().run(*args, key=key, **kw)
 
@@ -30,7 +32,7 @@ def _loss(model, x, mask, *, key):
 
 
 def test_init_and_run_get_different_keys():
-    seen: dict = {}
+    seen: dict[str, Any] = {}
     config = PhaseConfig(n_epochs=1, batch_size=4, show_pbar=False)
     trainer = _Recorder(
         make_step=eqx.Partial(eqx_step, loss_fn=_loss, optimizer=config.optimizer),
