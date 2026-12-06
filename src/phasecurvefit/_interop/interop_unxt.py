@@ -51,7 +51,7 @@ from phasecurvefit._src.algorithm import (
     StateMetadata,
     WalkLocalFlowResult,
 )
-from phasecurvefit._src.checks import check_weights
+from phasecurvefit._src.checks import check_position_errors, check_weights
 from phasecurvefit._src.custom_types import VectorComponents
 from phasecurvefit._src.nn.normalize import StandardScalerNormalizer
 from phasecurvefit._src.nn.order_net import _chord_values
@@ -454,6 +454,7 @@ def _order_with_backbone_and_chord(
     metadata: StateMetadata | None,
     init: AbstractResult | None,
     weights: Float[Array, " n_obs"] | None,
+    position_errors: VectorQComponents | None = None,
 ) -> OrderingResult:
     """Shared body for orderers whose Quantity dispatch returns a backbone and chord.
 
@@ -465,6 +466,10 @@ def _order_with_backbone_and_chord(
     components agree, and in ``usys["length"]`` when they do not.
     """
     usys = _require_usys(metadata)
+    if position_errors is not None:
+        # Validated and carried as given, in the caller's units: the orderers do
+        # not use them, and training converts them in its own frame.
+        position_errors = check_position_errors(position_errors, positions)
     q_plain = {k: u.ustrip(usys, v) for k, v in positions.items()}
     p_plain = {k: u.ustrip(usys, v) for k, v in velocities.items()}
 
@@ -486,6 +491,7 @@ def _order_with_backbone_and_chord(
         velocities=dict(velocities),
         backbone=backbone,
         chord=u.uconvert(chord_unit, u.Q(result.chord, length_unit)),
+        position_errors=position_errors,
     )
 
 
@@ -498,6 +504,7 @@ def order(
     metadata: StateMetadata | None = None,
     init: AbstractResult | None = None,
     weights: Float[Array, " n_obs"] | None = None,
+    position_errors: VectorQComponents | None = None,
 ) -> OrderingResult:
     """Order Quantity-valued tracers with the MST backbone.
 
@@ -505,7 +512,13 @@ def order(
     shared with :class:`SOMOrderer`'s dispatch below.
     """
     return _order_with_backbone_and_chord(
-        self, positions, velocities, metadata=metadata, init=init, weights=weights
+        self,
+        positions,
+        velocities,
+        metadata=metadata,
+        init=init,
+        weights=weights,
+        position_errors=position_errors,
     )
 
 
@@ -518,6 +531,7 @@ def order(
     metadata: StateMetadata | None = None,
     init: AbstractResult | None = None,
     weights: Float[Array, " n_obs"] | None = None,
+    position_errors: VectorQComponents | None = None,
 ) -> OrderingResult:
     """Order Quantity-valued tracers with the SOM.
 
@@ -540,7 +554,13 @@ def order(
         stripped = u.ustrip(usys, self.metric_scale)
         self = dataclasses.replace(self, metric_scale=stripped)
     return _order_with_backbone_and_chord(
-        self, positions, velocities, metadata=metadata, init=init, weights=weights
+        self,
+        positions,
+        velocities,
+        metadata=metadata,
+        init=init,
+        weights=weights,
+        position_errors=position_errors,
     )
 
 
@@ -553,6 +573,7 @@ def order(
     metadata: StateMetadata | None = None,
     init: AbstractResult | None = None,
     weights: Float[Array, " n_obs"] | None = None,
+    position_errors: VectorQComponents | None = None,
 ) -> OrderingResult:
     """Order Quantity-valued samples along the ridge of their density.
 
@@ -566,7 +587,13 @@ def order(
             self, bandwidth=u.ustrip(usys["length"], self.bandwidth)
         )
     return _order_with_backbone_and_chord(
-        self, positions, velocities, metadata=metadata, init=init, weights=weights
+        self,
+        positions,
+        velocities,
+        metadata=metadata,
+        init=init,
+        weights=weights,
+        position_errors=position_errors,
     )
 
 
@@ -579,6 +606,7 @@ def order(
     metadata: StateMetadata | None = None,
     init: AbstractResult | None = None,
     weights: Float[Array, " n_obs"] | None = None,
+    position_errors: VectorQComponents | None = None,
 ) -> WalkLocalFlowResult:
     """Order Quantity-valued tracers with the local-flow walk.
 
@@ -601,6 +629,8 @@ def order(
     usys = _require_usys(metadata)
     if weights is not None:
         weights = check_weights(weights, next(iter(positions.values())).shape[0])
+    if position_errors is not None:
+        position_errors = check_position_errors(position_errors, positions)
 
     def _as_length_q(val: object, /) -> AbcQ:
         return val if isinstance(val, u.AbstractQuantity) else u.Q(val, usys["length"])
@@ -631,4 +661,5 @@ def order(
         result,
         chord=u.uconvert(chord_unit, u.Q(result.chord, usys["length"])),
         weights=weights,
+        position_errors=position_errors,
     )

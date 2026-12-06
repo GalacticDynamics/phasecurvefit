@@ -516,3 +516,20 @@ class TestOrderCarriesErrors:
 
         with pytest.raises(NotImplementedError, match="does not support"):
             Old({}, {}).transform_position_errors({"x": jnp.ones(3)})
+
+
+class TestQuantityErrors:
+    """Quantity positions carry Quantity errors through order()."""
+
+    @pytest.mark.parametrize("orderer", ORDERERS, ids=lambda o: type(o).__name__)
+    def test_quantity_errors_are_carried(self, orderer):
+        """Every orderer's Quantity dispatch accepts and carries the errors."""
+        u = pytest.importorskip("unxt")
+        n = 30
+        t = jnp.linspace(0.0, 1.0, n)
+        pos = {"x": u.Q(t, "kpc"), "y": u.Q(0.1 * jnp.sin(6 * t), "kpc")}
+        vel = {"x": u.Q(jnp.ones(n), "km/s"), "y": u.Q(jnp.zeros(n), "km/s")}
+        err = {"x": u.Q(jnp.full(n, 0.01), "kpc"), "y": u.Q(jnp.full(n, 0.01), "kpc")}
+        meta = pcf.StateMetadata(usys=u.unitsystems.galactic)
+        res = pcf.order(pos, vel, orderer, metadata=meta, position_errors=err)
+        assert set(res.position_errors) == {"x", "y"}
