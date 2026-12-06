@@ -548,3 +548,19 @@ class TestRunningMeanDecoderEmptyWindow:
             empty_window="nearest",
         )
         assert jnp.all(jnp.isnan(decoder(jnp.array(0.5))))
+
+
+def test_gamma_bound_has_a_few_ulps_of_slack():
+    """A gamma one rounding step past the training range is accepted."""
+    gamma = jnp.linspace(0.0, 1.0, 11)
+    q = jnp.stack([gamma, gamma**2], axis=1)
+    dec = pcf.nn.RunningMeanDecoder(
+        window_size=0.3,
+        gamma_train=gamma,
+        positions_train=q,
+        member_train=jnp.ones(11, dtype=bool),
+    )
+    edge = jnp.nextafter(jnp.float32(1.0), jnp.float32(2.0))
+    assert jnp.all(jnp.isfinite(dec(edge)))
+    with pytest.raises(Exception, match="above maximum"):
+        dec(jnp.float32(1.01))
