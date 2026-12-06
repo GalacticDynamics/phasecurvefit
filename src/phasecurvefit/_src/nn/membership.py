@@ -28,7 +28,7 @@ The model
 ---------
 This module replaces the classifier with a **generative mixture model**, in the
 sense of Hogg, Bovy & Lang (2010), §3 ("Pruning outliers"). Each star is drawn
-either from the stream or from a smooth background:
+either from the track or from a smooth background:
 
 .. math::
 
@@ -42,7 +42,7 @@ and we minimise the negative log-likelihood $-\sum_n \log \mathcal{L}_n$.
   in Hogg et al., except that instead of a single global bad-data fraction it is
   **amortised**: a neural network predicts a per-star mixture weight from the
   star's own phase-space coordinates.
-- $\mathcal{N}(\cdot)$ is the foreground (stream) density: a Gaussian of width
+- $\mathcal{N}(\cdot)$ is the foreground density: a Gaussian of width
   $\sigma(\gamma)$ about the decoded track.
 - $\rho_{\mathrm{bg}}$ is the background density -- a flat density over the
   field (Hogg et al. use a broad Gaussian $(Y_b, V_b)$; a uniform density is the
@@ -62,11 +62,11 @@ procedure and not the outcome of justifiable modeling".
 Why $\sigma$ varies with $\gamma$
 ---------------------------------
 A single global $\sigma$ has a breakdown point. If a handful of outliers sit
-only a few stream-widths off the track, the likelihood is happier inflating
+only a few track-widths off the track, the likelihood is happier inflating
 $\sigma$ to swallow them than lowering their $\pi_n$ -- and you detect nothing.
 Two defences, both implemented here:
 
-- **$\sigma$ is a function of $\gamma$** (`WidthNet`), so a stream that
+- **$\sigma$ is a function of $\gamma$** (`WidthNet`), so a track that
   fans out towards its ends does not force a single compromise width that is too
   wide everywhere else.
 - **$\sigma$ is annealed from above** (`sigma_ceiling`). Training starts with a
@@ -133,7 +133,7 @@ class WidthNet(ReprMixin, eqx.Module):
     tails; the same is true of many curved distributions. A single scalar $\sigma$
     forces one compromise, which is both a worse fit and -- more importantly --
     a worse *outlier detector*, because the compromise width is too generous
-    wherever the stream is genuinely thin.
+    wherever the track is genuinely thin.
 
     This is a small MLP $\gamma \mapsto \log \sigma_{\mathrm{raw}}(\gamma)$,
     exponentiated to guarantee positivity and then capped from above by an
@@ -157,11 +157,11 @@ class WidthNet(ReprMixin, eqx.Module):
         Hidden-layer size and number of hidden layers of the MLP.
     sigma_init : float
         Width the network is initialised to predict, everywhere. Choose
-        something comparable to the expected stream width; it only sets the
+        something comparable to the expected track width; it only sets the
         starting point.
     sigma_min : float
         Hard floor on the returned width. Guards the collapse-onto-a-star
-        degeneracy. Should be well below the true stream width (e.g. the
+        degeneracy. Should be well below the true track width (e.g. the
         typical positional uncertainty).
     sigma_max : float | None
         Cap on the returned width when the call gives no ``ceiling``. Training
@@ -265,7 +265,7 @@ class WidthNet(ReprMixin, eqx.Module):
         *,
         ceiling: FSz0 | float | None = None,
     ) -> FSz0:
-        """Return the stream half-width at ordering parameter ``gamma``.
+        """Return the track half-width at ordering parameter ``gamma``.
 
         Parameters
         ----------
@@ -280,7 +280,7 @@ class WidthNet(ReprMixin, eqx.Module):
         Returns
         -------
         sigma : Array, shape ()
-            Stream half-width, strictly positive and at least ``sigma_min``.
+            Track half-width, strictly positive and at least ``sigma_min``.
 
         """
         del key
@@ -301,16 +301,16 @@ def sigma_ceiling(
     start: float,
     stop: float,
 ) -> FSz0:
-    r"""Annealing ceiling on the stream width, geometric from `start` to `stop`.
+    r"""Annealing ceiling on the track width, geometric from `start` to `stop`.
 
     The mixture likelihood has a well-known failure mode: rather than lowering
-    the membership of a few nearby outliers, it can simply *widen* the stream
+    the membership of a few nearby outliers, it can simply *widen* the track
     component until they are explained. The likelihood genuinely prefers this,
     so no amount of training fixes it -- it is not a convergence problem.
 
     Annealing removes the option. Early on the ceiling is generous, which is
     what we want: the decoded track is still garbage, so every star is far from
-    it, and an aggressive width would reject the entire stream. As the track
+    it, and an aggressive width would reject the entire track. As the track
     sharpens, the ceiling is squeezed and stars that *stay* far from the track
     are progressively forced to explain themselves as background.
 
@@ -325,8 +325,8 @@ def sigma_ceiling(
         Total number of epochs. Must be static.
     start, stop : float
         Ceiling at the first and last epoch. ``start`` should be comfortably
-        larger than the expected stream width (a few times is fine); ``stop``
-        should be of order the stream width.
+        larger than the expected track width (a few times is fine); ``stop``
+        should be of order the track width.
 
     Returns
     -------
@@ -385,11 +385,11 @@ def membership_rampup(
     At initialisation the decoded track is meaningless, so **every** star has a
     huge residual. The likelihood's cheapest move is to declare the whole
     dataset background: push $\pi_n \to 0$ for all $n$. But once $\pi_n = 0$ the
-    stream component carries no weight, so *no gradient reaches the decoder* --
+    foreground component carries no weight, so *no gradient reaches the decoder* --
     the track is free to drift anywhere, residuals grow further, and $\pi$ is
-    pinned at zero forever. Training collapses to "there is no stream". We have
-    measured this: with outliers at 20 stream-widths, an un-ramped mixture drove
-    the median inlier residual to ~8 (stream width 0.15) and rejected all 400
+    pinned at zero forever. Training collapses to "there is no track". We have
+    measured this: with outliers at 20 track-widths, an un-ramped mixture drove
+    the median inlier residual to ~8 (track width 0.15) and rejected all 400
     genuine members.
 
     The cure is the standard EM initialisation: fit the track *first*, with
@@ -467,7 +467,7 @@ def uniform_background_density(
 ) -> FSz0:
     r"""Flat background density $\rho_{\mathrm{bg}}$ from the field's extent.
 
-    The mixture model needs a density for the "not a stream member" component.
+    The mixture model needs a density for the "not a track member" component.
     Hogg, Bovy & Lang (2010) §3 use a broad Gaussian $(Y_b, V_b)$ and marginalise
     over it; when the field is a bounded footprint -- as it is here -- the natural
     analogue is a uniform density over that footprint,
@@ -479,7 +479,7 @@ def uniform_background_density(
     This is *not* a free knob to tune: it is the reciprocal of the field volume,
     and it is what makes membership a calibrated posterior rather than an
     arbitrary cut. It is, however, the quantity that sets where the
-    stream/background crossover sits, so it is worth being deliberate about the
+    foreground/background crossover sits, so it is worth being deliberate about the
     footprint you hand it.
 
     Parameters
@@ -529,7 +529,7 @@ def uniform_background_density(
 
 
 def _log_foreground_density(r2: FSzN, sigma: FSzN, n_dims: int, /) -> FSzN:
-    r"""Log isotropic Gaussian stream density, $\log \mathcal{N}(r; 0, \sigma^2 I)$."""
+    r"""Log isotropic Gaussian density, $\log \mathcal{N}(r; 0, \sigma^2 I)$."""
     return (
         -0.5 * r2 / jnp.square(sigma)
         - n_dims * jnp.log(sigma)
@@ -546,7 +546,7 @@ def membership_responsibility(
     log_bg_density: FSz0 | float,
     n_dims: int,
 ) -> FSzN:
-    r"""Posterior probability that each star is a stream member.
+    r"""Posterior probability that each star is a track member.
 
     This is the E-step of the mixture model: given the current track, width, and
     prior membership $\pi_n$, the *posterior* membership of star $n$ is
@@ -573,7 +573,7 @@ def membership_responsibility(
     r2 : Array, shape (N,)
         Squared residual $\lVert q_n - x_{\theta}(\gamma_n) \rVert^2$.
     sigma : Array, shape (N,)
-        Stream half-width at each star's $\gamma$.
+        Track half-width at each star's $\gamma$.
     log_bg_density : float
         $\log \rho_{\mathrm{bg}}$.
     n_dims : int
@@ -623,7 +623,7 @@ def mixture_membership_loss(
     rampup: FSz0 | float = 1.0,
     weights: FSzN | None = None,
 ) -> tuple[FSz0, FSzN]:
-    r"""Negative log-likelihood of the stream/background mixture.
+    r"""Negative log-likelihood of the foreground/background mixture.
 
     Implements the "mixture" model of Hogg, Bovy & Lang (2010), §3, with the
     bad-data fraction amortised into a per-star, network-predicted $\pi_n$:
@@ -653,7 +653,7 @@ def mixture_membership_loss(
     prob : Array, shape (N,)
         Encoder membership output $\pi_n$, in [0, 1].
     sigma : Array, shape (N,)
-        Stream half-width at each star's $\gamma$. Must be positive.
+        Track half-width at each star's $\gamma$. Must be positive.
     mask : Array, shape (N,)
         True for real, usable stars; False for padding or ignorable rows. Only
         masked-in stars contribute.
@@ -755,8 +755,8 @@ class MixtureMembershipConfig:
     Attributes
     ----------
     sigma_init : float
-        Stream half-width the `WidthNet` is initialised to predict. Set it
-        to your best guess at the stream width, in the *normalised* coordinates
+        Track half-width the `WidthNet` is initialised to predict. Set it
+        to your best guess at the track width, in the *normalised* coordinates
         the networks see (`StandardScalerNormalizer` makes this roughly "in units
         of the field's standard deviation").
     sigma_min : float
@@ -791,7 +791,7 @@ class MixtureMembershipConfig:
     --------
     >>> import phasecurvefit as pcf
 
-    Enable outlier rejection with a stream you expect to be ~0.1 wide:
+    Enable outlier rejection with a track you expect to be ~0.1 wide:
 
     >>> membership = pcf.nn.MixtureMembershipConfig(
     ...     sigma_init=0.1, sigma_ceiling=(0.5, 0.1)
@@ -835,7 +835,7 @@ class MixtureMembershipConfig:
             msg = (
                 "sigma_ceiling must anneal downward (start >= stop), got "
                 f"{self.sigma_ceiling}. A ceiling that *grows* would let the "
-                "stream width inflate to absorb outliers, which is the failure "
+                "track width inflate to absorb outliers, which is the failure "
                 "mode this schedule exists to prevent."
             )
             raise ValueError(msg)

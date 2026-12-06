@@ -1,7 +1,7 @@
 r"""Autoencoder neural network for gap filling.
 
 This module implements the autoencoder from Appendix A.2 of Nibauer et al.
-(2022) for assigning $\gamma$ values to stream tracers that an orderer left
+(2022) for assigning $\gamma$ values to tracers that an orderer left
 unvisited. If you use it in published work, please cite that paper (see
 :doc:`/reference/citation`).
 

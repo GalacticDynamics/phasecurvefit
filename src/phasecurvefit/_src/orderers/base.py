@@ -186,7 +186,7 @@ def order(
     :func:`~phasecurvefit.orderers.default_pipeline`: an MST backbone ordering
     refined by a SOM (``MSTOrderer() | SOMOrderer()``), falling back to the MST
     alone when there are too few tracers for the SOM, and bridging any gap in the
-    stream rather than dropping a side of it. It takes no ``init`` (a
+    path rather than dropping a side of it. It takes no ``init`` (a
     ``ValueError`` says so). Pass any
     :class:`~phasecurvefit.orderers.AbstractOrderer` -- e.g.
     ``LocalFlowOrderer()`` for the velocity-following walk -- to select a

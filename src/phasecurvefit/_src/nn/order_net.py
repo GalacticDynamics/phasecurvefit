@@ -34,8 +34,8 @@ class OrderingNet(ReprMixin, eqx.Module):
 
     This network takes N-D phase-space coordinates and outputs:
 
-    - $\gamma \in [0, 1]$: The ordering parameter along the stream
-    - $p \in [0, 1]$: The membership probability (1 = likely stream member)
+    - $\gamma \in [0, 1]$: The ordering parameter along the track
+    - $p \in [0, 1]$: The membership probability (1 = likely track member)
 
     The architecture follows Appendix B.3 of Nibauer et al. (2022).
 
@@ -165,11 +165,11 @@ def encoder_loss(
     Parameters
     ----------
     gamma_true : Array, shape (N,)
-        True $\gamma$ values for ordered stream tracers.
+        True $\gamma$ values for ordered tracers.
     gamma_pred : Array, shape (N,)
         Predicted $\gamma$ values from the interpolation network.
     prob_pred_ordered : Array, shape (N,)
-        Predicted membership probabilities for ordered stream tracers.
+        Predicted membership probabilities for ordered tracers.
         Should be pushed toward 1.
     prob_pred_random : Array, shape (M,)
         Predicted membership probabilities for random phase-space samples.
@@ -229,13 +229,13 @@ def compute_loss(
     model : OrderingNet
         The interpolation network being trained.
     ws : Array, shape (B, 2*n_dims)
-        Batch of ordered phase-space coordinates from stream tracers.
+        Batch of ordered phase-space coordinates from tracers.
     gamma : Array, shape (B,)
-        Target $\gamma$ values for the ordered stream tracers.
+        Target $\gamma$ values for the ordered tracers.
     weights : Array, shape (B,)
         Per-tracer weights; see `encoder_loss`.
     rand_ws : Array, shape (B, 2*n_dims)
-        Batch of random phase-space samples (not on stream).
+        Batch of random phase-space samples (not on the track).
     mask : Array, shape (B,)
         Binary mask where True = real data, False = padding.
         Only masked positions contribute to the loss.
@@ -266,7 +266,7 @@ def compute_loss(
     >>> loss = compute_loss(net, ws, gamma, weights, rand_ws, mask, lambda_prob=1.0)
 
     """
-    # Predictions on ordered stream tracers (vectorized over batch)
+    # Predictions on ordered tracers (vectorized over batch)
     model_fn = jax.vmap(model, (0, None))
     gamma_pred, prob_pred_ordered = model_fn(ws, key)
 
@@ -343,7 +343,7 @@ class OrderingTrainingConfig(PhaseConfig):
 class OrderingNetTrainer(EqxScanTrainer):
     """Scan trainer for `OrderingNet`.
 
-    Fresh random (off-stream) phase-space samples are drawn every epoch, so that
+    Fresh random (off-track) phase-space samples are drawn every epoch, so that
     the membership head sees new negatives each pass rather than memorising a
     fixed set. That is what `prepare_data_args` is for.
 
@@ -392,7 +392,7 @@ def train_ordering_net(
     weights: Float[Array, " N"] | None = None,
     key: PRNGKeyArray,
 ) -> tuple[OrderingNet, optax.OptState, Float[Array, "E"]]:
-    r"""Train the interpolation network on ordered stream tracers.
+    r"""Train the interpolation network on ordered tracers.
 
     This implementation uses lax.scan for efficient batching and supports Orbax
     checkpointing. The training follows the pattern from the original

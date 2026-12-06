@@ -155,7 +155,7 @@ class BucketKDTree(AbstractNeighborSearch):
     why the default uses it there.
 
     Eager calls pad ``n`` to a size bucket ({2**j, 1.5 * 2**j}) with far rows,
-    so differing stream lengths share compiled code (each new bucket compiles
+    so differing track lengths share compiled code (each new bucket compiles
     once: seconds, ~9 s at n = 100k, k = 8); under ``jit`` the caller's shapes
     are used as-is.
 
