@@ -134,16 +134,17 @@ class RunningMeanDecoder(AbstractExternalDecoder):
             "Decoder not initialized with training data.",
         )
 
-        # Error if gamma is outside the training data bounds
+        # Error if gamma is outside the training data bounds. The bounds carry a
+        # few ulps of slack: a gamma at the edge of the range (e.g. the range's
+        # own end) can differ from the training value by rounding alone.
+        g_lo, g_hi = jnp.min(gamma_train), jnp.max(gamma_train)
+        eps = jnp.finfo(gamma_train.dtype).eps  # type: ignore[no-untyped-call]  # untyped in jax
+        slack = 16 * eps * jnp.maximum(1.0, jnp.maximum(jnp.abs(g_lo), jnp.abs(g_hi)))
         gamma = eqx.error_if(
-            gamma,
-            gamma < jnp.min(gamma_train),
-            "gamma is below minimum training gamma value",
+            gamma, gamma < g_lo - slack, "gamma is below minimum training gamma value"
         )
         gamma = eqx.error_if(
-            gamma,
-            gamma > jnp.max(gamma_train),
-            "gamma is above maximum training gamma value",
+            gamma, gamma > g_hi + slack, "gamma is above maximum training gamma value"
         )
 
         # Find samples within the window
