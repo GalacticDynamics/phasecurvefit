@@ -54,3 +54,4 @@ def test_init_and_run_get_different_keys():
     assert "run" in seen
     assert not jnp.array_equal(jr.key_data(seen["init"]), jr.key_data(seen["run"]))
     assert not jnp.array_equal(jr.key_data(seen["init"]), jr.key_data(key))
+    assert not jnp.array_equal(jr.key_data(seen["run"]), jr.key_data(key))
