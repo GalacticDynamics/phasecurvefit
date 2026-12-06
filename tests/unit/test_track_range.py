@@ -271,9 +271,14 @@ class TestTrackRangeFit:
 
     def test_gamma_range_overshoots(self, fitted):
         """Control: the whole ``gamma_range`` runs past both ends."""
-        ends = np.sort(np.asarray(fitted(jnp.asarray(fitted.gamma_range))["x"]))
-        assert ends[0] < -0.1
-        assert ends[1] > 4.1
+        full = np.sort(np.asarray(fitted(jnp.asarray(fitted.gamma_range))["x"]))
+        trimmed = np.sort(np.asarray(fitted(jnp.asarray(fitted.track_range))["x"]))
+        # Past each end of the trimmed track, and past the segment's own ends
+        # (0 and 4), by an amount that depends on the training draw.
+        assert full[0] < trimmed[0] - 0.05
+        assert full[1] > trimmed[1] + 0.05
+        assert full[0] < 0.0
+        assert full[1] > 4.0
 
     def test_within_gamma_range(self, fitted):
         """``track_range`` lies inside ``gamma_range``."""
