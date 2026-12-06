@@ -112,9 +112,9 @@ well measured. `position_errors` gives each tracer a 1σ error per axis, and the
 uses it in one of two ways.
 
 With the mixture model of [](outliers.md), each axis has variance
-$\sigma^2(\gamma) + \sigma_{\mathrm{obs},n,d}^2$, the stream's width plus that
+$\sigma^2(\gamma) + \sigma_{\mathrm{obs},n,d}^2$, the foreground's width plus that
 tracer's own error. The fitted $\sigma(\gamma)$ is then the intrinsic width of the
-stream, and a tracer with a large error is neither pulled hard onto the track nor
+track, and a tracer with a large error is neither pulled hard onto the track nor
 called background for lying off it. This is a likelihood, and the errors have the
 same meaning as the noise level the last-layer methods above would need to add.
 

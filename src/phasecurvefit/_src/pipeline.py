@@ -75,8 +75,8 @@ def fit_track(
         same keys as ``positions`` and in their units (a Quantity if they are).
         Only the final fit uses them: the MST and SOM ordering ignore them. With
         ``training_config=TrainingConfig(membership=MixtureMembershipConfig())``
-        they join the stream width in the mixture likelihood, so the fitted
-        width is the intrinsic width of the stream and a poorly measured tracer
+        they join the foreground width in the mixture likelihood, so the fitted
+        width is the intrinsic width of the track and a poorly measured tracer
         neither pulls hard on the track nor counts as background for sitting
         off it. Without ``membership`` they weight each position residual by its
         inverse variance, a relative weighting and not a likelihood. ``None``

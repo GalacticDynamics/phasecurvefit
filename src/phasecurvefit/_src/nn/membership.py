@@ -540,10 +540,10 @@ def _log_foreground_density(r2: FSzN, sigma: FSzN, n_dims: int, /) -> FSzN:
 def _log_foreground_density_obs(
     resid: Float[Array, "N D"], sigma: FSzN, sigma_q_obs: Float[Array, "N D"], /
 ) -> FSzN:
-    r"""Log stream density with per-axis measurement errors folded in.
+    r"""Log foreground density with per-axis measurement errors folded in.
 
     Each axis has variance $\sigma^2 + \sigma_{\mathrm{obs},n,d}^2$: the intrinsic
-    stream width plus that tracer's own measurement error, so $\sigma$ stays the
+    foreground width plus that tracer's own measurement error, so $\sigma$ stays the
     intrinsic width. With ``sigma_q_obs == 0`` this is `_log_foreground_density`.
     """
     var = jnp.square(sigma)[:, None] + jnp.square(sigma_q_obs)
@@ -691,7 +691,7 @@ def mixture_membership_loss(
     sigma_q_obs : Array, shape (N, D), optional
         1-sigma measurement error of each star's position, per axis, in the same
         (normalised) frame as ``qs_meas``. Each axis then has variance
-        $\sigma_n^2 + \sigma_{\mathrm{obs},n,d}^2$, so ``sigma`` is the stream's
+        $\sigma_n^2 + \sigma_{\mathrm{obs},n,d}^2$, so ``sigma`` is the foreground's
         intrinsic width and a poorly measured star is neither pulled hard onto
         the track nor mistaken for background. ``None`` (default) means no
         measurement error.

@@ -1204,7 +1204,7 @@ def train_autoencoder(
         `StandardScalerNormalizer.transform_position_errors`); the ``OrderingResult``
         overload takes a dict in the data's own units. Only the joint phase
         uses them, and the ordering ignores them. With
-        ``config.membership`` they join the stream width in the mixture
+        ``config.membership`` they join the foreground width in the mixture
         likelihood, so the fitted width is the intrinsic one. Without it they
         weight the position residual by inverse variance, as a relative
         weighting and not a likelihood. ``None`` (default) means no

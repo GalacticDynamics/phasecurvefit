@@ -106,7 +106,7 @@ the same keys as the positions, holding the 1σ error of each tracer in the unit
 the positions. Both {func}`~phasecurvefit.fit_track` and
 {func}`~phasecurvefit.bootstrap_track` take it, and a resampled tracer keeps its
 error. With a {class}`~phasecurvefit.nn.MixtureMembershipConfig` the errors enter the
-likelihood, so the fitted width `model.width` is the width of the stream itself, with
+likelihood, so the fitted width `model.width` is the width of the track itself, with
 the measurement error taken out. Without one, each position residual is weighted by
 its inverse variance.
 
