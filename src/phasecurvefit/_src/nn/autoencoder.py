@@ -53,7 +53,11 @@ from .track_net import (
     train_track_net,
 )
 from .trainer import EqxScanTrainer, PhaseConfig, eqx_step
-from phasecurvefit._src.checks import check_errors, check_weights
+from phasecurvefit._src.checks import (
+    check_errors,
+    check_position_errors,
+    check_weights,
+)
 from phasecurvefit._src.custom_types import FLikeSz0, FSz0, FSzN, VectorComponents
 from phasecurvefit._src.orderers.result import OrderingResult
 
@@ -1366,10 +1370,13 @@ def train_autoencoder(
     position_errors: VectorComponents | None = None,
     key: PRNGKeyArray,
 ) -> tuple[AutoencoderResult, dict[str, PyTree], Float[Array, " {config.n_epochs}"]]:
-    # ``weights`` overrides the result's own; see the array overloads.
-    # ``position_errors`` is a dict with the positions' keys, in their units.
+    # ``weights`` and ``position_errors`` override the result's own; see the
+    # array overloads. ``position_errors`` is a dict with the positions' keys,
+    # in their units.
     if weights is None:
         weights = walk_results.weights
+    if position_errors is None:
+        position_errors = walk_results.position_errors
     # Transform walk results using the model's normalizer
     qs, ps = model.normalizer.transform(walk_results.positions, walk_results.velocities)
     ws = jnp.concatenate([qs, ps], axis=1)
@@ -1377,12 +1384,7 @@ def train_autoencoder(
     # Omit unset, so models without error support (external decoders) still work.
     kw: dict[str, Array] = {}
     if position_errors is not None:
-        if set(position_errors) != set(walk_results.positions):
-            msg = (
-                "position_errors needs the same keys as the positions: "
-                f"{sorted(walk_results.positions)}, got {sorted(position_errors)}."
-            )
-            raise ValueError(msg)
+        check_position_errors(position_errors, walk_results.positions)
         kw["position_errors"] = model.normalizer.transform_position_errors(
             position_errors
         )

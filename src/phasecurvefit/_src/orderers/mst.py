@@ -65,6 +65,7 @@ from phasecurvefit._src.algorithm import NanPolicy, StateMetadata
 from phasecurvefit._src.checks import (
     check_matching_keys,
     check_nan_policy,
+    check_position_errors,
     check_velocities,
     check_weights,
 )
@@ -1091,11 +1092,13 @@ class MSTOrderer(AbstractOrderer):
         metadata: StateMetadata | None = None,  # noqa: ARG002
         init: AbstractResult | None = None,  # noqa: ARG002
         weights: Float[Array, " n_obs"] | None = None,
+        position_errors: VectorComponents | None = None,
     ) -> OrderingResult:
         """Order tracers along the MST backbone.
 
-        ``weights`` do not change the tree, which is built from geometry alone;
-        they are validated and carried through on the result.
+        ``weights`` and ``position_errors`` do not change the tree, which is
+        built from geometry alone; they are validated and carried through on
+        the result.
 
         Three stages. (a) The kNN runs in the ``neighbors`` backend (by
         default SciPy when the inputs are concrete, ``BucketKDTree`` when
@@ -1120,6 +1123,8 @@ class MSTOrderer(AbstractOrderer):
         n = P.shape[0]
         if weights is not None:
             weights = check_weights(weights, n)
+        if position_errors is not None:
+            position_errors = check_position_errors(position_errors, positions)
         traced = _traced(P, V)
         neighbors = self.neighbors
         if neighbors is None:  # host SciPy when concrete; the JAX kd-tree when traced
@@ -1170,6 +1175,7 @@ class MSTOrderer(AbstractOrderer):
                 else _backbone_chord(P, backbone_full, idx_full, neighbors)
             ),
             weights=weights,
+            position_errors=position_errors,
             # ``orient_by_velocity`` only picks a direction; it does not make
             # the ordering itself velocity-aware.
             velocity_aware=self._splits_directionless,

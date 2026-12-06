@@ -18,7 +18,11 @@ from phasecurvefit._src.algorithm import (
     WalkLocalFlowResult,
     _local_flow_walk,
 )
-from phasecurvefit._src.checks import check_nan_policy, check_weights
+from phasecurvefit._src.checks import (
+    check_nan_policy,
+    check_position_errors,
+    check_weights,
+)
 from phasecurvefit._src.custom_types import VectorComponents
 from phasecurvefit._src.query_config import WalkConfig
 
@@ -163,12 +167,15 @@ class LocalFlowOrderer(AbstractOrderer):
         metadata: StateMetadata | None = None,
         init: AbstractResult | None = None,
         weights: Float[Array, " n_obs"] | None = None,
+        position_errors: VectorComponents | None = None,
     ) -> WalkLocalFlowResult:
         """Run the local-flow walk and return its result.
 
-        ``weights`` do not change the walk; they are validated and carried
-        through on the result.
+        ``weights`` and ``position_errors`` do not change the walk; they are
+        validated and carried through on the result.
         """
+        if position_errors is not None:
+            position_errors = check_position_errors(position_errors, positions)
         if weights is not None:
             weights = check_weights(
                 weights, jnp.shape(next(iter(positions.values())))[0]
@@ -186,4 +193,8 @@ class LocalFlowOrderer(AbstractOrderer):
             nan_policy=self.nan_policy,
             metadata=metadata,
         )
-        return dataclasses.replace(_finalize(result, result.positions), weights=weights)
+        return dataclasses.replace(
+            _finalize(result, result.positions),
+            weights=weights,
+            position_errors=position_errors,
+        )

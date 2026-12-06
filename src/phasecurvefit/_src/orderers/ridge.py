@@ -46,7 +46,11 @@ from .base import AbstractOrderer
 from .result import OrderingResult
 from phasecurvefit._src.abstract_result import AbstractResult
 from phasecurvefit._src.algorithm import StateMetadata
-from phasecurvefit._src.checks import check_matching_keys, check_weights
+from phasecurvefit._src.checks import (
+    check_matching_keys,
+    check_position_errors,
+    check_weights,
+)
 from phasecurvefit._src.custom_types import FSz0, FSzN, VectorComponents
 
 # The density step pairs every sample with all within 3 bandwidths, which on a
@@ -158,8 +162,13 @@ class RidgeOrderer(AbstractOrderer):
         metadata: StateMetadata | None = None,  # noqa: ARG002
         init: AbstractResult | None = None,  # noqa: ARG002
         weights: FSzN | None = None,
+        position_errors: VectorComponents | None = None,
     ) -> OrderingResult:
-        """Order samples along the ridge of their weighted density."""
+        """Order samples along the ridge of their weighted density.
+
+        ``position_errors`` do not change the ridge; they are validated and
+        carried through on the result.
+        """
         check_matching_keys(positions=positions, velocities=velocities)
         # Any tracer, not only abstract ones: a grad tracer has a concrete value
         # yet still fails in NumPy, and velocities are checked too so the
@@ -181,6 +190,8 @@ class RidgeOrderer(AbstractOrderer):
         n = pts.shape[0]
         if weights is not None:
             weights = check_weights(weights, n)
+        if position_errors is not None:
+            position_errors = check_position_errors(position_errors, positions)
         w = np.ones(n) if weights is None else np.asarray(weights, dtype=float)
         opts: _RidgeOpts = {"k": self.k, "core": self.core, "trim": self.trim}
 
@@ -209,6 +220,7 @@ class RidgeOrderer(AbstractOrderer):
             backbone={c: jnp.asarray(backbone[:, i]) for i, c in enumerate(comps)},
             chord=jnp.asarray(chord),
             weights=weights,
+            position_errors=position_errors,
             velocity_aware=False,
         )
 

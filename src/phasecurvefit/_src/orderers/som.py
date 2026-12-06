@@ -36,6 +36,7 @@ from phasecurvefit._src.algorithm import StateMetadata
 from phasecurvefit._src.checks import (
     check_matching_keys,
     check_nan_policy,
+    check_position_errors,
     check_velocities,
     check_weights,
     value_error_if,
@@ -520,8 +521,12 @@ class SOMOrderer(AbstractOrderer):
         metadata: StateMetadata | None = None,  # noqa: ARG002
         init: AbstractResult | None = None,
         weights: FSzN | None = None,
+        position_errors: VectorComponents | None = None,
     ) -> OrderingResult:
         """Train a SOM and order the tracers by their chord parameter.
+
+        ``position_errors`` do not change the fit; they are validated and carried
+        through on the result.
 
         ``weights`` weigh each tracer in the batch-Kohonen update (``omega_n``
         in :func:`~phasecurvefit.som.fit`), so the prototypes follow the
@@ -534,6 +539,8 @@ class SOMOrderer(AbstractOrderer):
         n_obs = int(next(iter(full_q.values())).shape[0])
         if weights is not None:
             weights = check_weights(weights, n_obs)
+        if position_errors is not None:
+            position_errors = check_position_errors(position_errors, positions)
 
         # Working set: everything, or exactly what a prior stage visited.
         # Points a prior stage rejected as outliers stay rejected.
@@ -705,6 +712,7 @@ class SOMOrderer(AbstractOrderer):
             backbone=backbone_q,
             chord=chord_full,
             weights=weights,
+            position_errors=position_errors,
             # The *resolved* metric, not ``self.metric``: standalone it is
             # position-only, but chained after a velocity-aware stage it is
             # derived from ``init``. A stage after this one reads the flag off

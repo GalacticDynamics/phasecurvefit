@@ -7,6 +7,7 @@ is weighted by its inverse variance, so two parallel lines with errors 0.1 and
 0.4 give a centre line at ``0.4**-2 / (0.1**-2 + 0.4**-2)`` of the way across.
 """
 
+import dataclasses
 from typing import Any
 
 import jax
@@ -393,3 +394,117 @@ class TestFitTrack:
         assert ens.reference.track_range is not None
         gamma = jnp.linspace(*ens.reference.track_range, 5)
         assert ens.offsets(gamma).shape == (2, 5, 2)
+
+
+ORDERERS = [
+    pcf.orderers.MSTOrderer(),
+    pcf.orderers.LocalFlowOrderer(metric_scale=1.0),
+    pcf.orderers.SOMOrderer(n_prototypes=6),
+    pcf.orderers.RidgeOrderer(),
+    pcf.orderers.MSTOrderer() | pcf.orderers.SOMOrderer(n_prototypes=6),
+]
+
+
+class TestOrderCarriesErrors:
+    """``order()`` accepts position_errors, validates and carries them."""
+
+    @pytest.fixture
+    def curve(self, arc):
+        """Build a noiseless half-circle with unit-speed velocities, in order."""
+        return arc(n=40, unit_velocity=True, shuffle=False)
+
+    @pytest.fixture
+    def err(self):
+        """Build a 0.1 error on each of the 40 tracers, on both axes."""
+        return {"x": jnp.full(40, 0.1), "y": jnp.full(40, 0.1)}
+
+    @pytest.mark.parametrize("orderer", ORDERERS, ids=lambda o: type(o).__name__)
+    def test_result_carries_errors(self, curve, err, orderer):
+        """Every built-in orderer puts the errors on the result unchanged."""
+        res = pcf.order(curve.positions, curve.velocities, orderer, position_errors=err)
+        assert set(res.position_errors) == {"x", "y"}
+        assert bool(jnp.all(res.position_errors["x"] == err["x"]))
+
+    def test_default_pipeline_carries_errors(self, curve, err):
+        """The default pipeline (MST then SOM) carries them."""
+        res = pcf.order(curve.positions, curve.velocities, position_errors=err)
+        assert bool(jnp.all(res.position_errors["y"] == err["y"]))
+
+    def test_unset_by_default(self, curve):
+        """Without errors the result has none."""
+        res = pcf.order(curve.positions, curve.velocities)
+        assert res.position_errors is None
+
+    @pytest.mark.parametrize("orderer", ORDERERS, ids=lambda o: type(o).__name__)
+    def test_key_mismatch_raises(self, curve, err, orderer):
+        """Errors need the positions' keys."""
+        with pytest.raises(ValueError, match="same keys"):
+            pcf.order(
+                curve.positions,
+                curve.velocities,
+                orderer,
+                position_errors={"x": err["x"]},
+            )
+
+    def test_wrong_length_raises(self, curve):
+        """One error per tracer."""
+        bad = {"x": jnp.full(5, 0.1), "y": jnp.full(5, 0.1)}
+        with pytest.raises(ValueError, match="one error per"):
+            pcf.order(curve.positions, curve.velocities, position_errors=bad)
+
+    @pytest.mark.parametrize("value", [0.0, -1.0, float("nan")])
+    def test_nonpositive_raw_errors_raise(self, curve, err, value):
+        """A zero, negative or NaN raw error is rejected before any transform."""
+        bad = {"x": err["x"].at[3].set(value), "y": err["y"]}
+        with pytest.raises(ValueError, match="finite and positive"):
+            pcf.order(curve.positions, curve.velocities, position_errors=bad)
+
+    def test_custom_orderer_without_the_keyword_still_works(self, curve):
+        """An orderer predating position_errors is not handed the keyword."""
+
+        class Old(pcf.orderers.AbstractOrderer):
+            def order(self, positions, velocities, *, metadata=None, init=None):  # noqa: ARG002
+                return pcf.orderers.MSTOrderer().order(positions, velocities)
+
+        res = pcf.order(curve.positions, curve.velocities, Old())
+        assert res.position_errors is None
+
+    def test_train_autoencoder_reads_errors_from_the_result(
+        self, curve, err, fast_config
+    ):
+        """Errors on the result reach training, as weights do."""
+        res = pcf.order(curve.positions, curve.velocities, position_errors=err)
+        norm = pcf.nn.StandardScalerNormalizer(curve.positions, curve.velocities)
+        model = pcf.nn.PathAutoencoder.make(
+            normalizer=norm, gamma_range=res.gamma_range, key=jr.key(0)
+        )
+        _, _, with_errors = pcf.nn.train_autoencoder(
+            model, res, config=fast_config(), key=jr.key(1)
+        )
+        _, _, without = pcf.nn.train_autoencoder(
+            model,
+            dataclasses.replace(res, position_errors=None),
+            config=fast_config(),
+            key=jr.key(1),
+        )
+        assert not bool(jnp.allclose(with_errors, without))
+
+    def test_normalizer_without_error_support_raises_when_used(self):
+        """A normalizer predating errors still builds; using errors raises."""
+
+        class Old(pcf.nn.AbstractNormalizer):
+            def __init__(self, qs, ps):
+                pass
+
+            def transform(self, qs, ps):
+                raise NotImplementedError
+
+            def inverse_transform(self, qs, ps):
+                raise NotImplementedError
+
+            @property
+            def n_spatial_dims(self):
+                return 1
+
+        with pytest.raises(NotImplementedError, match="does not support"):
+            Old({}, {}).transform_position_errors({"x": jnp.ones(3)})

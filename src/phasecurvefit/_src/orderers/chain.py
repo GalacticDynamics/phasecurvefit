@@ -76,15 +76,18 @@ class ChainOrderer(AbstractOrderer):
         metadata: StateMetadata | None = None,
         init: AbstractResult | None = None,
         weights: Float[Array, " n_obs"] | None = None,
+        position_errors: VectorComponents | None = None,
     ) -> AbstractResult:
         """Run each stage in turn, feeding its result to the next as ``init``.
 
-        ``weights`` go to every stage.
+        ``weights`` and ``position_errors`` go to every stage.
         """
         # Omit ``weights`` when unset, so stages predating it still work.
         result = init
         for stage in self.stages:
             kw: _OrderKwargs = {} if weights is None else {"weights": weights}
+            if position_errors is not None:
+                kw["position_errors"] = position_errors
             # Omit ``init`` while there is none, so a stage written against
             # v0.3.1's ``order()`` still works as the head of a chain.
             if result is not None:

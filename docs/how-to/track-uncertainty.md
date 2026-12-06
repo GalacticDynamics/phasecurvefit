@@ -108,7 +108,9 @@ the positions. Both {func}`~phasecurvefit.fit_track` and
 error. With a {class}`~phasecurvefit.nn.MixtureMembershipConfig` the errors enter the
 likelihood, so the fitted width `model.width` is the width of the track itself, with
 the measurement error taken out. Without one, each position residual is weighted by
-its inverse variance.
+its inverse variance. `pcf.order` takes `position_errors` too and puts them on its
+result, so {func}`~phasecurvefit.nn.train_autoencoder` finds them there; the orderers
+do not use them yet.
 
 ```{code-cell} python
 err = {"x": jnp.full(200, 0.2), "y": jnp.full(200, 0.2)}

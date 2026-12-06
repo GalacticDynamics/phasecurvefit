@@ -33,11 +33,19 @@ class AbstractNormalizer(ReprMixin, metaclass=abc.ABCMeta):
     ) -> tuple[Float[Array, "N D"], Float[Array, "N D"]]:
         """Transform the data using the fitted normalizer."""
 
-    @abc.abstractmethod
     def transform_position_errors(
         self, errors: VectorComponents
     ) -> Float[Array, "N D"]:
-        """Rescale position errors to the normalized frame (no centering)."""
+        """Rescale position errors to the normalized frame (no centering).
+
+        Not abstract, so a normalizer written before position errors existed
+        still works; it only fails when errors are actually given.
+        """
+        msg = (
+            f"{type(self).__name__} does not support position errors; "
+            "implement `transform_position_errors`."
+        )
+        raise NotImplementedError(msg)
 
     @abc.abstractmethod
     def inverse_transform(

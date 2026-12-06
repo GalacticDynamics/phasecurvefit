@@ -4,6 +4,7 @@ __all__: tuple[str, ...] = (
     "check_errors",
     "check_matching_keys",
     "check_nan_policy",
+    "check_position_errors",
     "check_velocities",
     "check_weights",
     "value_error_if",
@@ -120,6 +121,38 @@ def check_weights(
         w, ~jnp.any(w > 0), "weights must have at least one positive entry."
     )
     return w if dtype is None else w.astype(dtype)
+
+
+def check_position_errors[E: Mapping[str, object]](
+    errors: E, positions: Mapping[str, object], /
+) -> E:
+    """Validate raw per-tracer position errors against the positions.
+
+    ``errors`` must have the positions' keys, one entry per tracer, and be
+    finite and strictly positive. The values may be arrays or Quantities and are
+    returned unchanged, so every consumer converts them in its own frame.
+    """
+    if set(errors) != set(positions):
+        msg = (
+            "position_errors needs the same keys as the positions: "
+            f"{sorted(positions)}, got {sorted(errors)}."
+        )
+        raise ValueError(msg)
+    for key, err in errors.items():
+        (leaf,) = jax.tree.leaves(err)
+        n = jnp.shape(jax.tree.leaves(positions[key])[0])
+        if jnp.shape(leaf) != n:
+            msg = (
+                f"position_errors[{key!r}] must have shape {n}, one error per "
+                f"tracer; got {jnp.shape(leaf)}."
+            )
+            raise ValueError(msg)
+        value_error_if(
+            leaf,
+            ~jnp.all(jnp.isfinite(leaf) & (leaf > 0)),
+            "position_errors must be finite and positive.",
+        )
+    return errors
 
 
 def check_errors(errors: object, shape: tuple[int, int], /) -> jax.Array:

@@ -74,6 +74,12 @@ class OrderingResult(AbstractResult):
         it is the natural affine parameter for a downstream fit. ``None`` when
         the orderer does not provide one, in which case consumers fall back to
         index-uniform spacing.
+    position_errors : dict[str, Array] | None
+        Per-tracer 1-sigma position errors, as passed to ``order()``: a dict with
+        the positions' keys, in their units. ``None`` (default) means none were
+        given. No orderer uses them yet; they are carried so that
+        :func:`~phasecurvefit.nn.train_autoencoder` picks them up from the result,
+        as it does ``weights``.
     weights : Float[Array, " n_obs"] | None
         Per-observation weights, in **input order**, as passed to ``order()``.
         ``None`` (default) means every observation counts equally. Orderers
@@ -188,6 +194,7 @@ class OrderingResult(AbstractResult):
     backbone_size: ISz0 | None = None
     chord: FSzN | None = None
     weights: FSzN | None = None
+    position_errors: VectorComponents | None = None
 
     def __check_init__(self) -> None:
         """Reject a degenerate ``gamma_range`` (its width divides in ``__call__``)."""

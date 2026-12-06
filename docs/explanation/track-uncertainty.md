@@ -124,9 +124,13 @@ track at $0.4^{-2} / (0.1^{-2} + 0.4^{-2})$ of the way across, close to the more
 precise line. The weights are rescaled to a mean of 1, so the loss keeps its scale,
 and the result is a relative weighting and not a likelihood.
 
-The errors enter only the final, joint phase of training. The ordering from the MST
-and SOM does not use them, and neither does the velocity-alignment term, so errors on
-the velocities are not used. The errors are taken as independent and Gaussian on each
+The errors enter only the final, joint phase of training. The MST and SOM orderers
+accept them, check them and carry them on the result, but do not use them yet, and
+neither does the velocity-alignment term, so errors on the velocities are not used.
+The two ways of using them also mean different things. With the mixture the errors are
+absolute, added in quadrature to the width. Without it they are only relative, because
+the weights are rescaled to a mean of 1, so do not read the scale of those errors
+into the fit. The errors are taken as independent and Gaussian on each
 axis. A correlated error would need a covariance for each tracer.
 
 ## Why repeated samples are passed as rows

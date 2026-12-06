@@ -136,6 +136,7 @@ def fit_track(
         velocities,
         metadata=metadata,
         weights=weights,
+        position_errors=position_errors,
         n_prototypes=n_prototypes,
         outlier_mixture=outlier_mixture,
     )
@@ -147,7 +148,6 @@ def fit_track(
         model,
         ordering_result,
         config=training_config,
-        position_errors=position_errors,
         key=key_train,
     )
     return ordering_result, autoencoder_result, losses
