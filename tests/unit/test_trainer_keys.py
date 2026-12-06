@@ -4,6 +4,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+
 from jaxmore.nn import masked_mean
 
 from phasecurvefit._src.nn.trainer import EqxScanTrainer, PhaseConfig, eqx_step
