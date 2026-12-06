@@ -1563,7 +1563,7 @@ class TestVelocityAlignmentLoss:
         ["swap", "shear", "periodic"],
     )
     def test_frame_rejects_what_a_second_difference_misses(self, name):
-        """Affine-but-mixing and nonlinear-but-zero-on-the-diagonal maps are rejected."""
+        """Maps that mix components, or vanish on the integer diagonal, are rejected."""
         x = jnp.arange(5.0)
         pos, vel = {"x": x, "y": 3 * x}, {"x": x, "y": 3 * x}
         maps = {

@@ -480,14 +480,14 @@ def _unit_rows(x: Float[Array, "N D"], /) -> Float[Array, "N D"]:
 _AFFINE_RTOL = 64
 
 
-def _affine_probe_points(D: int, /) -> Float[Array, "3 D"]:
+def _affine_probe_points(n_dim: int, /) -> Float[Array, "3 D"]:
     """Three standardized points to read the map's Jacobian at.
 
     The origin, and two points whose components differ and are not integers, so a
     nonlinearity that vanishes on the integer diagonal is still seen.
     """
-    v = 0.6 + 0.37 * jnp.arange(D, dtype=float)
-    return jnp.stack([jnp.zeros(D), v, -2.3 * v])
+    v = 0.6 + 0.37 * jnp.arange(n_dim, dtype=float)
+    return jnp.stack([jnp.zeros(n_dim), v, -2.3 * v])
 
 
 def _check_affine(name: str, jac: Float[Array, "3 D D"], /) -> Float[Array, "3 D D"]:
