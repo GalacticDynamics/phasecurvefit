@@ -1,7 +1,7 @@
 # Outlier rejection with a mixture model
 
 The autoencoder's default membership is bad at finding outliers. Stars that are
-plainly not on the stream survive as members, and because they survive they pull the
+plainly not on the track survive as members, and because they survive they pull the
 fitted track towards themselves, worst at the ends, where there is least data to hold
 it in place. This page explains why, and how modelling the background fixes it.
 [](../how-to/outliers.md) shows how to turn it on.
@@ -27,7 +27,7 @@ and training longer does not fix it.
 
 The negatives are drawn uniformly from the bounding box of positions and velocities. A
 uniform draw in that box almost never has a plausible pairing of position and velocity,
-because real stream stars have tightly correlated $(x, v)$. So the classifier reaches a
+because real stars on the track have tightly correlated $(x, v)$. So the classifier reaches a
 low loss by learning a coarse boundary around correlated $(x, v)$, and never has to
 resolve the structure across the track, which is where outliers are found.
 
@@ -45,7 +45,7 @@ nothing.
 ## Modelling the background
 
 Instead of classifying, the mixture model describes the data. Following Hogg, Bovy &
-Lang (2010), §3, each star comes either from the stream or from a smooth background:
+Lang (2010), §3, each star comes either from the track or from a smooth background:
 
 $$
 \mathcal{L}_n = \pi_n \, \mathcal{N}\!\left(q_n \,;\, x_\theta(\gamma_n),\,
@@ -58,7 +58,7 @@ and training minimizes $-\sum_n \log \mathcal{L}_n$.
 - $\pi_n$ is the encoder's membership output. It plays the role of $1 - P_b$ in Hogg
   et al., except that a network predicts a weight for each star instead of one global
   fraction of bad data.
-- $\mathcal{N}(\cdot)$ is the stream: a Gaussian of width $\sigma(\gamma)$ about the
+- $\mathcal{N}(\cdot)$ is the track: a Gaussian of width $\sigma(\gamma)$ about the
   decoded track.
 - $\rho_{\mathrm{bg}}$ is a flat background density over the field. Hogg et al. use a
   broad Gaussian; a uniform density is the natural analogue when the field is a bounded
@@ -88,7 +88,7 @@ Each is closed off by a schedule. A third failure, from the encoder, is covered 
 the next section.
 
 **Width inflation.** If a few outliers sit only a few widths off the track, the
-likelihood prefers to widen the stream to include them over lowering their $\pi_n$, so
+likelihood prefers to widen the track to include them over lowering their $\pi_n$, so
 more training does not help. `sigma_ceiling` caps the width with a ceiling that shrinks
 during training. Early on, while the track is still poor, everything should look like a
 member. As the track sharpens, the ceiling tightens and stars that stay far from it are
@@ -97,7 +97,7 @@ it.
 
 **Membership collapse.** At the start the decoded track is meaningless, so every star
 has a large residual, and the cheapest move is to call the whole dataset background,
-$\pi_n \to 0$. Once $\pi_n = 0$ the stream component carries no weight, no gradient
+$\pi_n \to 0$. Once $\pi_n = 0$ the track component carries no weight, no gradient
 reaches the decoder, the track drifts, residuals grow, and $\pi$ stays at zero. With
 outliers 20 widths away, a mixture without a warm-up pushed the median member residual
 to about 8, against a true width of 0.15, and rejected all 400 genuine members
@@ -111,7 +111,7 @@ to the track.
 
 A third failure comes from the encoder. If it keeps training while the mixture is
 fitted, $\gamma$ can move under the track during the warm-up, before the width and
-the membership have settled. The track then drifts off the stream, and once the
+the membership have settled. The fitted track then drifts off the data, and once the
 warm-up ends the fit calls every star background. On the outlier tutorial's data,
 ordered with the default pipeline, this happened on 3 of 5 training seeds, measured with v0.4.
 

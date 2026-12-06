@@ -970,7 +970,7 @@ MST backbone refined by a SOM; <code class="docutils literal notranslate"><span 
 <a class="reference internal" href="#phasecurvefit.orderers.default_pipeline" title="phasecurvefit.orderers.default_pipeline"><code class="xref py py-func docutils literal notranslate"><span class="pre">default_pipeline()</span></code></a>: an MST backbone ordering
 refined by a SOM (<code class="docutils literal notranslate"><span class="pre">MSTOrderer()</span> <span class="pre">|</span> <span class="pre">SOMOrderer()</span></code>), falling back to the MST
 alone when there are too few tracers for the SOM, and bridging any gap in the
-stream rather than dropping a side of it. It takes no <code class="docutils literal notranslate"><span class="pre">init</span></code> (a
+path rather than dropping a side of it. It takes no <code class="docutils literal notranslate"><span class="pre">init</span></code> (a
 <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> says so). Pass any
 <a class="reference internal" href="#phasecurvefit.orderers.AbstractOrderer" title="phasecurvefit.orderers.AbstractOrderer"><code class="xref py py-class docutils literal notranslate"><span class="pre">AbstractOrderer</span></code></a> – e.g.
 <code class="docutils literal notranslate"><span class="pre">LocalFlowOrderer()</span></code> for the velocity-following walk – to select a
@@ -1028,7 +1028,7 @@ carries them on to <a class="reference internal" href="#phasecurvefit.nn.train_a
 <p>Chains an MST backbone ordering with a SOM refinement stage –
 <code class="docutils literal notranslate"><span class="pre">MSTOrderer(...)</span> <span class="pre">|</span> <span class="pre">SOMOrderer(n_prototypes=n_prototypes,</span> <span class="pre">**som_kwargs)</span></code>.
 This is what <a class="reference internal" href="#phasecurvefit.order" title="phasecurvefit.order"><code class="xref py py-func docutils literal notranslate"><span class="pre">order()</span></code></a> runs when it is given no
-<code class="docutils literal notranslate"><span class="pre">orderer</span></code>. The MST needs no progenitor or start index and orders a stream
+<code class="docutils literal notranslate"><span class="pre">orderer</span></code>. The MST needs no progenitor or start index and orders a track
 tip to tip, including near-closed loops whose velocity field reverses; the
 SOM’s prototypes then average over many tracers, so the final backbone is
 far less sensitive to local noise than the MST’s individual graph edges. See
@@ -1038,10 +1038,10 @@ nothing, not to be tuned: <code class="docutils literal notranslate"><span class
 absolute length, which severs every edge of a sparse or large-scale
 dataset), <code class="docutils literal notranslate"><span class="pre">velocity_factor=30</span></code> (an edge between tracers moving in
 different directions costs up to 60 median kNN edge lengths more, so where a
-stream crosses itself the tree crosses straight over instead of turning
+path crosses itself the tree crosses straight over instead of turning
 onto the other branch), <code class="docutils literal notranslate"><span class="pre">orient_by_velocity=True</span></code> (so <code class="docutils literal notranslate"><span class="pre">gamma</span></code> increases
 along the flow rather than in an arbitrary tip-to-tip direction), and
-<code class="docutils literal notranslate"><span class="pre">on_disconnected=&quot;connect&quot;</span></code> (a gap in the stream splits the neighbour
+<code class="docutils literal notranslate"><span class="pre">on_disconnected=&quot;connect&quot;</span></code> (a gap in the track splits the neighbour
 graph; the pieces are joined along their shortest links instead of keeping
 only the largest). Because the MST used velocities, the SOM does too (see
 <a class="reference internal" href="#phasecurvefit.orderers.SOMOrderer" title="phasecurvefit.orderers.SOMOrderer"><code class="xref py py-class docutils literal notranslate"><span class="pre">SOMOrderer</span></code></a>). For anything else – a finite
@@ -1128,7 +1128,7 @@ carries them on to <a class="reference internal" href="#phasecurvefit.nn.train_a
 <a class="reference internal" href="#phasecurvefit.orderers.default_pipeline" title="phasecurvefit.orderers.default_pipeline"><code class="xref py py-func docutils literal notranslate"><span class="pre">default_pipeline()</span></code></a>, which then leaves out
 of the ordering any tracer the curve-or-background mixture calls
 background. The encoder learns those tracers as non-members, so the
-track does not bend out to reach interlopers at the stream’s tips.
+track does not bend out to reach interlopers at the track’s tips.
 Defaults to <code class="docutils literal notranslate"><span class="pre">SOMMixture()</span></code>. A fit that calls most tracers background,
 as it does when they fill their own bounding box like a mask’s pixels,
 keeps them all. <code class="docutils literal notranslate"><span class="pre">None</span></code> keeps every tracer in the ordering. With fewer
@@ -1663,7 +1663,7 @@ that ran through them and can fragment an arm; raise <code class="docutils liter
 <li><p><strong>orient_by_velocity</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">bool</span></code></a></span>) – Mechanism 3. If <code class="docutils literal notranslate"><span class="pre">True</span></code>, flip the ordering so <code class="docutils literal notranslate"><span class="pre">gamma</span></code> increases along
 the mean velocity.</p></li>
 <li><p><strong>on_disconnected</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Literal" title="(in Python v3.15)"><code class="xref py py-data docutils literal notranslate"><span class="pre">Literal</span></code></a>[<code class="docutils literal notranslate"><span class="pre">'raise'</span></code>, <code class="docutils literal notranslate"><span class="pre">'warn'</span></code>, <code class="docutils literal notranslate"><span class="pre">'largest'</span></code>, <code class="docutils literal notranslate"><span class="pre">'connect'</span></code>]</span>) – Policy when the graph splits into multiple components (a gap in the
-stream, or a <code class="docutils literal notranslate"><span class="pre">jump_cap</span></code>/<code class="docutils literal notranslate"><span class="pre">sever_cos_threshold</span></code> that is too tight):
+path, or a <code class="docutils literal notranslate"><span class="pre">jump_cap</span></code>/<code class="docutils literal notranslate"><span class="pre">sever_cos_threshold</span></code> that is too tight):
 <code class="docutils literal notranslate"><span class="pre">&quot;raise&quot;</span></code> (default), <code class="docutils literal notranslate"><span class="pre">&quot;warn&quot;</span></code> (order the largest component, warn,
 leave the rest unvisited), <code class="docutils literal notranslate"><span class="pre">&quot;largest&quot;</span></code> (same, silently), or
 <code class="docutils literal notranslate"><span class="pre">&quot;connect&quot;</span></code> (join the pieces along their shortest links and order
@@ -1677,7 +1677,7 @@ longer than <code class="docutils literal notranslate"><span class="pre">median<
 (never shorter than twice the median), split off the small components
 this isolates, and repeat (see <code class="docutils literal notranslate"><span class="pre">edge_clip_max_iters</span></code>). Interlopers the
 MST threads in along one long edge fall away and are left unvisited
-(<code class="docutils literal notranslate"><span class="pre">indices</span> <span class="pre">==</span> <span class="pre">-1</span></code>); the rest of the stream is kept and reconnected
+(<code class="docutils literal notranslate"><span class="pre">indices</span> <span class="pre">==</span> <span class="pre">-1</span></code>); the rest of the track is kept and reconnected
 (bridged again under <code class="docutils literal notranslate"><span class="pre">on_disconnected=&quot;connect&quot;</span></code> if a rejected
 interloper was what joined two pieces; otherwise the largest is kept), so a
 sparse but continuous tail is not rejected. <code class="docutils literal notranslate"><span class="pre">None</span></code> (default) disables
@@ -2143,7 +2143,7 @@ the metric rather than here.</p>
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>bandwidth</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">float</span></code></a> | <code class="xref py py-class docutils literal notranslate"><span class="pre">Float[Array,</span> <span class="pre">'']</span></code> | <a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></a></span>) – Width of the Gaussian kernel for the density estimate, in position
-units: roughly the half-width of the stream. Too small and the ridge
+units: roughly the half-width of the track. Too small and the ridge
 follows noise or pixel structure; too large and it cuts bends.
 <code class="docutils literal notranslate"><span class="pre">None</span></code> (default) estimates it from the data. It starts at a tenth of
 the data’s extent, finds the backbone, sets the bandwidth to the
@@ -2163,7 +2163,7 @@ fraction of its median.</p></li>
 the core starts at its far corner, off the ridge, and a uniform image’s
 round caps hold more density than a blurred line’s ends, so <code class="docutils literal notranslate"><span class="pre">trim</span></code> stops
 a little past them. A higher <code class="docutils literal notranslate"><span class="pre">core</span></code> narrows the core around the ridge,
-but too high a value splits it at any gap in the stream, and then the
+but too high a value splits it at any gap in the track, and then the
 backbone covers only one side of the gap.</p>
 <p>Past 10 000 samples the backbone is found on a random subsample of 10 000
 with positive weight (fixed seed), and every sample is then projected
@@ -3843,7 +3843,7 @@ between the visited tracers in walk order, over
 <em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">phasecurvefit.nn.</span></span><span class="sig-name descname"><span class="pre">PathAutoencoder</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">encoder</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#phasecurvefit.nn.OrderingNet" title="phasecurvefit._src.nn.order_net.OrderingNet"><span class="pre">OrderingNet</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">decoder</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#phasecurvefit.nn.AbstractTrackNet" title="phasecurvefit._src.nn.track_net.AbstractTrackNet"><span class="pre">AbstractTrackNet</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">normalizer</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#phasecurvefit.nn.AbstractNormalizer" title="phasecurvefit._src.nn.normalize.AbstractNormalizer"><span class="pre">AbstractNormalizer</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">width</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#phasecurvefit.nn.WidthNet" title="phasecurvefit._src.nn.membership.WidthNet"><span class="pre">WidthNet</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.PathAutoencoder" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#phasecurvefit.nn.AbstractAutoencoder" title="phasecurvefit._src.nn.abstractautoencoder.AbstractAutoencoder"><code class="xref py py-class docutils literal notranslate"><span class="pre">AbstractAutoencoder</span></code></a></p>
 <p>Autoencoder combining OrderingNet and TrackNet.</p>
-<p>This autoencoder is trained to assign $gamma$ values to stream tracers
+<p>This autoencoder is trained to assign $gamma$ values to tracers
 that were skipped by the phase-flow walk algorithm. It consists of two
 parts:</p>
 <ol class="arabic simple">
@@ -3881,7 +3881,7 @@ from the ordering parameter.</p></li>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="phasecurvefit.nn.PathAutoencoder.width">
 <span class="sig-name descname"><span class="pre">width</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference internal" href="#phasecurvefit.nn.WidthNet" title="phasecurvefit._src.nn.membership.WidthNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">WidthNet</span></code></a> <span class="pre">|</span> <a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#phasecurvefit.nn.PathAutoencoder.width" title="Link to this definition">#</a></dt>
-<dd><p>Foreground half-width $sigma(gamma)$ (e.g. a stream’s), or None.</p>
+<dd><p>Foreground half-width $sigma(gamma)$ (e.g. a track’s), or None.</p>
 <p>Present only when the autoencoder was trained with mixture-model membership
 (see <cite>MixtureMembershipConfig</cite>). It is kept on the model because it is needed
 at <em>inference</em> to turn the encoder’s prior membership $pi$ into a calibrated
@@ -3972,8 +3972,8 @@ range.</p></li>
 <p>Interpolation network:$(x, v) ;mapsto; (gamma, p),$.</p>
 <p>This network takes N-D phase-space coordinates and outputs:</p>
 <ul class="simple">
-<li><p>$gamma in [0, 1]$: The ordering parameter along the stream</p></li>
-<li><p>$p in [0, 1]$: The membership probability (1 = likely stream member)</p></li>
+<li><p>$gamma in [0, 1]$: The ordering parameter along the track</p></li>
+<li><p>$p in [0, 1]$: The membership probability (1 = likely track member)</p></li>
 </ul>
 <p>The architecture follows Appendix B.3 of Nibauer et al. (2022).</p>
 <p>Uses scan-over-layers for improved compilation speed. See:
@@ -4036,7 +4036,7 @@ heads.  For example, <cite>depth=2</cite> results in an network with layers:</p>
 <em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">phasecurvefit.nn.</span></span><span class="sig-name descname"><span class="pre">TrackNet</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">out_size</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">3</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">width_size</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">100</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">depth</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">3</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Key</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">''</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">UInt32</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'2'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">UInt32</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'4'</span></span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.TrackNet" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#phasecurvefit.nn.AbstractTrackNet" title="phasecurvefit._src.nn.track_net.AbstractTrackNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">AbstractTrackNet</span></code></a></p>
 <p>Param-Net (decoder): maps $gamma to$ position (x, y, z).</p>
-<p>This network reconstructs the stream track position from the ordering
+<p>This network reconstructs the track position from the ordering
 parameter $gamma$. It serves as the second half of the autoencoder.</p>
 <p>The architecture follows Appendix B.1 of Nibauer et al. (2022).</p>
 <p>Uses scan-over-layers for improved compilation speed. See:
@@ -4122,7 +4122,7 @@ speed.</p></li>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="phasecurvefit.nn.TrainingConfig.member_threshold">
 <span class="sig-name descname"><span class="pre">member_threshold</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">float</span></code></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0.5</span></em><a class="headerlink" href="#phasecurvefit.nn.TrainingConfig.member_threshold" title="Link to this definition">#</a></dt>
-<dd><p>Membership p &gt; threshold for identifying stream members.</p>
+<dd><p>Membership p &gt; threshold for identifying track members.</p>
 </dd></dl>
 
 <dl class="py attribute">
@@ -4181,7 +4181,7 @@ otherwise; see <cite>EncoderDecoderTrainingConfig.freeze_encoder</cite>.</p>
 <dd><p>Opt in to mixture-model membership (outlier rejection).</p>
 <p><code class="docutils literal notranslate"><span class="pre">None</span></code> (the default) keeps the classifier-style membership path, whose
 velocity term changed in v0.5 (see the v0.4 to v0.5 migration guide). Supply a
-<cite>MixtureMembershipConfig</cite> to model the field as a stream + background mixture
+<cite>MixtureMembershipConfig</cite> to model the field as a foreground + background mixture
 (Hogg, Bovy &amp; Lang 2010, §3) so that membership is a calibrated posterior
 driven by the distance from the fitted track.</p>
 <p>Applies to phase 3 (joint encoder+decoder training), which is where the
@@ -4722,7 +4722,7 @@ query $gamma$, the decoder:</p>
 <code class="docutils literal notranslate"><span class="pre">empty_window</span></code>: NaN (default) or the mean of the nearest member(s)
 in $gamma$.</p>
 <p>This provides a simple, non-parametric alternative to training a neural
-network decoder. It works well when the stream is smooth and well-sampled.</p>
+network decoder. It works well when the track is smooth and well-sampled.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -4860,8 +4860,8 @@ $gamma$ in it, including every tracer’s own.</p></li>
 <code class="docutils literal notranslate"><span class="pre">result(jnp.linspace(*result.track_range,</span> <span class="pre">n))</span></code>. Each end is where
 the weighted number of member tracers per unit length along the track
 falls below half its value just inside, so faint tracers past the end
-of a stream – the blurred tail of a density field – don’t carry the
-track past the end, while a stream that narrows or fades keeps its
+of a track – the blurred tail of a density field – don’t carry the
+track past the end, while a track that narrows or fades keeps its
 ends. Within <code class="docutils literal notranslate"><span class="pre">gamma_range</span></code>. <code class="docutils literal notranslate"><span class="pre">None</span></code> for a result built by hand;
 training sets it.</p></li>
 <li><p><strong>gamma</strong> (<em>FSzN</em>) – Ordering parameters for all tracers.</p></li>
@@ -5162,7 +5162,7 @@ position and velocity dictionaries, then uses them to scale data during
 coordinates. Uses the ordering from the walk algorithm as supervision.</p>
 <p><strong>Phase 2 (TrackNet/Decoder)</strong>: Trains the decoder, with the encoder
 frozen, to reproduce a running mean of member positions as a function of
-$gamma$. Uses the trained encoder to filter stream members based on the
+$gamma$. Uses the trained encoder to filter track members based on the
 membership probability threshold.</p>
 <p><strong>Phase 3 (joint)</strong>: Trains encoder and decoder together on spatial
 reconstruction plus velocity alignment, with the velocity weight ramped
@@ -5315,7 +5315,7 @@ skipped by phase-flow walk) and returns a complete ordering.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="phasecurvefit.nn.train_ordering_net">
 <span class="sig-prename descclassname"><span class="pre">phasecurvefit.nn.</span></span><span class="sig-name descname"><span class="pre">train_ordering_net</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#phasecurvefit.nn.OrderingNet" title="phasecurvefit._src.nn.order_net.OrderingNet"><span class="pre">OrderingNet</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">all_ws</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N</span> <span class="pre">TwoF'</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ordering_indices</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Int</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#phasecurvefit.nn.OrderingTrainingConfig" title="phasecurvefit._src.nn.order_net.OrderingTrainingConfig"><span class="pre">OrderingTrainingConfig</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">chord</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">weights</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Key</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">''</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">UInt32</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'2'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">UInt32</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'4'</span></span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.train_ordering_net" title="Link to this definition">#</a></dt>
-<dd><p>Train the interpolation network on ordered stream tracers.</p>
+<dd><p>Train the interpolation network on ordered tracers.</p>
 <p>This implementation uses lax.scan for efficient batching and supports Orbax
 checkpointing. The training follows the pattern from the original
 autoencoder for maximum performance.</p>
@@ -5367,9 +5367,9 @@ spacing in $gamma$.</p></li>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>gamma_true</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>N</em><em>,</em><em>)</em>) – True $gamma$ values for ordered stream tracers.</p></li>
+<li><p><strong>gamma_true</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>N</em><em>,</em><em>)</em>) – True $gamma$ values for ordered tracers.</p></li>
 <li><p><strong>gamma_pred</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>N</em><em>,</em><em>)</em>) – Predicted $gamma$ values from the interpolation network.</p></li>
-<li><p><strong>prob_pred_ordered</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>N</em><em>,</em><em>)</em>) – Predicted membership probabilities for ordered stream tracers.
+<li><p><strong>prob_pred_ordered</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>N</em><em>,</em><em>)</em>) – Predicted membership probabilities for ordered tracers.
 Should be pushed toward 1.</p></li>
 <li><p><strong>prob_pred_random</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>M</em><em>,</em><em>)</em>) – Predicted membership probabilities for random phase-space samples.
 Should be pushed toward 0.</p></li>
@@ -5411,8 +5411,8 @@ velocity term changed in v0.5.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Variables<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>sigma_init</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Stream half-width the <cite>WidthNet</cite> is initialised to predict. Set it
-to your best guess at the stream width, in the <em>normalised</em> coordinates
+<li><p><strong>sigma_init</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Track half-width the <cite>WidthNet</cite> is initialised to predict. Set it
+to your best guess at the track width, in the <em>normalised</em> coordinates
 the networks see (<cite>StandardScalerNormalizer</cite> makes this roughly “in units
 of the field’s standard deviation”).</p></li>
 <li><p><strong>sigma_min</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Hard floor on the width, guarding the collapse-onto-a-single-star
@@ -5455,7 +5455,7 @@ tangent. Set to 0 to disable the velocity term entirely.</p></li>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">phasecurvefit</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pcf</span>
 </pre></div>
 </div>
-<p>Enable outlier rejection with a stream you expect to be ~0.1 wide:</p>
+<p>Enable outlier rejection with a track you expect to be ~0.1 wide:</p>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="n">membership</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">MixtureMembershipConfig</span><span class="p">(</span>
 <span class="gp">... </span>    <span class="n">sigma_init</span><span class="o">=</span><span class="mf">0.1</span><span class="p">,</span> <span class="n">sigma_ceiling</span><span class="o">=</span><span class="p">(</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">)</span>
 <span class="gp">... </span><span class="p">)</span>
@@ -5569,7 +5569,7 @@ is typically narrow near the progenitor and fans out towards the tidal
 tails; the same is true of many curved distributions. A single scalar $sigma$
 forces one compromise, which is both a worse fit and – more importantly –
 a worse <em>outlier detector</em>, because the compromise width is too generous
-wherever the stream is genuinely thin.</p>
+wherever the track is genuinely thin.</p>
 <p>This is a small MLP $gamma mapsto log sigma_{mathrm{raw}}(gamma)$,
 exponentiated to guarantee positivity and then capped from above by an
 annealing ceiling (see <cite>sigma_ceiling</cite>):</p>
@@ -5588,10 +5588,10 @@ diverges.</p>
 <li><p><strong>width_size</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Hidden-layer size and number of hidden layers of the MLP.</p></li>
 <li><p><strong>depth</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Hidden-layer size and number of hidden layers of the MLP.</p></li>
 <li><p><strong>sigma_init</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Width the network is initialised to predict, everywhere. Choose
-something comparable to the expected stream width; it only sets the
+something comparable to the expected track width; it only sets the
 starting point.</p></li>
 <li><p><strong>sigma_min</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Hard floor on the returned width. Guards the collapse-onto-a-star
-degeneracy. Should be well below the true stream width (e.g. the
+degeneracy. Should be well below the true track width (e.g. the
 typical positional uncertainty).</p></li>
 <li><p><strong>sigma_max</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em> | </em><em>None</em>) – Cap on the returned width when the call gives no <code class="docutils literal notranslate"><span class="pre">ceiling</span></code>. Training
 sets it to the last value of <cite>sigma_ceiling</cite>, so that a trained model
@@ -5658,7 +5658,7 @@ reports the width training ended with. <code class="docutils literal notranslate
 <dt class="sig sig-object py" id="phasecurvefit.nn.posterior_membership">
 <span class="sig-prename descclassname"><span class="pre">phasecurvefit.nn.</span></span><span class="sig-name descname"><span class="pre">posterior_membership</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#phasecurvefit.nn.PathAutoencoder" title="phasecurvefit._src.nn.autoencoder.PathAutoencoder"><span class="pre">PathAutoencoder</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">ws</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N</span> <span class="pre">TwoF'</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">background_density</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Key</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">''</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">UInt32</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'2'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">UInt32</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'4'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.posterior_membership" title="Link to this definition">#</a></dt>
 <dd><p>Posterior probability that each point belongs to the foreground component.</p>
-<p>The foreground is whatever the model fits a track through – a stream is the
+<p>The foreground is whatever the model fits a track through – a track is the
 running example. This is the number you want when deciding which points are
 members. It is
 <strong>not</strong> the encoder’s raw <code class="docutils literal notranslate"><span class="pre">prob</span></code> output: that is only the <em>prior</em> $pi_n$,
@@ -5702,7 +5702,7 @@ it as a weight – Hogg et al. recommend the latter.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="phasecurvefit.nn.mixture_membership_loss">
 <span class="sig-prename descclassname"><span class="pre">phasecurvefit.nn.</span></span><span class="sig-name descname"><span class="pre">mixture_membership_loss</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">qs_meas</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N</span> <span class="pre">D'</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">qs_pred</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N</span> <span class="pre">D'</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">prob</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sigma</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mask</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Bool</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">log_bg_density</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">rampup</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">''</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">weights</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.mixture_membership_loss" title="Link to this definition">#</a></dt>
-<dd><p>Negative log-likelihood of the stream/background mixture.</p>
+<dd><p>Negative log-likelihood of the foreground/background mixture.</p>
 <p>Implements the “mixture” model of Hogg, Bovy &amp; Lang (2010), §3, with the
 bad-data fraction amortised into a per-star, network-predicted $pi_n$:</p>
 <div class="math notranslate nohighlight">
@@ -5723,7 +5723,7 @@ and in a low-density corner – does not underflow to <code class="docutils lite
 <li><p><strong>qs_meas</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>N</em><em>, </em><em>D</em><em>)</em>) – Observed positions.</p></li>
 <li><p><strong>qs_pred</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>N</em><em>, </em><em>D</em><em>)</em>) – Decoded track positions, $x_{theta}(gamma_n)$.</p></li>
 <li><p><strong>prob</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>N</em><em>,</em><em>)</em>) – Encoder membership output $pi_n$, in [0, 1].</p></li>
-<li><p><strong>sigma</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>N</em><em>,</em><em>)</em>) – Stream half-width at each star’s $gamma$. Must be positive.</p></li>
+<li><p><strong>sigma</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>N</em><em>,</em><em>)</em>) – Track half-width at each star’s $gamma$. Must be positive.</p></li>
 <li><p><strong>mask</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>N</em><em>,</em><em>)</em>) – True for real, usable stars; False for padding or ignorable rows. Only
 masked-in stars contribute.</p></li>
 <li><p><strong>log_bg_density</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – $log rho_{mathrm{bg}}$; see <cite>uniform_background_density</cite>.</p></li>
@@ -5785,7 +5785,7 @@ on-track stars get responsibility ~1 and the outlier ~0:</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="phasecurvefit.nn.membership_responsibility">
 <span class="sig-prename descclassname"><span class="pre">phasecurvefit.nn.</span></span><span class="sig-name descname"><span class="pre">membership_responsibility</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">prob</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">r2</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sigma</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">log_bg_density</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">''</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_dims</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.membership_responsibility" title="Link to this definition">#</a></dt>
-<dd><p>Posterior probability that each star is a stream member.</p>
+<dd><p>Posterior probability that each star is a track member.</p>
 <p>This is the E-step of the mixture model: given the current track, width, and
 prior membership $pi_n$, the <em>posterior</em> membership of star $n$ is</p>
 <div class="math notranslate nohighlight">
@@ -5804,7 +5804,7 @@ is only its prior.</p>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>prob</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>N</em><em>,</em><em>)</em>) – Encoder membership output $pi_n$, in [0, 1].</p></li>
 <li><p><strong>r2</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>N</em><em>,</em><em>)</em>) – Squared residual $lVert q_n - x_{theta}(gamma_n) rVert^2$.</p></li>
-<li><p><strong>sigma</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>N</em><em>,</em><em>)</em>) – Stream half-width at each star’s $gamma$.</p></li>
+<li><p><strong>sigma</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>N</em><em>,</em><em>)</em>) – Track half-width at each star’s $gamma$.</p></li>
 <li><p><strong>log_bg_density</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – $log rho_{mathrm{bg}}$.</p></li>
 <li><p><strong>n_dims</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Spatial dimensionality $D$.</p></li>
 </ul>
@@ -5838,14 +5838,14 @@ member; one far away is confidently not:</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="phasecurvefit.nn.sigma_ceiling">
 <span class="sig-prename descclassname"><span class="pre">phasecurvefit.nn.</span></span><span class="sig-name descname"><span class="pre">sigma_ceiling</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">epoch_idx</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Int</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">''</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">num_epochs</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">start</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">stop</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.sigma_ceiling" title="Link to this definition">#</a></dt>
-<dd><p>Annealing ceiling on the stream width, geometric from <cite>start</cite> to <cite>stop</cite>.</p>
+<dd><p>Annealing ceiling on the track width, geometric from <cite>start</cite> to <cite>stop</cite>.</p>
 <p>The mixture likelihood has a well-known failure mode: rather than lowering
-the membership of a few nearby outliers, it can simply <em>widen</em> the stream
+the membership of a few nearby outliers, it can simply <em>widen</em> the track
 component until they are explained. The likelihood genuinely prefers this,
 so no amount of training fixes it – it is not a convergence problem.</p>
 <p>Annealing removes the option. Early on the ceiling is generous, which is
 what we want: the decoded track is still garbage, so every star is far from
-it, and an aggressive width would reject the entire stream. As the track
+it, and an aggressive width would reject the entire track. As the track
 sharpens, the ceiling is squeezed and stars that <em>stay</em> far from the track
 are progressively forced to explain themselves as background.</p>
 <p>The schedule is geometric (linear in $log sigma$), which is the natural
@@ -5856,11 +5856,11 @@ choice for a scale parameter.</p>
 <li><p><strong>epoch_idx</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>) </em><em>| </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Current epoch, in <code class="docutils literal notranslate"><span class="pre">[0,</span> <span class="pre">num_epochs)</span></code>. May be a tracer.</p></li>
 <li><p><strong>num_epochs</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Total number of epochs. Must be static.</p></li>
 <li><p><strong>start</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Ceiling at the first and last epoch. <code class="docutils literal notranslate"><span class="pre">start</span></code> should be comfortably
-larger than the expected stream width (a few times is fine); <code class="docutils literal notranslate"><span class="pre">stop</span></code>
-should be of order the stream width.</p></li>
+larger than the expected track width (a few times is fine); <code class="docutils literal notranslate"><span class="pre">stop</span></code>
+should be of order the track width.</p></li>
 <li><p><strong>stop</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Ceiling at the first and last epoch. <code class="docutils literal notranslate"><span class="pre">start</span></code> should be comfortably
-larger than the expected stream width (a few times is fine); <code class="docutils literal notranslate"><span class="pre">stop</span></code>
-should be of order the stream width.</p></li>
+larger than the expected track width (a few times is fine); <code class="docutils literal notranslate"><span class="pre">stop</span></code>
+should be of order the track width.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -5905,11 +5905,11 @@ than the width-inflation one because it is self-reinforcing.</p>
 <p>At initialisation the decoded track is meaningless, so <strong>every</strong> star has a
 huge residual. The likelihood’s cheapest move is to declare the whole
 dataset background: push $pi_n to 0$ for all $n$. But once $pi_n = 0$ the
-stream component carries no weight, so <em>no gradient reaches the decoder</em> –
+foreground component carries no weight, so <em>no gradient reaches the decoder</em> –
 the track is free to drift anywhere, residuals grow further, and $pi$ is
-pinned at zero forever. Training collapses to “there is no stream”. We have
-measured this: with outliers at 20 stream-widths, an un-ramped mixture drove
-the median inlier residual to ~8 (stream width 0.15) and rejected all 400
+pinned at zero forever. Training collapses to “there is no track”. We have
+measured this: with outliers at 20 track-widths, an un-ramped mixture drove
+the median inlier residual to ~8 (track width 0.15) and rejected all 400
 genuine members.</p>
 <p>The cure is the standard EM initialisation: fit the track <em>first</em>, with
 membership effectively pinned at 1, and only then let the model start
@@ -6003,7 +6003,7 @@ epoch zero) – don’t, unless you have a good reason.</p>
 <dt class="sig sig-object py" id="phasecurvefit.nn.uniform_background_density">
 <span class="sig-prename descclassname"><span class="pre">phasecurvefit.nn.</span></span><span class="sig-name descname"><span class="pre">uniform_background_density</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">qs</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N</span> <span class="pre">D'</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">inflate</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1.0</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.uniform_background_density" title="Link to this definition">#</a></dt>
 <dd><p>Flat background density $rho_{mathrm{bg}}$ from the field’s extent.</p>
-<p>The mixture model needs a density for the “not a stream member” component.
+<p>The mixture model needs a density for the “not a track member” component.
 Hogg, Bovy &amp; Lang (2010) §3 use a broad Gaussian $(Y_b, V_b)$ and marginalise
 over it; when the field is a bounded footprint – as it is here – the natural
 analogue is a uniform density over that footprint,</p>
@@ -6012,7 +6012,7 @@ analogue is a uniform density over that footprint,</p>
 <p>This is <em>not</em> a free knob to tune: it is the reciprocal of the field volume,
 and it is what makes membership a calibrated posterior rather than an
 arbitrary cut. It is, however, the quantity that sets where the
-stream/background crossover sits, so it is worth being deliberate about the
+foreground/background crossover sits, so it is worth being deliberate about the
 footprint you hand it.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -6837,7 +6837,7 @@ eager-only, so under jit/vmap/grad this (or <code class="docutils literal notran
 the choice; eagerly, <code class="docutils literal notranslate"><span class="pre">SciPy</span></code> is faster and compiles nothing, which is
 why the default uses it there.</p>
 <p>Eager calls pad <code class="docutils literal notranslate"><span class="pre">n</span></code> to a size bucket ({2**j, 1.5 * 2**j}) with far rows,
-so differing stream lengths share compiled code (each new bucket compiles
+so differing track lengths share compiled code (each new bucket compiles
 once: seconds, ~9 s at n = 100k, k = 8); under <code class="docutils literal notranslate"><span class="pre">jit</span></code> the caller’s shapes
 are used as-is.</p>
 <p>Tuning, which matters only where <code class="docutils literal notranslate"><span class="pre">SciPy</span></code> cannot run (traced calls):</p>

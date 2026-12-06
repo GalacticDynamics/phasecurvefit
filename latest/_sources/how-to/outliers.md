@@ -8,7 +8,7 @@ kernelspec:
 
 # Reject outliers with the mixture model
 
-This guide shows how to train the autoencoder with a stream-plus-background mixture
+This guide shows how to train the autoencoder with a foreground-plus-background mixture
 model, and read a calibrated membership probability for each sample.
 [](../explanation/outliers.md) explains why the default membership cannot reject
 outliers and how the mixture model fixes it. The
@@ -49,7 +49,7 @@ model = pcf.nn.PathAutoencoder.make(
 )
 
 membership = pcf.nn.MixtureMembershipConfig(
-    sigma_init=0.1,  # your guess at the stream width, in normalised units
+    sigma_init=0.1,  # your guess at the track width, in normalised units
     sigma_ceiling=(0.5, 0.1),  # shrink the width ceiling during training
     warmup_frac=0.3,  # fit the track before rejecting anything
 )
@@ -90,9 +90,9 @@ keeping the posterior as a weight rather than thresholding it.
 
 Both settings below close off a way the fit can fail. Keep them on.
 
-- **`sigma_ceiling=(start, stop)`** caps the stream width from above, with a ceiling
+- **`sigma_ceiling=(start, stop)`** caps the track width from above, with a ceiling
   that shrinks during training. Without it, outliers a few widths from the track are
-  absorbed by widening the stream instead of being rejected.
+  absorbed by widening the track instead of being rejected.
 - **`warmup_frac`** fits the track first, with every sample held as a member, and
   only then lets the model reject samples. Without it, training can declare the
   whole dataset background and never recover.
@@ -120,7 +120,7 @@ displaced across the track, thresholding the posterior at 0.5 gave:
 
 - With the warm-up, no genuine members were lost at any offset.
 - Catching none at 3σ is correct: a sample 3σ from the track is consistent with
-  membership, since the stream has Gaussian tails.
+  membership, since the track has Gaussian tails.
 - Without the warm-up, the 20σ case lost every member.
 
 The fitted width came out at 0.150, against a true 0.15.

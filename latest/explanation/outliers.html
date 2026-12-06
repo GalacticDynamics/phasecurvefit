@@ -11,12 +11,12 @@
 <meta property="og:type" content="website" />
 <meta property="og:url" content="explanation/outliers.html" />
 <meta property="og:site_name" content="phasecurvefit" />
-<meta property="og:description" content="The autoencoder’s default membership is bad at finding outliers. Stars that are plainly not on the stream survive as members, and because they survive they pull the fitted track towards themselves,..." />
+<meta property="og:description" content="The autoencoder’s default membership is bad at finding outliers. Stars that are plainly not on the track survive as members, and because they survive they pull the fitted track towards themselves, ..." />
 <meta property="og:image:width" content="1146" />
 <meta property="og:image:height" content="600" />
-<meta property="og:image" content="_images/social_previews/summary_explanation_outliers_e089c772.png" />
-<meta property="og:image:alt" content="The autoencoder’s default membership is bad at finding outliers. Stars that are plainly not on the stream survive as members, and because they survive they pull the fitted track towards themselves,..." />
-<meta name="description" content="The autoencoder’s default membership is bad at finding outliers. Stars that are plainly not on the stream survive as members, and because they survive they pull the fitted track towards themselves,..." />
+<meta property="og:image" content="_images/social_previews/summary_explanation_outliers_fee9aab0.png" />
+<meta property="og:image:alt" content="The autoencoder’s default membership is bad at finding outliers. Stars that are plainly not on the track survive as members, and because they survive they pull the fitted track towards themselves, ..." />
+<meta name="description" content="The autoencoder’s default membership is bad at finding outliers. Stars that are plainly not on the track survive as members, and because they survive they pull the fitted track towards themselves, ..." />
 <meta name="twitter:card" content="summary_large_image" />
 
     <title>Outlier rejection with a mixture model &#8212; phasecurvefit</title>
@@ -531,7 +531,7 @@ document.write(`
   <section class="tex2jax_ignore mathjax_ignore" id="outlier-rejection-with-a-mixture-model">
 <h1>Outlier rejection with a mixture model<a class="headerlink" href="#outlier-rejection-with-a-mixture-model" title="Link to this heading">#</a></h1>
 <p>The autoencoder’s default membership is bad at finding outliers. Stars that are
-plainly not on the stream survive as members, and because they survive they pull the
+plainly not on the track survive as members, and because they survive they pull the
 fitted track towards themselves, worst at the ends, where there is least data to hold
 it in place. This page explains why, and how modelling the background fixes it.
 <a class="reference internal" href="../how-to/outliers.html"><span class="std std-doc">Reject outliers with the mixture model</span></a> shows how to turn it on.</p>
@@ -554,7 +554,7 @@ and training longer does not fix it.</p>
 <h3>The negatives are too easy<a class="headerlink" href="#the-negatives-are-too-easy" title="Link to this heading">#</a></h3>
 <p>The negatives are drawn uniformly from the bounding box of positions and velocities. A
 uniform draw in that box almost never has a plausible pairing of position and velocity,
-because real stream stars have tightly correlated <span class="math notranslate nohighlight">\((x, v)\)</span>. So the classifier reaches a
+because real stars on the track have tightly correlated <span class="math notranslate nohighlight">\((x, v)\)</span>. So the classifier reaches a
 low loss by learning a coarse boundary around correlated <span class="math notranslate nohighlight">\((x, v)\)</span>, and never has to
 resolve the structure across the track, which is where outliers are found.</p>
 </section>
@@ -572,7 +572,7 @@ nothing.</p>
 <section id="modelling-the-background">
 <h2>Modelling the background<a class="headerlink" href="#modelling-the-background" title="Link to this heading">#</a></h2>
 <p>Instead of classifying, the mixture model describes the data. Following Hogg, Bovy &amp;
-Lang (2010), §3, each star comes either from the stream or from a smooth background:</p>
+Lang (2010), §3, each star comes either from the track or from a smooth background:</p>
 <div class="math notranslate nohighlight">
 \[
 \mathcal{L}_n = \pi_n \, \mathcal{N}\!\left(q_n \,;\, x_\theta(\gamma_n),\,
@@ -584,7 +584,7 @@ Lang (2010), §3, each star comes either from the stream or from a smooth backgr
 <li><p><span class="math notranslate nohighlight">\(\pi_n\)</span> is the encoder’s membership output. It plays the role of <span class="math notranslate nohighlight">\(1 - P_b\)</span> in Hogg
 et al., except that a network predicts a weight for each star instead of one global
 fraction of bad data.</p></li>
-<li><p><span class="math notranslate nohighlight">\(\mathcal{N}(\cdot)\)</span> is the stream: a Gaussian of width <span class="math notranslate nohighlight">\(\sigma(\gamma)\)</span> about the
+<li><p><span class="math notranslate nohighlight">\(\mathcal{N}(\cdot)\)</span> is the track: a Gaussian of width <span class="math notranslate nohighlight">\(\sigma(\gamma)\)</span> about the
 decoded track.</p></li>
 <li><p><span class="math notranslate nohighlight">\(\rho_{\mathrm{bg}}\)</span> is a flat background density over the field. Hogg et al. use a
 broad Gaussian; a uniform density is the natural analogue when the field is a bounded
@@ -611,7 +611,7 @@ fit used.</p>
 Each is closed off by a schedule. A third failure, from the encoder, is covered in
 the next section.</p>
 <p><strong>Width inflation.</strong> If a few outliers sit only a few widths off the track, the
-likelihood prefers to widen the stream to include them over lowering their <span class="math notranslate nohighlight">\(\pi_n\)</span>, so
+likelihood prefers to widen the track to include them over lowering their <span class="math notranslate nohighlight">\(\pi_n\)</span>, so
 more training does not help. <code class="docutils literal notranslate"><span class="pre">sigma_ceiling</span></code> caps the width with a ceiling that shrinks
 during training. Early on, while the track is still poor, everything should look like a
 member. As the track sharpens, the ceiling tightens and stars that stay far from it are
@@ -619,7 +619,7 @@ forced into the background. The width may fall below the ceiling, but not rise a
 it.</p>
 <p><strong>Membership collapse.</strong> At the start the decoded track is meaningless, so every star
 has a large residual, and the cheapest move is to call the whole dataset background,
-<span class="math notranslate nohighlight">\(\pi_n \to 0\)</span>. Once <span class="math notranslate nohighlight">\(\pi_n = 0\)</span> the stream component carries no weight, no gradient
+<span class="math notranslate nohighlight">\(\pi_n \to 0\)</span>. Once <span class="math notranslate nohighlight">\(\pi_n = 0\)</span> the track component carries no weight, no gradient
 reaches the decoder, the track drifts, residuals grow, and <span class="math notranslate nohighlight">\(\pi\)</span> stays at zero. With
 outliers 20 widths away, a mixture without a warm-up pushed the median member residual
 to about 8, against a true width of 0.15, and rejected all 400 genuine members
@@ -633,7 +633,7 @@ to the track.</p>
 <h2>Why the encoder is frozen<a class="headerlink" href="#why-the-encoder-is-frozen" title="Link to this heading">#</a></h2>
 <p>A third failure comes from the encoder. If it keeps training while the mixture is
 fitted, <span class="math notranslate nohighlight">\(\gamma\)</span> can move under the track during the warm-up, before the width and
-the membership have settled. The track then drifts off the stream, and once the
+the membership have settled. The fitted track then drifts off the data, and once the
 warm-up ends the fit calls every star background. On the outlier tutorial’s data,
 ordered with the default pipeline, this happened on 3 of 5 training seeds, measured with v0.4.</p>
 <p>So with mixture membership the encoder is frozen during the joint phase by default.

@@ -682,7 +682,7 @@ velocities, and it runs on the host, so it can’t be traced under <code class="
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">bandwidth</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
-<td><p>width of the Gaussian kernel for the density, in position, roughly the stream’s half-width (in the unit system’s length unit for Quantities); <code class="docutils literal notranslate"><span class="pre">None</span></code> estimates it as the RMS distance of the samples from the ridge, iterating from a tenth of the data’s extent</p></td>
+<td><p>width of the Gaussian kernel for the density, in position, roughly the track’s half-width (in the unit system’s length unit for Quantities); <code class="docutils literal notranslate"><span class="pre">None</span></code> estimates it as the RMS distance of the samples from the ridge, iterating from a tenth of the data’s extent</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">k</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">8</span></code></p></td>
@@ -947,7 +947,7 @@ phase 3 both (<a class="reference internal" href="../explanation/autoencoder.htm
 </section>
 <section id="mixturemembershipconfig">
 <h2><code class="docutils literal notranslate"><span class="pre">MixtureMembershipConfig</span></code><a class="headerlink" href="#mixturemembershipconfig" title="Link to this heading">#</a></h2>
-<p><a class="reference internal" href="api.html#phasecurvefit.nn.MixtureMembershipConfig" title="phasecurvefit.nn.MixtureMembershipConfig"><code class="xref py py-class docutils literal notranslate"><span class="pre">MixtureMembershipConfig</span></code></a>: the stream-plus-background
+<p><a class="reference internal" href="api.html#phasecurvefit.nn.MixtureMembershipConfig" title="phasecurvefit.nn.MixtureMembershipConfig"><code class="xref py py-class docutils literal notranslate"><span class="pre">MixtureMembershipConfig</span></code></a>: the foreground-plus-background
 mixture model (<a class="reference internal" href="../how-to/outliers.html"><span class="std std-doc">Reject outliers with the mixture model</span></a>).</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <thead>
@@ -959,7 +959,7 @@ mixture model (<a class="reference internal" href="../how-to/outliers.html"><spa
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">sigma_init</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">0.1</span></code></p></td>
-<td><p>starting stream half-width, in the normalised coordinates the networks see</p></td>
+<td><p>starting track half-width, in the normalised coordinates the networks see</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">sigma_min</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">0.001</span></code></p></td>
@@ -983,7 +983,7 @@ mixture model (<a class="reference internal" href="../how-to/outliers.html"><spa
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">width_size</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">32</span></code></p></td>
-<td><p>width of the network that predicts the stream width</p></td>
+<td><p>width of the network that predicts the track width</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">depth</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">2</span></code></p></td>

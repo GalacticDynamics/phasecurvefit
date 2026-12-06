@@ -11,12 +11,12 @@
 <meta property="og:type" content="website" />
 <meta property="og:url" content="how-to/outliers.html" />
 <meta property="og:site_name" content="phasecurvefit" />
-<meta property="og:description" content="This guide shows how to train the autoencoder with a stream-plus-background mixture model, and read a calibrated membership probability for each sample. Outlier rejection with a mixture model expla..." />
+<meta property="og:description" content="This guide shows how to train the autoencoder with a foreground-plus-background mixture model, and read a calibrated membership probability for each sample. Outlier rejection with a mixture model e..." />
 <meta property="og:image:width" content="1146" />
 <meta property="og:image:height" content="600" />
-<meta property="og:image" content="_images/social_previews/summary_how-to_outliers_b527c7e7.png" />
-<meta property="og:image:alt" content="This guide shows how to train the autoencoder with a stream-plus-background mixture model, and read a calibrated membership probability for each sample. Outlier rejection with a mixture model expla..." />
-<meta name="description" content="This guide shows how to train the autoencoder with a stream-plus-background mixture model, and read a calibrated membership probability for each sample. Outlier rejection with a mixture model expla..." />
+<meta property="og:image" content="_images/social_previews/summary_how-to_outliers_45496927.png" />
+<meta property="og:image:alt" content="This guide shows how to train the autoencoder with a foreground-plus-background mixture model, and read a calibrated membership probability for each sample. Outlier rejection with a mixture model e..." />
+<meta name="description" content="This guide shows how to train the autoencoder with a foreground-plus-background mixture model, and read a calibrated membership probability for each sample. Outlier rejection with a mixture model e..." />
 <meta name="twitter:card" content="summary_large_image" />
 
     <title>Reject outliers with the mixture model &#8212; phasecurvefit</title>
@@ -524,7 +524,7 @@ document.write(`
                   
   <section class="tex2jax_ignore mathjax_ignore" id="reject-outliers-with-the-mixture-model">
 <h1>Reject outliers with the mixture model<a class="headerlink" href="#reject-outliers-with-the-mixture-model" title="Link to this heading">#</a></h1>
-<p>This guide shows how to train the autoencoder with a stream-plus-background mixture
+<p>This guide shows how to train the autoencoder with a foreground-plus-background mixture
 model, and read a calibrated membership probability for each sample.
 <a class="reference internal" href="../explanation/outliers.html"><span class="std std-doc">Outlier rejection with a mixture model</span></a> explains why the default membership cannot reject
 outliers and how the mixture model fixes it. The
@@ -564,7 +564,7 @@ example fast; use the defaults, or more, on real data.</p>
 <span class="p">)</span>
 
 <span class="n">membership</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">MixtureMembershipConfig</span><span class="p">(</span>
-    <span class="n">sigma_init</span><span class="o">=</span><span class="mf">0.1</span><span class="p">,</span>  <span class="c1"># your guess at the stream width, in normalised units</span>
+    <span class="n">sigma_init</span><span class="o">=</span><span class="mf">0.1</span><span class="p">,</span>  <span class="c1"># your guess at the track width, in normalised units</span>
     <span class="n">sigma_ceiling</span><span class="o">=</span><span class="p">(</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">),</span>  <span class="c1"># shrink the width ceiling during training</span>
     <span class="n">warmup_frac</span><span class="o">=</span><span class="mf">0.3</span><span class="p">,</span>  <span class="c1"># fit the track before rejecting anything</span>
 <span class="p">)</span>
@@ -615,9 +615,9 @@ keeping the posterior as a weight rather than thresholding it.</p>
 <h2>Keep the two schedules<a class="headerlink" href="#keep-the-two-schedules" title="Link to this heading">#</a></h2>
 <p>Both settings below close off a way the fit can fail. Keep them on.</p>
 <ul class="simple">
-<li><p><strong><code class="docutils literal notranslate"><span class="pre">sigma_ceiling=(start,</span> <span class="pre">stop)</span></code></strong> caps the stream width from above, with a ceiling
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">sigma_ceiling=(start,</span> <span class="pre">stop)</span></code></strong> caps the track width from above, with a ceiling
 that shrinks during training. Without it, outliers a few widths from the track are
-absorbed by widening the stream instead of being rejected.</p></li>
+absorbed by widening the track instead of being rejected.</p></li>
 <li><p><strong><code class="docutils literal notranslate"><span class="pre">warmup_frac</span></code></strong> fits the track first, with every sample held as a member, and
 only then lets the model reject samples. Without it, training can declare the
 whole dataset background and never recover.</p></li>
@@ -674,7 +674,7 @@ displaced across the track, thresholding the posterior at 0.5 gave:</p>
 <ul class="simple">
 <li><p>With the warm-up, no genuine members were lost at any offset.</p></li>
 <li><p>Catching none at 3σ is correct: a sample 3σ from the track is consistent with
-membership, since the stream has Gaussian tails.</p></li>
+membership, since the track has Gaussian tails.</p></li>
 <li><p>Without the warm-up, the 20σ case lost every member.</p></li>
 </ul>
 <p>The fitted width came out at 0.150, against a true 0.15.</p>

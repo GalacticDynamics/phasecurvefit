@@ -560,7 +560,7 @@ consistent with the samples’ motion.
 The two directions are compared as physical vectors: the loss undoes the
 standardization first, because centering and rescaling each velocity component
 would otherwise change their directions. The comparison ignores the sign of the velocity, so
-it does not matter which way <span class="math notranslate nohighlight">\(\gamma\)</span> runs along the stream. The ordering
+it does not matter which way <span class="math notranslate nohighlight">\(\gamma\)</span> runs along the track. The ordering
 parameter is held fixed in this term, so it moves the decoder and leaves the
 encoder alone.</p></li>
 </ol>
@@ -584,7 +584,7 @@ ordering. <a class="reference internal" href="outliers.html"><span class="std st
 <section id="interlopers-at-the-tips">
 <h2>Interlopers at the tips<a class="headerlink" href="#interlopers-at-the-tips" title="Link to this heading">#</a></h2>
 <p>The default pipeline orders every sample it is given, interlopers included. An
-interloper beyond the end of a stream lands at the end of the ordering, so the encoder
+interloper beyond the end of a track lands at the end of the ordering, so the encoder
 learns to map it to the most extreme <span class="math notranslate nohighlight">\(\gamma\)</span>, and the decoder bends the end of the
 track out to reach it. On a gapped stream of width 0.2 with 4% interlopers (the
 reproducer in issue #224, measured with v0.4), the two interlopers ordered last got
@@ -592,7 +592,7 @@ reproducer in issue #224, measured with v0.4), the two interlopers ordered last 
 the true curve.</p>
 <p>Two things guard against this.</p>
 <ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">track_range</span></code> does not count scattered samples as the end of the stream. Each end
+<li><p><code class="docutils literal notranslate"><span class="pre">track_range</span></code> does not count scattered samples as the end of the track. Each end
 needs the few bins of line density just inside it to be non-empty. A track that
 bends out to a handful of interlopers passes them one at a time, with empty bins
 in between, and that stretch is cut. This applies to every trained result.</p></li>
