@@ -463,7 +463,14 @@ class TestOrderCarriesErrors:
         """An orderer predating position_errors is not handed the keyword."""
 
         class Old(pcf.orderers.AbstractOrderer):
-            def order(self, positions, velocities, *, metadata=None, init=None):  # noqa: ARG002
+            def order(  # type: ignore[override]  # predates position_errors, on purpose
+                self,
+                positions,
+                velocities,
+                *,
+                metadata=None,  # noqa: ARG002
+                init=None,  # noqa: ARG002
+            ):
                 return pcf.orderers.MSTOrderer().order(positions, velocities)
 
         res = pcf.order(curve.positions, curve.velocities, Old())
@@ -481,6 +488,7 @@ class TestOrderCarriesErrors:
         _, _, with_errors = pcf.nn.train_autoencoder(
             model, res, config=fast_config(), key=jr.key(1)
         )
+        assert isinstance(res, pcf.orderers.OrderingResult)
         _, _, without = pcf.nn.train_autoencoder(
             model,
             dataclasses.replace(res, position_errors=None),
