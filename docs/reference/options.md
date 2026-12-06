@@ -58,7 +58,7 @@ velocities, and it runs on the host, so it can't be traced under `jit`.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `bandwidth` | `None` | width of the Gaussian kernel for the density, in position, roughly the stream's half-width (in the unit system's length unit for Quantities); `None` estimates it as the RMS distance of the samples from the ridge, iterating from a tenth of the data's extent |
+| `bandwidth` | `None` | width of the Gaussian kernel for the density, in position, roughly the track's half-width (in the unit system's length unit for Quantities); `None` estimates it as the RMS distance of the samples from the ridge, iterating from a tenth of the data's extent |
 | `k` | `8` | neighbours each sample links to in the graph the backbone runs on |
 | `core` | `0.2` | density, as a fraction of its peak, above which a sample can be an end of the backbone |
 | `trim` | `0.5` | cut the backbone where the density along it falls below this fraction of its median |
@@ -149,17 +149,17 @@ phase 3 both ([](../explanation/autoencoder.md)).
 
 ## `MixtureMembershipConfig`
 
-{class}`~phasecurvefit.nn.MixtureMembershipConfig`: the stream-plus-background
+{class}`~phasecurvefit.nn.MixtureMembershipConfig`: the foreground-plus-background
 mixture model ([](../how-to/outliers.md)).
 
 | Option | Default | Meaning |
 |---|---|---|
-| `sigma_init` | `0.1` | starting stream half-width, in the normalised coordinates the networks see |
+| `sigma_init` | `0.1` | starting track half-width, in the normalised coordinates the networks see |
 | `sigma_min` | `0.001` | floor on the width |
 | `sigma_ceiling` | `(0.5, 0.1)` | `(start, stop)` of the width ceiling, shrunk geometrically over training; the trained width stays capped at `stop` |
 | `warmup_frac` | `0.3` | fraction of training spent ramping the membership term in |
 | `background_density` | `None` | the background density $\rho_{\mathrm{bg}}$; `None` computes it from the extent of the training positions |
 | `background_inflate` | `1.0` | inflation of that extent when `background_density` is `None`; raise it if the stars do not fill the survey footprint |
-| `width_size` | `32` | width of the network that predicts the stream width |
+| `width_size` | `32` | width of the network that predicts the track width |
 | `depth` | `2` | depth of that network |
 | `lambda_velocity` | `1.0` | weight of the velocity-alignment term, reweighted by membership; 0 turns it off |

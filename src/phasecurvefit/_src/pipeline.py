@@ -88,7 +88,7 @@ def fit_track(
         :func:`~phasecurvefit.orderers.default_pipeline`, which then leaves out
         of the ordering any tracer the curve-or-background mixture calls
         background. The encoder learns those tracers as non-members, so the
-        track does not bend out to reach interlopers at the stream's tips.
+        track does not bend out to reach interlopers at the track's tips.
         Defaults to ``SOMMixture()``. A fit that calls most tracers background,
         as it does when they fill their own bounding box like a mask's pixels,
         keeps them all. ``None`` keeps every tracer in the ordering. With fewer

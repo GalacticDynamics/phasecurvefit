@@ -4,7 +4,7 @@ Orders tracers along a 1-D manifold via the longest path (graph diameter) of the
 minimum spanning tree of a kNN graph. Unlike the velocity-following walk, it has
 no progenitor and no forward/backward split: the graph diameter finds the two
 tips itself, giving a clean tip-to-tip ordering. This is the algorithm of choice
-for near-closed-loop / self-overlapping streams where the velocity field reverses
+for near-closed-loop / self-overlapping paths where the velocity field reverses
 and a single walk cannot traverse the arc.
 
 Velocity information is **opt-in** (pure-spatial is the default) via three
@@ -90,7 +90,7 @@ _XArray: TypeAlias = np.ndarray | jax.Array  # noqa: UP040
 _EDGE_CLIP_MIN_RATIO = 2.0
 # After cutting, a component is an outlier clump (rejected) only if it holds
 # fewer than this fraction of the working points. Larger pieces are kept and
-# reconnected, so cutting a genuine sparse-region edge never discards stream.
+# reconnected, so cutting a genuine sparse-region edge never discards the path.
 _EDGE_CLIP_SMALL_FRAC = 0.01
 # Never reject more than this fraction of the working points in one iteration.
 _EDGE_CLIP_MAX_REJECT_FRAC = 0.5
@@ -213,11 +213,11 @@ def _sigma_clip_edges(
        interlopers. Larger pieces are retained and reconnect through the intact
        ``tree`` (or, if a rejected node was what joined them, through a rebuilt
        one: ``_retree_survivors``), so cutting a genuine sparse-region edge
-       cannot discard half the stream;
+       cannot discard half the track;
     3. recompute the statistic on the survivors and repeat, until nothing small
        is split off (or ``max_iters``). If the small pieces would hold more than
        ``_EDGE_CLIP_MAX_REJECT_FRAC`` of the working points, the cuts have
-       fragmented the stream rather than isolated interlopers, so clipping
+       fragmented the track rather than isolated interlopers, so clipping
        stops and keeps them.
 
     Returns the surviving node set (a subset of ``nodes``, in ascending order).
@@ -824,7 +824,7 @@ def _graph_and_order(
                 n_comp,
             )
     else:
-        # Eager: pad to a size bucket so stream lengths share compiled
+        # Eager: pad to a size bucket so track lengths share compiled
         # code; padded rows are far away, edgeless and not "real".
         nb = bucket(n)
         pad = nb - n
@@ -897,7 +897,7 @@ class MSTOrderer(AbstractOrderer):
         the mean velocity.
     on_disconnected
         Policy when the graph splits into multiple components (a gap in the
-        stream, or a ``jump_cap``/``sever_cos_threshold`` that is too tight):
+        path, or a ``jump_cap``/``sever_cos_threshold`` that is too tight):
         ``"raise"`` (default), ``"warn"`` (order the largest component, warn,
         leave the rest unvisited), ``"largest"`` (same, silently), or
         ``"connect"`` (join the pieces along their shortest links and order
@@ -912,7 +912,7 @@ class MSTOrderer(AbstractOrderer):
         (never shorter than twice the median), split off the small components
         this isolates, and repeat (see ``edge_clip_max_iters``). Interlopers the
         MST threads in along one long edge fall away and are left unvisited
-        (``indices == -1``); the rest of the stream is kept and reconnected
+        (``indices == -1``); the rest of the track is kept and reconnected
         (bridged again under ``on_disconnected="connect"`` if a rejected
         interloper was what joined two pieces; otherwise the largest is kept), so a
         sparse but continuous tail is not rejected. ``None`` (default) disables

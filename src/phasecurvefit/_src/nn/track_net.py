@@ -57,7 +57,7 @@ class AbstractTrackNet(ReprMixin, eqx.Module):
 class TrackNet(AbstractTrackNet):
     r"""Param-Net (decoder): maps $\gamma \to$ position (x, y, z).
 
-    This network reconstructs the stream track position from the ordering
+    This network reconstructs the track position from the ordering
     parameter $\gamma$. It serves as the second half of the autoencoder.
 
     The architecture follows Appendix B.1 of Nibauer et al. (2022).
@@ -274,7 +274,7 @@ def decoder_loss(
     r"""Loss for Param-Net decoder: position + momentum direction matching.
 
     Computes the reconstruction loss as defined in Appendix A.3 of Nibauer
-    et al. (2022). The decoder reconstructs the stream track position and
+    et al. (2022). The decoder reconstructs the track position and
     momentum direction (tangent vectors) from the ordering parameter $gamma$.
 
     The loss has two components:
@@ -335,7 +335,7 @@ def decoder_loss(
     References
     ----------
     Nibauer et al. (2022), Appendix A.3: Decoder loss formulation for
-    reconstructing stream track position and momentum direction.
+    reconstructing track position and momentum direction.
 
     """
     # Spatial component
@@ -411,7 +411,7 @@ def train_track_net(
 
     Notes
     -----
-    `mask` is typically sparse here -- only ordered stream members train the
+    `mask` is typically sparse here -- only ordered track members train the
     decoder. Because `shuffle_and_batch` sorts usable samples first, the
     ignorable ones cluster into whole batches that contain no usable data at
     all. Those batches are skipped, and (via `masked_mean`) excluded from the

@@ -10,11 +10,11 @@ the density there -- but it works on any weighted or unweighted point cloud.
 2. *Ends*: the two ends of the longest shortest path, by length, through the
    dense core (density at least ``core`` times its peak). Ranking the ends by
    the ridge cost below instead would pick a faint sample on the *side* of the
-   stream, since reaching one costs about ``1 / density**2``.
+   track, since reaching one costs about ``1 / density**2``.
 3. *Ridge path*: the shortest path between the ends on the ``k``-nearest-
    neighbour graph, with each edge costing its length over the squared density
    averaged over its two ends, so the path follows the ridge.
-4. *Trim*: the path runs out through the faint ends of the stream; it is cut
+4. *Trim*: the path runs out through the faint ends of the track; it is cut
    where the density along it first and last reaches ``trim`` times its median.
    For a blurred line the density at the true end is half the interior value,
    so ``trim=0.5`` is the half-maximum end.
@@ -71,7 +71,7 @@ class RidgeOrderer(AbstractOrderer):
     ----------
     bandwidth
         Width of the Gaussian kernel for the density estimate, in position
-        units: roughly the half-width of the stream. Too small and the ridge
+        units: roughly the half-width of the track. Too small and the ridge
         follows noise or pixel structure; too large and it cuts bends.
         ``None`` (default) estimates it from the data. It starts at a tenth of
         the data's extent, finds the backbone, sets the bandwidth to the
@@ -93,7 +93,7 @@ class RidgeOrderer(AbstractOrderer):
     the core starts at its far corner, off the ridge, and a uniform image's
     round caps hold more density than a blurred line's ends, so ``trim`` stops
     a little past them. A higher ``core`` narrows the core around the ridge,
-    but too high a value splits it at any gap in the stream, and then the
+    but too high a value splits it at any gap in the track, and then the
     backbone covers only one side of the gap.
 
     Past 10 000 samples the backbone is found on a random subsample of 10 000

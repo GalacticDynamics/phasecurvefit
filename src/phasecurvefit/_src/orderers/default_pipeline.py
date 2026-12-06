@@ -37,7 +37,7 @@ def default_pipeline(
     Chains an MST backbone ordering with a SOM refinement stage --
     ``MSTOrderer(...) | SOMOrderer(n_prototypes=n_prototypes, **som_kwargs)``.
     This is what :func:`~phasecurvefit.order` runs when it is given no
-    ``orderer``. The MST needs no progenitor or start index and orders a stream
+    ``orderer``. The MST needs no progenitor or start index and orders a track
     tip to tip, including near-closed loops whose velocity field reverses; the
     SOM's prototypes then average over many tracers, so the final backbone is
     far less sensitive to local noise than the MST's individual graph edges. See
@@ -48,10 +48,10 @@ def default_pipeline(
     absolute length, which severs every edge of a sparse or large-scale
     dataset), ``velocity_factor=30`` (an edge between tracers moving in
     different directions costs up to 60 median kNN edge lengths more, so where a
-    stream crosses itself the tree crosses straight over instead of turning
+    path crosses itself the tree crosses straight over instead of turning
     onto the other branch), ``orient_by_velocity=True`` (so ``gamma`` increases
     along the flow rather than in an arbitrary tip-to-tip direction), and
-    ``on_disconnected="connect"`` (a gap in the stream splits the neighbour
+    ``on_disconnected="connect"`` (a gap in the track splits the neighbour
     graph; the pieces are joined along their shortest links instead of keeping
     only the largest). Because the MST used velocities, the SOM does too (see
     :class:`~phasecurvefit.orderers.SOMOrderer`). For anything else -- a finite

@@ -199,7 +199,7 @@ class RunningMeanDecoder(AbstractExternalDecoder):
         in $\gamma$.
 
         This provides a simple, non-parametric alternative to training a neural
-        network decoder. It works well when the stream is smooth and well-sampled.
+        network decoder. It works well when the track is smooth and well-sampled.
 
         Parameters
         ----------
