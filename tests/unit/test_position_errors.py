@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 import phasecurvefit as pcf
-from phasecurvefit._src.checks import check_errors
+from phasecurvefit._src.checks import check_errors, check_position_errors
 from phasecurvefit._src.nn import autoencoder as ae_mod
 from phasecurvefit._src.nn.membership import (
     membership_responsibility,
@@ -502,7 +502,7 @@ class TestOrderCarriesErrors:
 
         class Old(pcf.nn.AbstractNormalizer):
             def __init__(self, qs, ps):
-                pass
+                super().__init__(qs, ps)  # type: ignore[safe-super]
 
             def transform(self, qs, ps):
                 raise NotImplementedError
@@ -533,3 +533,34 @@ class TestQuantityErrors:
         meta = pcf.StateMetadata(usys=u.unitsystems.galactic)
         res = pcf.order(pos, vel, orderer, metadata=meta, position_errors=err)
         assert set(res.position_errors) == {"x", "y"}
+
+
+class TestCheckPositionErrors:
+    """The validation helper behind every orderer."""
+
+    def test_checked_under_jit(self):
+        """A bad error raises at run time under jit, and a good one passes."""
+        pos = {"x": jnp.arange(3.0)}
+
+        @jax.jit
+        def run(e):
+            return check_position_errors({"x": e}, pos)["x"]
+
+        assert bool(jnp.all(run(jnp.array([0.1, 0.2, 0.3])) > 0))
+        with pytest.raises(Exception, match="finite and positive"):
+            run(jnp.array([0.1, -1.0, 0.3])).block_until_ready()
+
+    def test_plain_errors_with_quantity_positions_raise(self):
+        """Quantity positions need Quantity errors, caught at the boundary."""
+        u = pytest.importorskip("unxt")
+        pos = {"x": u.Q(jnp.arange(3.0), "kpc")}
+        with pytest.raises(ValueError, match="must be a Quantity"):
+            check_position_errors({"x": jnp.full(3, 0.1)}, pos)
+
+    def test_shuffled_input_keeps_errors_in_input_order(self, arc):
+        """Errors stay aligned with the input tracers, not the ordering."""
+        curve = arc(n=40, unit_velocity=True, shuffle=True)
+        e = {"x": jnp.linspace(0.1, 1.0, 40), "y": jnp.linspace(1.0, 2.0, 40)}
+        res = pcf.order(curve.positions, curve.velocities, position_errors=e)
+        assert bool(jnp.all(res.position_errors["x"] == e["x"]))
+        assert bool(jnp.all(res.position_errors["y"] == e["y"]))

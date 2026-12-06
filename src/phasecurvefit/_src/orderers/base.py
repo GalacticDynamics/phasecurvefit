@@ -146,6 +146,8 @@ class AbstractOrderer(ReprMixin, eqx.Module):
         the positions' keys. No built-in orderer uses them yet; each validates
         them and carries them through on the result's ``position_errors``, so
         :func:`~phasecurvefit.nn.train_autoencoder` sees them too.
+        An orderer that does not take the keyword still works until errors are
+        given; then it raises ``TypeError``, so add the keyword to take part.
 
         ``weights`` are optional per-observation weights, shape ``(n_obs,)``,
         finite and non-negative. An orderer that can use them (``SOMOrderer``)

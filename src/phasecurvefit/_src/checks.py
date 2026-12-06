@@ -11,6 +11,7 @@ __all__: tuple[str, ...] = (
 )
 
 from collections.abc import Mapping
+from typing import Any
 
 import equinox as eqx
 import jax
@@ -123,14 +124,17 @@ def check_weights(
     return w if dtype is None else w.astype(dtype)
 
 
-def check_position_errors[E: Mapping[str, object]](
-    errors: E, positions: Mapping[str, object], /
-) -> E:
+def check_position_errors(
+    errors: Mapping[str, object], positions: Mapping[str, object], /
+) -> dict[str, Any]:
     """Validate raw per-tracer position errors against the positions.
 
     ``errors`` must have the positions' keys, one entry per tracer, and be
     finite and strictly positive. The values may be arrays or Quantities and are
-    returned unchanged, so every consumer converts them in its own frame.
+    returned as given (in the caller's units), so every consumer converts them in
+    its own frame. Positions that are Quantities need Quantity errors. Under
+    ``jit`` the positivity check is a run-time check on the returned values, so
+    use what this returns.
     """
     if set(errors) != set(positions):
         msg = (
@@ -138,7 +142,14 @@ def check_position_errors[E: Mapping[str, object]](
             f"{sorted(positions)}, got {sorted(errors)}."
         )
         raise ValueError(msg)
+    checked: dict[str, Any] = {}
     for key, err in errors.items():
+        if hasattr(positions[key], "unit") and not hasattr(err, "unit"):
+            msg = (
+                f"position_errors[{key!r}] must be a Quantity, like the "
+                "positions, so its units are known."
+            )
+            raise ValueError(msg)
         (leaf,) = jax.tree.leaves(err)
         n = jnp.shape(jax.tree.leaves(positions[key])[0])
         if jnp.shape(leaf) != n:
@@ -147,12 +158,13 @@ def check_position_errors[E: Mapping[str, object]](
                 f"tracer; got {jnp.shape(leaf)}."
             )
             raise ValueError(msg)
-        value_error_if(
+        leaf = value_error_if(
             leaf,
             ~jnp.all(jnp.isfinite(leaf) & (leaf > 0)),
             "position_errors must be finite and positive.",
         )
-    return errors
+        checked[key] = jax.tree.map(lambda _, new=leaf: new, err)
+    return checked
 
 
 def check_errors(errors: object, shape: tuple[int, int], /) -> jax.Array:
