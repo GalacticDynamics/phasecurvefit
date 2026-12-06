@@ -22,7 +22,7 @@ This guide shows how to use the orderers under `jit`, `vmap` and `grad`.
 - {func}`~phasecurvefit.fit_track` and {func}`~phasecurvefit.bootstrap_track` trace
   too, training included. They return a trained network, which holds functions as
   well as arrays, so compile them with `equinox.filter_jit` rather than `jax.jit`:
-  `eqx.filter_jit(lambda q, p, key: pcf.fit_track(q, p, key=key))`.
+  `equinox.filter_jit(lambda q, p, key: pcf.fit_track(q, p, key=key))`.
 
 {class}`~phasecurvefit.orderers.RidgeOrderer` runs on the host with SciPy, so it
 raises a `TypeError` under `jit`, `vmap` or `grad`. Call it outside the transform,

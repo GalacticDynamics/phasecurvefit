@@ -73,6 +73,10 @@ class AbstractNormalizer(ReprMixin, metaclass=abc.ABCMeta):
         """Number of spatial dimensions the normalizer was fitted on."""
 
 
+# A pytree, so a model that holds one can be returned from ``jit``: the
+# statistics are traced values there, and an opaque leaf would keep them as
+# leaked tracers.
+@jax.tree_util.register_pytree_with_keys_class
 class StandardScalerNormalizer(AbstractNormalizer):
     """Standardize phase-space data to zero mean and unit variance.
 
@@ -132,6 +136,34 @@ class StandardScalerNormalizer(AbstractNormalizer):
         self.p_mean = jnp.mean(vs, axis=0)
         self.p_std = jnp.std(vs, axis=0) + 1e-8  # Prevent division by zero
 
+    def tree_flatten_with_keys(
+        self,
+    ) -> tuple[
+        tuple[tuple[jax.tree_util.GetAttrKey, Any], ...],
+        tuple[tuple[str, ...], tuple[str, ...]],
+    ]:
+        """Flatten to the statistics, with the component names as static data."""
+        children = tuple(
+            (jax.tree_util.GetAttrKey(k), getattr(self, k))
+            for k in ("q_mean", "q_std", "p_mean", "p_std")
+        )
+        return children, (tuple(self.q_comps), tuple(self.p_comps))
+
+    @classmethod
+    def tree_unflatten(
+        cls,
+        aux: tuple[tuple[str, ...], tuple[str, ...]],
+        children: tuple[Any, ...],
+    ) -> "StandardScalerNormalizer":
+        """Rebuild from the flattened form, bypassing ``__init__``.
+
+        ``__init__`` computes the statistics, which are already in ``children``.
+        """
+        n = object.__new__(cls)
+        n.q_comps, n.p_comps = list(aux[0]), list(aux[1])
+        n.q_mean, n.q_std, n.p_mean, n.p_std = children
+        return n
+
     @plum.dispatch
     def transform(
         self, qs: VectorComponents, ps: VectorComponents
@@ -179,27 +211,3 @@ class StandardScalerNormalizer(AbstractNormalizer):
     def n_spatial_dims(self) -> int:
         """Number of spatial dimensions the normalizer was fitted on."""
         return len(self.q_comps)
-
-
-def _flatten_standard_scaler(
-    n: StandardScalerNormalizer, /
-) -> tuple[tuple[Any, ...], tuple[tuple[str, ...], tuple[str, ...]]]:
-    return (n.q_mean, n.q_std, n.p_mean, n.p_std), (tuple(n.q_comps), tuple(n.p_comps))
-
-
-def _unflatten_standard_scaler(
-    comps: tuple[tuple[str, ...], tuple[str, ...]], arrays: tuple[Any, ...], /
-) -> StandardScalerNormalizer:
-    # Bypass ``__init__``: it computes the statistics, which are already here.
-    n = object.__new__(StandardScalerNormalizer)
-    n.q_comps, n.p_comps = list(comps[0]), list(comps[1])
-    n.q_mean, n.q_std, n.p_mean, n.p_std = arrays
-    return n
-
-
-# A pytree, so a model that holds one can be returned from ``jit``: the
-# statistics are traced values there, and an opaque leaf would keep them
-# as leaked tracers.
-jax.tree_util.register_pytree_node(
-    StandardScalerNormalizer, _flatten_standard_scaler, _unflatten_standard_scaler
-)
