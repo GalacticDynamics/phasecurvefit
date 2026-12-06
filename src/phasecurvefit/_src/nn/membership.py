@@ -547,10 +547,8 @@ def _log_foreground_density_obs(
     intrinsic width. With ``sigma_q_obs == 0`` this is `_log_foreground_density`.
     """
     var = jnp.square(sigma)[:, None] + jnp.square(sigma_q_obs)
-    n_dims = resid.shape[1]
-    return -0.5 * jnp.sum(jnp.square(resid) / var + jnp.log(var), axis=1) - (
-        0.5 * n_dims * jnp.log(2 * jnp.pi)
-    )
+    norm = 0.5 * resid.shape[1] * jnp.log(2 * jnp.pi)
+    return -0.5 * jnp.sum(jnp.square(resid) / var + jnp.log(var), axis=1) - norm
 
 
 def membership_responsibility(
