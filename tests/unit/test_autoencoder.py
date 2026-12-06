@@ -1498,3 +1498,98 @@ class TestVelocityAlignmentLoss:
 
         assert jnp.allclose(frame.q_scale[0], 3 * frame.q_scale[1])
         assert jnp.allclose(frame.p_scale[0], 3 * frame.p_scale[1])
+
+    @staticmethod
+    def _squared_normalizer(squared, /):
+        """Build a scaler whose ``squared`` component "y" is quadratic."""
+        x = jnp.arange(5.0)
+        pos, vel = {"x": x, "y": 3 * x}, {"x": x, "y": 3 * x}
+
+        class Squared(pcf.nn.StandardScalerNormalizer):
+            def inverse_transform(self, qs, ps):
+                out_qs, out_ps = super().inverse_transform(qs, ps)
+                out_qs, out_ps = dict(out_qs), dict(out_ps)
+                out = {"q": out_qs, "p": out_ps}[squared]
+                out["y"] = out["y"] ** 2
+                return out_qs, out_ps
+
+        return Squared(pos, vel)
+
+    @pytest.mark.parametrize("squared", ["q", "p"])
+    def test_frame_rejects_a_normalizer_that_is_not_affine(self, squared):
+        """A normalizer that is not affine in a component raises, and names it."""
+        normalizer = self._squared_normalizer(squared)
+
+        with pytest.raises(ValueError, match="not affine"):
+            ae_mod._PhysicalFrame.from_normalizer(normalizer)
+
+    def test_frame_accepts_an_affine_normalizer_with_a_large_offset(self):
+        """A large offset costs digits but is not a deviation from a line."""
+        x = jnp.arange(5.0)
+        pos, vel = {"x": 1e6 + x, "y": 3 * x}, {"x": 1e5 + x, "y": -3 * x}
+
+        frame = ae_mod._PhysicalFrame.from_normalizer(
+            pcf.nn.StandardScalerNormalizer(pos, vel)
+        )
+
+        assert jnp.allclose(frame.p_loc[0], 1e5 + 2, rtol=1e-6)
+
+    def test_frame_accepts_an_affine_normalizer_under_a_trace(self):
+        """With traced statistics an affine normalizer still passes the check."""
+        x = jnp.arange(5.0)
+
+        @jax.jit
+        def q_scale(x):
+            normalizer = pcf.nn.StandardScalerNormalizer({"x": x}, {"x": x})
+            return ae_mod._PhysicalFrame.from_normalizer(normalizer).q_scale
+
+        assert jnp.allclose(q_scale(x), jnp.std(x))
+
+    @pytest.mark.parametrize("squared", ["q", "p"])
+    def test_frame_rejects_a_non_affine_normalizer_under_a_trace(self, squared):
+        """The affinity check is not skipped under jit: it fails at run time."""
+        normalizer = self._squared_normalizer(squared)
+
+        @eqx.filter_jit
+        def scale(normalizer):
+            # Return the whole frame: an error tied to an unused output is dropped.
+            return ae_mod._PhysicalFrame.from_normalizer(normalizer)
+
+        with pytest.raises(Exception, match="not affine"):
+            jax.block_until_ready(scale(normalizer))
+
+    @pytest.mark.parametrize(
+        "name",
+        ["swap", "shear", "periodic"],
+    )
+    def test_frame_rejects_what_a_second_difference_misses(self, name):
+        """Maps that mix components, or vanish on the integer diagonal, are rejected."""
+        x = jnp.arange(5.0)
+        pos, vel = {"x": x, "y": 3 * x}, {"x": x, "y": 3 * x}
+        maps = {
+            "swap": lambda z: z[..., ::-1],
+            "shear": lambda z: jnp.stack([z[..., 0], z[..., 1] + 0.5 * z[..., 0]], -1),
+            # zero second difference at the integers 0, 1, 2
+            "periodic": lambda z: z + 0.3 * jnp.sin(jnp.pi * z),
+        }
+
+        class Odd(pcf.nn.StandardScalerNormalizer):
+            def inverse_transform(self, qs, ps):
+                out_qs, out_ps = super().inverse_transform(qs, ps)
+                z = jnp.stack(list(out_ps.values()), axis=-1)
+                new = maps[name](z)
+                return out_qs, {k: new[..., i] for i, k in enumerate(out_ps)}
+
+        with pytest.raises(ValueError, match="not affine"):
+            ae_mod._PhysicalFrame.from_normalizer(Odd(pos, vel))
+
+    def test_frame_scale_is_the_exact_jacobian(self):
+        """The frame is the Jacobian, not a finite difference over a probe spacing."""
+        x = jnp.arange(5.0)
+        pos, vel = {"x": 1e6 + x, "y": 3 * x}, {"x": 1e5 + x, "y": -3 * x}
+        norm = pcf.nn.StandardScalerNormalizer(pos, vel)
+
+        frame = ae_mod._PhysicalFrame.from_normalizer(norm)
+
+        assert jnp.array_equal(frame.q_scale, norm.q_std)
+        assert jnp.array_equal(frame.p_scale, norm.p_std)
