@@ -684,7 +684,7 @@ def _mixture_decoder_loss(
     *,
     lambda_p: FLikeSz0,
     lambda_velocity: float,
-    log_bg_density: float,
+    log_bg_density: FSz0 | float,
     sigma_ceil: FSz0,
     rampup: FSz0,
     frame: _PhysicalFrame,
@@ -810,7 +810,7 @@ def compute_decoder_loss(
     member_threshold: float,
     key: PRNGKeyArray,
     membership: MixtureMembershipConfig | None = None,
-    log_bg_density: float = 0.0,
+    log_bg_density: FSz0 | float = 0.0,
     sigma_ceil: FSz0 | float = 1.0,
     rampup: FSz0 | float = 1.0,
     frame: _PhysicalFrame | None = None,
@@ -1282,7 +1282,7 @@ def train_ordering_and_track_net(
     # field.  This must happen *before* `filter_spec` is built, since a
     # boolean-pytree filter has to match the model's structure exactly.
     membership = config.membership
-    log_bg_density = 0.0
+    log_bg_density: FSz0 | float = 0.0
     if membership is not None:
         if model.width is None:
             key, wkey = jr.split(key)
@@ -1293,9 +1293,7 @@ def train_ordering_and_track_net(
                 is_leaf=lambda x: x is None,
             )
         D = all_ws.shape[1] // 2
-        log_bg_density = float(
-            jnp.log(membership.resolve_background_density(all_ws[:, :D]))
-        )
+        log_bg_density = jnp.log(membership.resolve_background_density(all_ws[:, :D]))
 
     # A phase-space decoder also fits velocities and, with a coupling, measures
     # angles in physical directions. Those need the normalizer's scales, read
@@ -1389,10 +1387,11 @@ def train_ordering_and_track_net(
         # Keep the width training ended with. Above the ceiling the width net
         # gets no gradient, so its raw output can be wider than any width the
         # fit used; `posterior_membership` must not see that.
+        # That is the last value of `sigma_ceiling`: ``stop``, or ``start`` for a
+        # single epoch. It is stored as a static float, so it must not be a traced
+        # value, which an evaluation of `sigma_ceiling` would be under ``jit``.
         start, stop = membership.sigma_ceiling
-        final = float(
-            sigma_ceiling(config.n_epochs - 1, config.n_epochs, start=start, stop=stop)
-        )
+        final = start if config.n_epochs <= 1 else stop
         width = cast("WidthNet", model.width)
         model = eqx.tree_at(lambda m: m.width, model, _with_sigma_max(width, final))
 

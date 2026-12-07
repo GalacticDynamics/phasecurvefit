@@ -375,3 +375,16 @@ class TestIndices:
         none = _encode_to_result(model, pos, vel, prob_threshold=1.5, gamma_range=rng)
         assert np.sum(np.asarray(every.indices) >= 0) == 30
         assert np.sum(np.asarray(none.indices) >= 0) == 0
+
+
+def test_a_track_too_long_for_the_dtype_falls_back_to_the_members_span():
+    """If the track's extent overflows, the range is the members' span, not NaN."""
+
+    class Huge:
+        def decode(self, gamma, **_):
+            return {"x": (gamma - 1.0) * 3e38, "y": jnp.zeros_like(gamma)}
+
+    gamma = jnp.linspace(0.011, 2.0, 40)
+    pos = {"x": (gamma - 1.0) * 3e38, "y": jnp.zeros(40)}
+    lo, hi = _track_range(Huge(), pos, gamma, jnp.ones(40, bool), None)  # type: ignore[arg-type]  # a stand-in with only ``decode``
+    assert (float(lo), float(hi)) == pytest.approx((0.011, 2.0))

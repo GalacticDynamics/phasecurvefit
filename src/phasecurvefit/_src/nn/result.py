@@ -454,10 +454,13 @@ def _decode_track(
     keep, n_fin = _compact(jnp.isfinite(raw).all(axis=1))
     grid, raw = grid[keep], raw[keep]
     # The frame: the corner of the track's bounding box, and its longest side
-    # (1 for a track that is a single point, or not finite at all).
+    # (1 for a track that is a single point).
     center = jnp.min(raw, axis=0)
     extent = jnp.max(jnp.max(raw, axis=0) - center)
     scale = jnp.where(jnp.isfinite(extent) & (extent > 0), extent, 1.0)
+    # A track too long for the dtype (its extent overflows) cannot be measured:
+    # count it as undecodable, which falls back to the members' span.
+    n_fin = jnp.where(jnp.isfinite(extent), n_fin, 0)
     points = (raw - center) / scale
     # Length along the track: the running sum of the steps between points. The
     # padding repeats the last point, so its steps are 0 and ``s`` stops growing.

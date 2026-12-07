@@ -633,7 +633,7 @@ def mixture_membership_loss(
     mask: Bool[Array, " N"],
     /,
     *,
-    log_bg_density: float,
+    log_bg_density: FSz0 | float,
     rampup: FSz0 | float = 1.0,
     weights: FSzN | None = None,
     position_errors: Float[Array, "N D"] | None = None,

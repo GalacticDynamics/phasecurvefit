@@ -90,3 +90,26 @@ def test_fit_track_traces_with_quantities():
     assert jnp.allclose(
         jnp.stack(traced.track_range), jnp.stack(eager.track_range), atol=1e-2
     )
+
+
+def test_fit_track_traces_with_a_mixture_membership():
+    """The membership option, with its derived background density, traces too."""
+    cfg = pcf.nn.TrainingConfig(
+        n_epochs_encoder=10,
+        n_epochs_decoder=10,
+        n_epochs_both=10,
+        membership=pcf.nn.MixtureMembershipConfig(),
+        show_pbar=False,
+    )
+
+    def run(q, p, key):
+        return pcf.fit_track(q, p, key=key, training_config=cfg)
+
+    key = jax.random.key(0)
+    _, eager, _ = run(POS, VEL, key)
+    _, traced, _ = eqx.filter_jit(run)(POS, VEL, key)
+    assert jnp.allclose(
+        jnp.stack(traced.track_range), jnp.stack(eager.track_range), atol=1e-2
+    )
+    # The width ceiling the fit ended with is a static float, equal in both.
+    assert traced.model.width.sigma_max == eager.model.width.sigma_max
