@@ -26,6 +26,12 @@ SETTINGS = settings(
     suppress_health_check=[HealthCheck.function_scoped_fixture],
 )
 
+# `n` and `n_prototypes` are array shapes, so every new value is a fresh XLA
+# compilation. Drawing them from a few buckets keeps the examples varied in
+# value but bounded in compilations (this file was dominated by compile time).
+n_obs = st.sampled_from([30, 64, 120])
+n_protos = st.sampled_from([5, 12, 20])
+
 coords = st.floats(
     min_value=-1e3, max_value=1e3, allow_nan=False, allow_infinity=False, width=32
 )
@@ -210,9 +216,9 @@ class TestOrdererContract:
 
     @SETTINGS
     @given(
-        n=st.integers(min_value=30, max_value=120),
+        n=n_obs,
         turns=st.floats(min_value=0.25, max_value=1.0, width=32),
-        n_prototypes=st.integers(min_value=5, max_value=20),
+        n_prototypes=n_protos,
     )
     def test_ordering_is_a_permutation_of_the_visited_set(
         self, helix, n, turns, n_prototypes
@@ -236,8 +242,8 @@ class TestOrdererContract:
 
     @SETTINGS
     @given(
-        n=st.integers(min_value=30, max_value=120),
-        n_prototypes=st.integers(min_value=5, max_value=20),
+        n=n_obs,
+        n_prototypes=n_protos,
     )
     def test_chord_is_finite_on_every_visited_observation(self, helix, n, n_prototypes):
         """`chord` is `nan` only where a stage declined to visit."""
@@ -249,7 +255,7 @@ class TestOrdererContract:
         assert not visited.all() or np.isfinite(chord).all()
 
     @SETTINGS
-    @given(n=st.integers(min_value=40, max_value=120))
+    @given(n=st.sampled_from([40, 64, 120]))
     def test_backbone_spans_the_data(self, helix, n):
         """The backbone lies within the data's bounding box, not off in space.
 
