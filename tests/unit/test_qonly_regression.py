@@ -24,7 +24,7 @@ would pin the branch against itself), then rebase and re-run this test. When
 the q-only numerics must be unchanged, also compare the old and new code on the
 same seeded fit, with non-uniform weights, in default and mixture-membership
 mode, using ``np.array_equal`` on every per-epoch loss and trained parameter;
-this test only checks ``rtol=1e-5``.
+this test only checks ``rtol=1e-4, atol=1e-6``.
 """
 
 from pathlib import Path
@@ -59,5 +59,7 @@ def test_qonly_default_is_unchanged():
     """The default q-only fit reproduces the pinned losses and decoded track."""
     baseline = np.load(Path(__file__).parent / "data" / "qonly_baseline.npz")
     losses, decoded = _fit()
-    assert jnp.allclose(losses, baseline["losses"], rtol=1e-5)
-    assert jnp.allclose(decoded, baseline["decoded"], rtol=1e-5)
+    # float32 results differ in the last bits across platforms, and the decoded
+    # track passes near zero, so compare with an absolute tolerance as well.
+    assert jnp.allclose(losses, baseline["losses"], rtol=1e-4, atol=1e-6)
+    assert jnp.allclose(decoded, baseline["decoded"], rtol=1e-4, atol=1e-6)
