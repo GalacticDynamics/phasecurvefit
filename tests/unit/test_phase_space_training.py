@@ -83,7 +83,7 @@ def _model(coupling=None):
         key=kae,
     )
     qs, ps = norm.transform(pos, vel)
-    ws = jnp.concatenate([qs, ps], axis=1)
+    ws = jnp.concat([qs, ps], axis=1)
     return model, ws, physical_scales(norm, 2)
 
 

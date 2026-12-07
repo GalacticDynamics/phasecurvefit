@@ -188,7 +188,7 @@ class TestRunningMeanPhaseSpace:
     def test_phase2_trains_phase_space_decoder_end_to_end(self):
         """``train_autoencoder`` runs Phase 2 on a phase-space decoder."""
         _, q, v = _circle(60)
-        ws = jnp.concatenate([q, v], axis=1)
+        ws = jnp.concat([q, v], axis=1)
         norm = pcf.nn.StandardScalerNormalizer(
             {"x": q[:, 0], "y": q[:, 1]}, {"x": v[:, 0], "y": v[:, 1]}
         )

@@ -81,7 +81,7 @@ def _fit(q, v, decoder_kind, coupling=None, *, seed=0):
         norm, gamma_range=(0.0, 1.0), decoder=decoder, key=kae
     )
     qs, ps = norm.transform(pos, vel)
-    ws = jnp.concatenate([qs, ps], axis=1)
+    ws = jnp.concat([qs, ps], axis=1)
     result, _, _ = pcf.nn.train_autoencoder(
         model, ws, jnp.arange(N), config=CONFIG, key=ktrain
     )

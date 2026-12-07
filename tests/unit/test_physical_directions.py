@@ -268,7 +268,7 @@ def test_quantity_normalizer_gives_the_same_scales_and_trains():
     )
     _, _, losses = pcf.nn.train_autoencoder(
         model,
-        jnp.concatenate([qs, ps], axis=1),
+        jnp.concat([qs, ps], axis=1),
         jnp.arange(30),
         config=cfg,
         key=jr.key(3),

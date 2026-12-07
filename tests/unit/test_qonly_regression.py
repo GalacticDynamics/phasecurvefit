@@ -45,7 +45,7 @@ def _fit():
         normalizer, gamma_range=(0.0, 1.0), key=jr.key(0)
     )
     qs, ps = normalizer.transform(pos, vel)
-    ws = jnp.concatenate([qs, ps], axis=1)
+    ws = jnp.concat([qs, ps], axis=1)
     cfg = pcf.nn.TrainingConfig(
         n_epochs_encoder=20, n_epochs_decoder=20, n_epochs_both=20, show_pbar=False
     )

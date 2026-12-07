@@ -80,7 +80,7 @@ def physical_scales(normalizer: AbstractNormalizer, n_dims: int, /) -> PhysicalS
     def stack(comps: Mapping[str, Array], /) -> Float[Array, " D"]:
         # A Quantity-built normalizer returns Quantities. Each component is read in
         # its own unit, which is the same at zero and at one.
-        return jnp.concatenate(
+        return jnp.concat(
             [jnp.atleast_1d(getattr(c, "value", c)) for c in comps.values()]
         )
 
