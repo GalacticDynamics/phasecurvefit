@@ -245,7 +245,7 @@ class FourierTrackNet(AbstractTrackNet):
         gamma = jnp.asarray(gamma)
         ks = jnp.arange(1, self.n_frequencies + 1, dtype=gamma.dtype)
         ang = jnp.pi * ks * gamma
-        return jnp.concatenate([jnp.atleast_1d(gamma), jnp.sin(ang), jnp.cos(ang)])
+        return jnp.concat([jnp.atleast_1d(gamma), jnp.sin(ang), jnp.cos(ang)])
 
     @eqx.filter_jit
     def __call__(

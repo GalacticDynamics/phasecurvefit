@@ -531,7 +531,7 @@ def train_ordering_net(
         dqs = qs_ord[1:] - qs_ord[:-1]
         ds = jnp.linalg.norm(dqs, axis=1)
         ds = jnp.where(ordered_mask[1:], ds, 0.0)  # flat past the last ordered row
-        s = jnp.concatenate([jnp.zeros((1,), dtype=ds.dtype), jnp.cumsum(ds)])
+        s = jnp.concat([jnp.zeros((1,), dtype=ds.dtype), jnp.cumsum(ds)])
     s_tot = s[last]
 
     # Map s -> gamma_range, guarding against degenerate s_tot

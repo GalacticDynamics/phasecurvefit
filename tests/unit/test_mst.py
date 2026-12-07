@@ -135,7 +135,7 @@ class TestMSTChord:
     def test_unvisited_is_nan(self):
         """Samples the MST leaves unvisited carry ``nan``."""
         # Two pieces 5 apart: only the longer one is ordered.
-        x = jnp.concatenate([jnp.linspace(0.0, 3.0, 30), jnp.linspace(8.0, 9.0, 10)])
+        x = jnp.concat([jnp.linspace(0.0, 3.0, 30), jnp.linspace(8.0, 9.0, 10)])
         pos = {"x": x, "y": jnp.zeros(40)}
         vel = {"x": jnp.ones(40), "y": jnp.zeros(40)}
         with warnings.catch_warnings():
@@ -649,8 +649,8 @@ class TestMSTJaxTraceability:
         callback's dispatch thread). The graph stage is pure JAX now; the input
         stays as a jit + edge-clip regression case.
         """
-        xs = jnp.concatenate([jnp.linspace(0.0, 9.0, 40), jnp.array([30.0])])
-        ys = jnp.concatenate([jnp.zeros(40), jnp.array([30.0])])
+        xs = jnp.concat([jnp.linspace(0.0, 9.0, 40), jnp.array([30.0])])
+        ys = jnp.concat([jnp.zeros(40), jnp.array([30.0])])
         vel = {"x": jnp.ones(41), "y": jnp.zeros(41)}
         clipper = pcf.orderers.MSTOrderer(k=10, jump_cap=50.0, edge_clip_sigma=3.0)
 
@@ -711,8 +711,8 @@ class TestMSTJaxTraceability:
 def _with_copies(pos, vel, idx, n_copies):
     """Append ``n_copies`` exact copies of the points at ``idx`` (repeat obs)."""
     rep = np.repeat(np.atleast_1d(idx), n_copies)
-    pos = {k: jnp.concatenate([v, v[rep]]) for k, v in pos.items()}
-    vel = {k: jnp.concatenate([v, v[rep]]) for k, v in vel.items()}
+    pos = {k: jnp.concat([v, v[rep]]) for k, v in pos.items()}
+    vel = {k: jnp.concat([v, v[rep]]) for k, v in vel.items()}
     return pos, vel
 
 

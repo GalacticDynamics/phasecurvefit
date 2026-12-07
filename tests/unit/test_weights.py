@@ -29,8 +29,8 @@ def _two_lines(n: int = 100, gap: float = 1.0):
     hairpin, so only orderers that do not start from the MST see one stream.
     """
     x = jnp.tile(jnp.linspace(0.0, 10.0, n), 2)
-    y = jnp.concatenate([jnp.zeros(n), jnp.full(n, gap)])
-    w = jnp.concatenate([jnp.full(n, 3.0), jnp.ones(n)])
+    y = jnp.concat([jnp.zeros(n), jnp.full(n, gap)])
+    w = jnp.concat([jnp.full(n, 3.0), jnp.ones(n)])
     pos = {"x": x, "y": y}
     vel = {"x": jnp.ones(2 * n), "y": jnp.zeros(2 * n)}
     return pos, vel, w
@@ -168,11 +168,11 @@ class TestSOMWeights:
         pos, vel, w = _two_lines(gap=0.2)
         rng = np.random.default_rng(0)
         pos = {
-            "x": jnp.concatenate([pos["x"], jnp.asarray(rng.uniform(0, 10, n_bg))]),
-            "y": jnp.concatenate([pos["y"], jnp.asarray(rng.uniform(-2.5, 2.5, n_bg))]),
+            "x": jnp.concat([pos["x"], jnp.asarray(rng.uniform(0, 10, n_bg))]),
+            "y": jnp.concat([pos["y"], jnp.asarray(rng.uniform(-2.5, 2.5, n_bg))]),
         }
-        vel = {k: jnp.concatenate([v, jnp.ones(n_bg) * v[0]]) for k, v in vel.items()}
-        return pos, vel, jnp.concatenate([w, jnp.ones(n_bg)])
+        vel = {k: jnp.concat([v, jnp.ones(n_bg) * v[0]]) for k, v in vel.items()}
+        return pos, vel, jnp.concat([w, jnp.ones(n_bg)])
 
     @pytest.mark.parametrize(("weighted", "centre"), [(True, 0.05), (False, 0.1)])
     def test_mixture_weighted_centre_line(self, weighted, centre):
@@ -314,7 +314,7 @@ class TestTrainAutoencoderWeights:
         result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel, weights=w)
         model = self._model(pos, vel, result)
         qs, ps = model.normalizer.transform(pos, vel)
-        ws = jnp.concatenate([qs, ps], axis=1)
+        ws = jnp.concat([qs, ps], axis=1)
         mask = jnp.ones(200, dtype=bool)
         density_w = jnp.where(jnp.arange(200) < 100, 4.0, 1.0)  # correlated with w
         monkeypatch.setattr(ae_mod, "compute_weights", lambda *_, **__: density_w)
@@ -378,7 +378,7 @@ class TestTrainAutoencoderWeights:
             is_leaf=lambda x: x is None,
         )
         qs, ps = model.normalizer.transform(pos, vel)
-        ws = jnp.concatenate([qs, ps], axis=1)
+        ws = jnp.concat([qs, ps], axis=1)
         mask = jnp.ones(200, dtype=bool)
 
         def loss(weights):

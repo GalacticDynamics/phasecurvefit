@@ -15,12 +15,12 @@ def _arc_with_far_pair():
     ang = jnp.linspace(0.0, jnp.pi, 80)
     far = jnp.asarray([[-9.0, 4.0], [-8.5, 6.0]])  # beyond the tip at (-5, 0)
     pos = {
-        "x": jnp.concatenate([5 * jnp.cos(ang), far[:, 0]]),
-        "y": jnp.concatenate([5 * jnp.sin(ang), far[:, 1]]),
+        "x": jnp.concat([5 * jnp.cos(ang), far[:, 0]]),
+        "y": jnp.concat([5 * jnp.sin(ang), far[:, 1]]),
     }
     vel = {
-        "x": jnp.concatenate([-jnp.sin(ang), jnp.zeros(2)]),
-        "y": jnp.concatenate([jnp.cos(ang), jnp.ones(2)]),
+        "x": jnp.concat([-jnp.sin(ang), jnp.zeros(2)]),
+        "y": jnp.concat([jnp.cos(ang), jnp.ones(2)]),
     }
     return pos, vel
 

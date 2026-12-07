@@ -31,7 +31,7 @@ pytest.importorskip("scipy")
 def _two_lines(n: int = 100):
     """Two parallel lines, y=0 and y=1, with x spacing 0.1."""
     x = jnp.tile(jnp.linspace(0.0, 10.0, n), 2)
-    y = jnp.concatenate([jnp.zeros(n), jnp.ones(n)])
+    y = jnp.concat([jnp.zeros(n), jnp.ones(n)])
     pos = {"x": x, "y": y}
     vel = {"x": jnp.ones(2 * n), "y": jnp.zeros(2 * n)}
     return pos, vel
@@ -261,7 +261,7 @@ class TestTrainAutoencoderErrors:
         result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel)
         err = {
             "x": jnp.full(200, 0.1),
-            "y": jnp.concatenate([jnp.full(100, 0.1), jnp.full(100, 0.4)]),
+            "y": jnp.concat([jnp.full(100, 0.1), jnp.full(100, 0.4)]),
         }
         ae, _, losses = pcf.nn.train_autoencoder(
             _model(pos, vel, result),
@@ -392,7 +392,7 @@ class TestPosteriorMembership:
             _model(pos, vel, result), result, config=cfg, key=jr.key(1)
         )
         qs, ps = ae.model.normalizer.transform(pos, vel)
-        ws = jnp.concatenate([qs, ps], axis=1)
+        ws = jnp.concat([qs, ps], axis=1)
         none = ae_mod.posterior_membership(ae.model, ws, background_density=0.5)
         zero = ae_mod.posterior_membership(
             ae.model, ws, background_density=0.5, position_errors=jnp.zeros((200, 2))

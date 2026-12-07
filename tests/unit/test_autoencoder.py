@@ -355,7 +355,7 @@ class TestTrainAutoencoder:
         ae = pcf.nn.PathAutoencoder.make(
             normalizer, gamma_range=(-1.0, 1.0), key=rng_key
         )
-        ws = jnp.concatenate(normalizer.transform(pos, vel), axis=1)
+        ws = jnp.concat(normalizer.transform(pos, vel), axis=1)
         config = pcf.nn.TrainingConfig(
             n_epochs_both=3,
             batch_size=32,
@@ -401,7 +401,7 @@ class TestTrainAutoencoder:
         ae = pcf.nn.PathAutoencoder.make(
             normalizer, gamma_range=(-1.0, 1.0), key=rng_key
         )
-        ws = jnp.concatenate(normalizer.transform(pos, vel), axis=1)
+        ws = jnp.concat(normalizer.transform(pos, vel), axis=1)
 
         def train(wbd):
             config = pcf.nn.TrainingConfig(
@@ -945,7 +945,7 @@ class TestPosteriorMembership:
 
     @staticmethod
     def _make_ws() -> jnp.ndarray:
-        return jnp.concatenate(
+        return jnp.concat(
             [
                 jnp.stack([jnp.linspace(0.0, 1.0, 8), jnp.linspace(0.0, 1.0, 8)], -1),
                 jnp.stack([jnp.ones(8), jnp.ones(8) * 0.5], -1),
@@ -1036,7 +1036,7 @@ class TestVelocityAlignmentLoss:
         vel = {"x": 3.0 + 2 * t, "y": 1.0 + 0.5 * t}
         normalizer = pcf.nn.StandardScalerNormalizer(pos, vel)
         qs, ps = normalizer.transform(pos, vel)
-        return normalizer, pos, vel, jnp.concatenate([qs, ps], axis=1)
+        return normalizer, pos, vel, jnp.concat([qs, ps], axis=1)
 
     @staticmethod
     def _grad(model, ws, *, lambda_q, lambda_p, key, membership=None):
@@ -1200,7 +1200,7 @@ class TestVelocityAlignmentLoss:
         vel = {k: v * flip for k, v in vel.items()}
         normalizer = pcf.nn.StandardScalerNormalizer(pos, vel)
         qs, ps = normalizer.transform(pos, vel)
-        ws = jnp.concatenate([qs, ps], axis=1)
+        ws = jnp.concat([qs, ps], axis=1)
         model = pcf.nn.PathAutoencoder.make(
             normalizer, gamma_range=(0.0, 1.0), key=rng_key
         )

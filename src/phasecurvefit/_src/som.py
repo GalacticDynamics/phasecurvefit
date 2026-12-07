@@ -126,7 +126,7 @@ def _pack(
     q: VectorComponents, p: VectorComponents, keys: tuple[str, ...], /
 ) -> Float[Array, "N TwoD"]:
     """Stack positions, then velocities, each in ``keys`` order: ``(N, 2D)``."""
-    return jnp.concatenate([_stack(q, keys), _stack(p, keys)], axis=-1)
+    return jnp.concat([_stack(q, keys), _stack(p, keys)], axis=-1)
 
 
 def _unpack(
@@ -1045,7 +1045,7 @@ def _catmull_rom(
     n_proto, n_dim = P.shape
     # Duplicate the end points to give the first and last segments a full
     # four-point stencil.
-    padded = jnp.concatenate([P[:1], P, P[-1:]], axis=0)
+    padded = jnp.concat([P[:1], P, P[-1:]], axis=0)
     p0, p1, p2, p3 = padded[:-3], padded[1:-2], padded[2:-1], padded[3:]
 
     def next_knot(a: Array, b: Array, t: Array) -> Array:
@@ -1086,7 +1086,7 @@ def _catmull_rom(
     b2 = lerp(a2, a3, T1, T3)
     curve = lerp(b1, b2, T1, T2)
 
-    return jnp.concatenate([curve.reshape(-1, n_dim), P[-1:]], axis=0)
+    return jnp.concat([curve.reshape(-1, n_dim), P[-1:]], axis=0)
 
 
 def _resample_uniform(
@@ -1099,7 +1099,7 @@ def _resample_uniform(
     arc length and works on any backbone.
     """
     step = _safe_norm(jnp.diff(C[:, :knot_cols], axis=0))
-    s = jnp.concatenate([jnp.zeros(1, dtype=step.dtype), jnp.cumsum(step)])
+    s = jnp.concat([jnp.zeros(1, dtype=step.dtype), jnp.cumsum(step)])
     # jnp.interp requires strictly increasing xp, so nudge coincident vertices
     # apart by one ULP at the arc length's own magnitude. The nudge must stay
     # relative: an absolute floor is a sizeable fraction of s[-1] on a track
@@ -1347,7 +1347,7 @@ def chord(
 
     n_seg = int(B.shape[0]) - 1
     seglen = _safe_norm(jnp.diff(B, axis=0))
-    L = jnp.concatenate([jnp.zeros(1, dtype=seglen.dtype), jnp.cumsum(seglen)])
+    L = jnp.concat([jnp.zeros(1, dtype=seglen.dtype), jnp.cumsum(seglen)])
     return jax.vmap(_chord_one, in_axes=(0, 0, None, None, None, None))(
         data, nearest, B, L, seglen, n_seg
     )

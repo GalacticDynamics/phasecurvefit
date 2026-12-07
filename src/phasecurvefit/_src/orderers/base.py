@@ -136,7 +136,7 @@ def chord_along_ordering(
     # A step counts only between two genuinely visited observations, so the
     # parked padding contributes nothing to the cumulative length.
     step = jnp.where(valid[1:] & valid[:-1], step, 0.0)
-    s = jnp.concatenate([jnp.zeros(1, dtype=step.dtype), jnp.cumsum(step)])
+    s = jnp.concat([jnp.zeros(1, dtype=step.dtype), jnp.cumsum(step)])
     # Scatter back to input order. Unvisited entries are sent to a scratch slot
     # past the end, which is then dropped, so they cannot clobber index 0.
     scatter = jnp.where(valid, indices, n_obs)

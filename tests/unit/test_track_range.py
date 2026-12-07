@@ -64,7 +64,7 @@ class TestTrimEnds:
         """
         stream = jnp.linspace(0.0, 10.0, 400)
         hook = jnp.asarray([11.0, 12.3, 13.1, 14.6, 15.0])
-        lo, hi = _trim_ends(jnp.concatenate([stream, hook]), jnp.ones(405))
+        lo, hi = _trim_ends(jnp.concat([stream, hook]), jnp.ones(405))
         assert lo == pytest.approx(0.0)
         assert hi == pytest.approx(10.0, abs=0.4)
 

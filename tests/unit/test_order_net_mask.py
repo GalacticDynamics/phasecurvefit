@@ -15,7 +15,7 @@ CFG = pcf.nn.OrderingTrainingConfig(n_epochs=20, batch_size=8, show_pbar=False)
 def _data(n_visited):
     t = jnp.linspace(0, 3, N)
     ws = jnp.stack([jnp.cos(t), jnp.sin(t), t, -jnp.sin(t), jnp.cos(t), 0 * t], 1)
-    idx = jnp.concatenate([jnp.arange(n_visited), -jnp.ones(N - n_visited, int)])
+    idx = jnp.concat([jnp.arange(n_visited), -jnp.ones(N - n_visited, int)])
     return ws, idx, t
 
 

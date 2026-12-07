@@ -279,7 +279,7 @@ class RunningMeanDecoder(AbstractExternalDecoder):
 
         >>> # Prepare training data: concatenate normalized positions and velocities
         >>> qs_norm, ps_norm = normalizer.transform(positions, velocities)
-        >>> all_ws = jnp.concatenate([qs_norm, ps_norm], axis=1)
+        >>> all_ws = jnp.concat([qs_norm, ps_norm], axis=1)
         >>> # For this synthetic example, the ordering is just 0, 1, 2, ..., N-1
         >>> ordering_indices = jnp.arange(N)
 
@@ -312,7 +312,7 @@ class RunningMeanDecoder(AbstractExternalDecoder):
             ps_norm = velocities  # type: ignore[assignment]
 
         # Predict gamma for all training samples (only need gamma, not prob)
-        ws_norm = jnp.concatenate([qs_norm, ps_norm], axis=1)
+        ws_norm = jnp.concat([qs_norm, ps_norm], axis=1)
         gamma, prob = jax.vmap(encoder, in_axes=(0, None))(ws_norm, key)
         is_member = prob >= member_threshold
 

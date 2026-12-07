@@ -107,7 +107,7 @@ class TestRidgeOrderer:
         dup = np.arange(0, w.shape[0], 3)
 
         def cat(a):
-            return jnp.concatenate([a, a[dup]])
+            return jnp.concat([a, a[dup]])
 
         result = pcf.order(
             jax.tree.map(cat, pos),

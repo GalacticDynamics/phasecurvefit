@@ -416,13 +416,9 @@ def arc_with_outliers():
     v_out = jr.normal(jr.key(5), (n_out, 2))
     v_out = v_out / jnp.linalg.norm(v_out, axis=1, keepdims=True)
 
-    ws = jnp.concatenate(
-        [jnp.concatenate([q_in, q_out]), jnp.concatenate([v_in, v_out])], axis=-1
-    )
-    gamma = jnp.concatenate([g, g[idx]])
-    is_outlier = jnp.concatenate(
-        [jnp.zeros(n_in, dtype=bool), jnp.ones(n_out, dtype=bool)]
-    )
+    ws = jnp.concat([jnp.concat([q_in, q_out]), jnp.concat([v_in, v_out])], axis=-1)
+    gamma = jnp.concat([g, g[idx]])
+    is_outlier = jnp.concat([jnp.zeros(n_in, dtype=bool), jnp.ones(n_out, dtype=bool)])
     return ws, gamma, is_outlier, sigma
 
 

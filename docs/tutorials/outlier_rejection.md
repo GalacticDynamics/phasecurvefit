@@ -96,13 +96,13 @@ q_outlier = track[idx] + offset * normal[idx]
 v_outlier = jr.normal(jr.key(5), (N_OUTLIER, 2))
 v_outlier = v_outlier / jnp.linalg.norm(v_outlier, axis=1, keepdims=True)
 
-QS = jnp.concatenate([q_member, q_outlier])
-VS = jnp.concatenate([v_member, v_outlier])
-WS = jnp.concatenate([QS, VS], axis=-1)
+QS = jnp.concat([q_member, q_outlier])
+VS = jnp.concat([v_member, v_outlier])
+WS = jnp.concat([QS, VS], axis=-1)
 
 # The orderer hands the outliers a gamma too. That is the whole problem.
-GAMMA_TARGET = jnp.concatenate([g, g[idx]])
-is_outlier = jnp.concatenate(
+GAMMA_TARGET = jnp.concat([g, g[idx]])
+is_outlier = jnp.concat(
     [jnp.zeros(N_MEMBER, dtype=bool), jnp.ones(N_OUTLIER, dtype=bool)]
 )
 out = np.asarray(is_outlier)
@@ -373,8 +373,8 @@ freely, residuals grow, and $\pi$ is pinned at zero forever. Training collapses 
 ```{code-cell} ipython3
 # A harder field: interlopers at 20 stream-widths instead of 12.
 offset_hard = 20.0 * WIDTH * jnp.sign(jr.normal(jr.key(4), (N_OUTLIER, 1)))
-qs_hard = jnp.concatenate([q_member, track[idx] + offset_hard * normal[idx]])
-ws_hard = jnp.concatenate([qs_hard, VS], axis=-1)
+qs_hard = jnp.concat([q_member, track[idx] + offset_hard * normal[idx]])
+ws_hard = jnp.concat([qs_hard, VS], axis=-1)
 data_hard = (ws_hard, qs_hard, GAMMA_TARGET)
 
 warm = fit(
@@ -445,7 +445,7 @@ result, opt_states, losses = pcf.nn.train_autoencoder(
 # 3. Calibrated posterior membership -- NOT the encoder's raw `prob`.
 #    `posterior_membership` expects coordinates in the normalised training frame.
 qn, pn = result.model.normalizer.transform(qs, ps)
-ws = jnp.concatenate([qn, pn], axis=1)
+ws = jnp.concat([qn, pn], axis=1)
 q = pcf.nn.posterior_membership(result.model, ws)
 members = np.asarray(q > 0.5)
 

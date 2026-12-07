@@ -122,7 +122,7 @@ class TestChordAlongOrdering:
     def test_unvisited_entries_are_nan(self, pos, n_hidden):
         """`nan` marks exactly the observations no stage visited."""
         n = next(iter(pos.values())).shape[0]
-        indices = jnp.concatenate(
+        indices = jnp.concat(
             [jnp.arange(n - n_hidden), jnp.full(n_hidden, -1, dtype=jnp.int32)]
         )
         chord = np.asarray(chord_along_ordering(pos, indices))
