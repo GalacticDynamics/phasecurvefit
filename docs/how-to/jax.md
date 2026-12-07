@@ -28,6 +28,8 @@ This guide shows how to use the orderers, and the track fit, under `jit`, `vmap`
   a `TrainingConfig` is not hashable, so `filter_jit` cannot take it as a static
   argument. A custom normalizer must be a JAX pytree to leave `jit` in the
   trained network; {class}`~phasecurvefit.nn.StandardScalerNormalizer` is one.
+  `bootstrap_track` runs its fits in a Python loop, so under `jit` compile time and
+  program size grow in proportion to `n_samples`.
 
 {class}`~phasecurvefit.orderers.RidgeOrderer` runs on the host with SciPy, so it
 raises a `TypeError` under `jit`, `vmap` or `grad`. Call it outside the transform,
