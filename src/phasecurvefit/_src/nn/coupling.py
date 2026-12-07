@@ -155,7 +155,7 @@ class AbstractCoupling(eqx.Module):
     @abc.abstractmethod
     def kappa(self, gamma: RSz0, /) -> FSz0:
         r"""Concentration $\kappa$ at the (scalar) ordering parameter ``gamma``."""
-        raise NotImplementedError
+        raise NotImplementedError  # pragma: no cover
 
     def neg_log_prior(
         self,

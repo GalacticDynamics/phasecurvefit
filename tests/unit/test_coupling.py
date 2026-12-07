@@ -172,3 +172,31 @@ def test_warmup_frac_outside_half_open_unit_interval_raises(make, warmup_frac):
 @pytest.mark.parametrize("warmup_frac", [0.0, 0.999])
 def test_warmup_frac_in_half_open_unit_interval_constructs(make, warmup_frac):
     assert make(warmup_frac).warmup_frac == warmup_frac
+
+
+class TestConstructorValidation:
+    """Bad constructor arguments raise with a clear message."""
+
+    def test_soft_coupling_rejects_negative_kappa(self):
+        """A negative concentration is not a vMF prior."""
+        with pytest.raises(ValueError, match="non-negative"):
+            SoftTangentCoupling(-1.0)
+
+    @pytest.mark.parametrize("warmup_frac", [-0.1, 1.0, 2.0])
+    def test_warmup_frac_must_be_in_zero_one(self, warmup_frac):
+        """The warm-up fraction must leave the coupling fully on for the last epochs."""
+        with pytest.raises(ValueError, match="warmup_frac"):
+            SoftTangentCoupling(5.0, warmup_frac=warmup_frac)
+        with pytest.raises(ValueError, match="warmup_frac"):
+            LearnedTangentCoupling(key=jr.key(0), warmup_frac=warmup_frac)
+
+    def test_learned_coupling_rejects_bad_sigma_theta_min(self):
+        """The angle floor must be positive."""
+        with pytest.raises(ValueError, match="sigma_theta_min"):
+            LearnedTangentCoupling(key=jr.key(0), sigma_theta_min=0.0)
+
+    @pytest.mark.parametrize("kappa_init", [0.0, 1e6])
+    def test_learned_coupling_rejects_kappa_init_outside_bounds(self, kappa_init):
+        """The starting strength must lie strictly inside the allowed range."""
+        with pytest.raises(ValueError, match="kappa_init"):
+            LearnedTangentCoupling(key=jr.key(0), kappa_init=kappa_init)
