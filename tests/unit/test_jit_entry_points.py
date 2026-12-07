@@ -72,3 +72,21 @@ def test_bootstrap_track_traces():
     floats = jax.tree.leaves(eqx.filter(out, eqx.is_inexact_array))
     assert floats
     assert all(jnp.isfinite(x).all() for x in floats)
+
+
+def test_fit_track_traces_with_quantities():
+    """Quantity tracers keep their units through a traced fit."""
+    u = pytest.importorskip("unxt")
+    q = {"x": u.Quantity(POS["x"], "kpc"), "y": u.Quantity(POS["y"], "kpc")}
+    p = {"x": u.Quantity(VEL["x"], "km/s"), "y": u.Quantity(VEL["y"], "km/s")}
+    meta = pcf.StateMetadata(usys=u.unitsystems.galactic)
+
+    def run(q, p, key):
+        return pcf.fit_track(q, p, key=key, metadata=meta, training_config=CFG)
+
+    key = jax.random.key(0)
+    _, eager, _ = run(q, p, key)
+    _, traced, _ = eqx.filter_jit(run)(q, p, key)
+    assert jnp.allclose(
+        jnp.stack(traced.track_range), jnp.stack(eager.track_range), atol=1e-2
+    )

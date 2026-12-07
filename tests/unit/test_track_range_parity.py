@@ -3,12 +3,15 @@
 The NumPy implementations are kept below as the oracle.
 """
 
+from typing import Literal
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from scipy.spatial import cKDTree
 
-from phasecurvefit._src.nn.result import _mask_ends, _trim_ends
+from phasecurvefit._src.nn.result import _mask_ends, _track_range, _trim_ends
 
 # --- the NumPy implementation the JAX one replaced ---------------------------
 
@@ -93,6 +96,105 @@ def trim_ends(
     return float(edges[lo]), float(edges[hi + 1])
 
 
+def track_range(
+    model,
+    q,
+    gamma,
+    member,
+    weights,
+    /,
+    *,
+    ends: Literal["half_max", "mask"] = "half_max",
+):
+    """Find the span of gamma between the ends of the curve the samples trace.
+
+    ``ends="half_max"`` (default) cuts where the line density falls to half,
+    as below. ``ends="mask"`` instead reads the ends from the shape of a mask's
+    caps (`_mask_ends`), for images made by thickening a curve.
+
+    Works in physical length: decode the track over the members' span of
+    gamma, project every member onto it
+    (extending past each end along the tangent there), and cut each end where
+    the weighted number of members per unit length falls below half its local
+    value (`_trim_ends`). Physical length, because near an end the encoder
+    squeezes many samples into little gamma, so counting per unit gamma makes a
+    faint tail look dense. Local, because a non-uniform track's line density
+    varies along it: a narrow or faint stretch near an end is not an end.
+
+    For a curve blurred by any symmetric kernel the line density at the true end
+    is half its value just inside, so this is the half-maximum end. A mask
+    built by thickening a curve has a cap past each end that holds more weight,
+    so the cut falls partway into the cap.
+
+    Eager: it runs in NumPy when a trained result is built, which happens
+    outside ``jit``. With no members it falls back to the span of all the
+    gamma; with members of total weight 0, or a track that can't be decoded,
+    to the members' span.
+    """
+    if ends not in ("half_max", "mask"):
+        msg = f"track_ends must be 'half_max' or 'mask', got {ends!r}."
+        raise ValueError(msg)
+    g = np.asarray(gamma, dtype=float)
+    keep = np.asarray(member, dtype=bool)
+    if not keep.any():  # nothing to trim against
+        return float(g.min()), float(g.max())
+    w = np.ones_like(g) if weights is None else np.asarray(weights, dtype=float)
+    g, w = g[keep], w[keep]
+    lo, hi = float(g.min()), float(g.max())
+    if not (w > 0).any() or hi <= lo:  # nothing to trim by
+        return lo, hi
+
+    grid = np.linspace(lo, hi, 400)
+    keys = list(q)
+    track = magnitudes(model.decode(jnp.asarray(grid)), keys)
+    finite = np.isfinite(track).all(axis=1)  # a running mean can leave gaps
+    grid, track = grid[finite], track[finite]
+    if len(grid) < 2:
+        return lo, hi
+    s = np.concatenate(
+        [[0.0], np.cumsum(np.linalg.norm(np.diff(track, axis=0), axis=1))]
+    )
+    tangent = np.gradient(track, axis=0)
+    tangent /= np.maximum(np.linalg.norm(tangent, axis=1, keepdims=True), 1e-300)
+    pts = magnitudes(q, keys)[keep]
+    _, near = cKDTree(track).query(pts)
+    offset = pts - track[near]
+    step = np.einsum("ij,ij->i", offset, tangent[near])
+    along = s[near] + step
+
+    if ends == "mask":
+        across = np.linalg.norm(offset - step[:, None] * tangent[near], axis=1)
+        s_lo, s_hi = mask_ends(along, across, s[-1])
+    else:
+        s_lo, s_hi = trim_ends(along, w)
+    s_lo, s_hi = np.clip([s_lo, s_hi], 0.0, s[-1])
+    # np.interp needs strictly increasing lengths; repeated vertices (a running
+    # mean's plateaus) give equal ones, and all their gamma decode to one point.
+    s, first = np.unique(s, return_index=True)
+    grid = grid[first]
+    return float(np.interp(s_lo, s, grid)), float(np.interp(s_hi, s, grid))
+
+
+def magnitudes(comps, keys, /):
+    """Stack position components as float64 magnitudes, shape ``(N, D)``.
+
+    Quantities are taken in the first component's unit, so lengths along the
+    track are physical whatever units the components carry. Float64 because the
+    tangent's 1e-300 guard underflows to 0 in float32.
+    """
+    unit = getattr(comps[keys[0]], "unit", None)
+    return np.stack(
+        [
+            np.asarray(
+                comps[k] if unit is None else comps[k].ustrip(unit),
+                dtype=float,
+            )
+            for k in keys
+        ],
+        axis=1,
+    )
+
+
 # --- tests --------------------------------------------------------------------
 
 
@@ -140,3 +242,30 @@ def test_helpers_trace():
     np.testing.assert_allclose(
         [float(x) for x in traced], [float(x) for x in eager], atol=1e-6
     )
+
+
+class _Arc:
+    """A decoder that draws a circular arc: gamma in [0, 1.5] to (cos, sin)."""
+
+    def decode(self, gamma, **_):
+        return {"x": jnp.cos(gamma), "y": jnp.sin(gamma)}
+
+
+@pytest.mark.parametrize("ends", ["half_max", "mask"])
+@pytest.mark.parametrize("seed", range(3))
+def test_track_range_matches_numpy(ends, seed):
+    """The whole of ``_track_range``, on an analytic track with noisy tracers."""
+    rng = np.random.default_rng(seed)
+    n = 300
+    gamma = jnp.asarray(np.sort(rng.uniform(0.0, 1.5, n)))
+    # Tracers scattered about the arc, a few beyond its end, with uneven weights.
+    r = 1.0 + 0.03 * rng.standard_normal(n)
+    pos = {
+        "x": jnp.asarray(r * np.cos(np.asarray(gamma) * 1.05)),
+        "y": jnp.asarray(r * np.sin(np.asarray(gamma) * 1.05)),
+    }
+    member = jnp.asarray(rng.uniform(size=n) < 0.9)
+    weights = jnp.asarray(rng.uniform(0.2, 1.0, n))
+    want = track_range(_Arc(), pos, gamma, member, weights, ends=ends)
+    got = _track_range(_Arc(), pos, gamma, member, weights, ends=ends)  # type: ignore[arg-type]  # a stand-in with only ``decode``
+    np.testing.assert_allclose([float(x) for x in got], want, atol=2e-3)
