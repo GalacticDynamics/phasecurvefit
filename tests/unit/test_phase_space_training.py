@@ -1,5 +1,7 @@
 """Phase 3 (joint) training of a phase-space decoder: loss, coupling, ramp."""
 
+import functools as ft
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp
@@ -16,6 +18,7 @@ from phasecurvefit._src.nn.autoencoder import (
     compute_decoder_loss,
     train_ordering_and_track_net,
 )
+from phasecurvefit._src.nn.membership import mixture_membership_loss
 from phasecurvefit._src.nn.phase_space_loss import (
     _phase_space_sample_terms,
     _warn_default_weights_with_coupling,
@@ -452,3 +455,104 @@ def test_mixture_loss_weights_the_velocity_term():
         )
 
     assert not jnp.allclose(velocity_term(w), velocity_term(None), rtol=1e-3)
+
+
+def _split_threshold(model, ws, mask, key):
+    """Return a member threshold that makes only some masked samples members."""
+    _, skey1, _ = jr.split(key, 3)
+    _, prob = jax.vmap(model.encoder, (0, None))(ws, skey1)
+    return float(jnp.median(prob)), prob
+
+
+def test_legacy_phase_space_terms_use_the_member_mask():
+    """Samples the encoder does not call members drop out of the phase-space terms."""
+    model, ws, scales = _model(SoftTangentCoupling(5.0))
+    mask, w = _mask_and_weights()
+    key = jr.key(7)
+    thr, prob = _split_threshold(model, ws, mask, key)
+    is_member = prob > thr
+    assert bool(jnp.any(mask & ~is_member))
+    assert bool(jnp.any(mask & is_member))
+    kw = {
+        "mask": mask, "weights": w, "member_threshold": thr, "key": key,
+        "lambda_q": 2.0, "lambda_v": 3.0, "coupling_rampup": 0.4,
+    }  # fmt: skip
+    got = _loss(model, ws, scales, **kw)
+    _, skey1, skey2 = jr.split(key, 3)
+    gamma, _ = jax.vmap(model.encoder, (0, None))(ws, skey1)
+    q_pred = jax.vmap(model.decoder, (0, None))(gamma, skey2)
+    sq_q = jnp.sum(jnp.square(ws[:, :2] - q_pred), axis=1)
+    sq_v, nlp = _phase_space_sample_terms(model.decoder, ws, gamma, scales, skey2)
+    member = mask & is_member
+    mismember = jnp.mean(jnp.where(mask & ~is_member, 1 - prob, 0.0)) + jnp.mean(
+        jnp.where(~mask & is_member, prob, 0.0)
+    )
+    want = (
+        mismember
+        + 2.0 * masked_mean(w * sq_q, member)
+        + 3.0 * masked_mean(w * sq_v, member)
+        + 0.4 * masked_mean(w * nlp, member)
+    )
+    assert jnp.allclose(got, want, rtol=1e-5)
+
+
+def test_velocity_residual_gives_the_encoder_a_gradient():
+    """The velocity term reaches the encoder through gamma; the coupling does not."""
+    model, ws, scales = _model(None)
+
+    def enc_grad(lambda_v):
+        g = _grads(model, ws, scales, lambda_v=lambda_v, lambda_q=0.0)
+        return _norm(g.encoder)
+
+    assert enc_grad(1.0) > 1e-6
+    assert enc_grad(0.0) < 1e-8
+
+
+def test_mixture_velocity_term_is_responsibility_weighted():
+    """With fractional responsibilities the velocity term is their weighted mean."""
+    model, ws, scales = _model(None)
+    model = _with_width(model)
+    ws = ws.at[::2, :2].add(
+        0.5
+    )  # some samples off the track: fractional responsibility
+    mask, w = _mask_and_weights()
+    key = jr.key(7)
+    bg = -2.0
+    kw = {
+        "membership": _mixture(), "log_bg_density": bg, "mask": mask,
+        "weights": w, "key": key,
+    }  # fmt: skip
+    got = _loss(model, ws, scales, lambda_v=1.0, **kw) - _loss(
+        model, ws, scales, lambda_v=0.0, **kw
+    )
+    _, skey1, skey2 = jr.split(key, 3)
+    gamma, prob = jax.vmap(model.encoder, (0, None))(ws, skey1)
+    q_pred = jax.vmap(model.decoder, (0, None))(gamma, skey2)
+    sigma = jax.vmap(ft.partial(model.width, ceiling=jnp.asarray(1.0)))(gamma)
+    _, resp = mixture_membership_loss(
+        ws[:, :2], q_pred, prob, sigma, mask,
+        log_bg_density=bg, rampup=jnp.asarray(1.0), weights=w,
+        position_errors=jnp.zeros((N, 2)),
+    )  # fmt: skip
+    assert bool(jnp.any((resp > 0.05) & (resp < 0.95)))  # fractional, as intended
+    sq_v, _ = _phase_space_sample_terms(model.decoder, ws, gamma, scales, skey2)
+    r = resp * w * mask
+    want = jnp.sum(r * sq_v) / jnp.sum(r)
+    assert jnp.allclose(got, want, rtol=1e-4)
+
+
+def test_mixture_velocity_term_does_not_move_the_width():
+    """Responsibilities are fixed weights: the velocity term has no width gradient."""
+    model, ws, scales = _model(None)
+    model = _with_width(model)
+    ws = ws.at[::2, :2].add(0.5)
+    kw = {"membership": _mixture(), "log_bg_density": -2.0}
+
+    def velocity_term(m):
+        return _loss(m, ws, scales, lambda_v=1.0, **kw) - _loss(
+            m, ws, scales, lambda_v=0.0, **kw
+        )
+
+    grads = eqx.filter_grad(velocity_term)(model)
+    assert _norm(grads.width) < 1e-8
+    assert _norm(grads.decoder) > 1e-6

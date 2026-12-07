@@ -143,7 +143,8 @@ class AbstractAutoencoder(ReprMixin, eqx.Module):
         Both directions are taken in physical Cartesian space, not in the
         standardized coordinates the networks see. Zero-length vectors count as
         a right angle. A position-only decoder or a running mean has no tangent,
-        so it raises.
+        so it raises. The angle is signed by the ordering: values near $\pi$ mean
+        $\gamma$ runs against the velocity.
 
         Parameters
         ----------

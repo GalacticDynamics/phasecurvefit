@@ -108,8 +108,9 @@ def _warn_default_weights_with_coupling(
         "the phase-space decoder has a coupling, and lambda_q and lambda_v are at "
         "their defaults of 1.0. The coupling is a log prior and the data terms "
         "are mean squared errors, so at these weights the coupling outweighs the "
-        "data and can bend the track to hide a real misalignment. Set lambda_q "
-        "and lambda_v to about 1 / (2 sigma**2) for the expected scatter sigma in "
-        "normalized units (sigma = 0.07 gives about 100)."
+        "data and can bend the track to hide a real misalignment. Set lambda_v "
+        "(and lambda_q, unless you use mixture membership, which ignores it) to "
+        "about 1 / (2 sigma**2) for the expected scatter sigma in normalized "
+        "units (sigma = 0.07 gives about 100)."
     )
     warnings.warn(msg, UserWarning, skip_file_prefixes=_NOT_CALLER)

@@ -404,9 +404,11 @@ def compute_phase_space_loss(
 ) -> FSz0:
     r"""Phase-2 loss of a phase-space decoder: $L_q + \lambda_v L_v$.
 
-    $L_q$ is the position loss of `compute_loss`. $L_v$ is the weighted mean
-    squared error between the decoded velocity and ``ps_mean`` in normalized
-    units, summed over components and masked like $L_q$.
+    $L_q$ is the position loss of `compute_loss`, which carries that loss's
+    $1/(\lambda_q + \lambda_p)$ prefactor (about 0.91), so in this warm-up phase
+    the velocity term weighs about 1.1 times ``lambda_v`` against it. $L_v$ is the
+    weighted mean squared error between the decoded velocity and ``ps_mean`` in
+    normalized units, summed over components and masked like $L_q$.
     """
     qs_pred, ps_pred = jax.vmap(model.phase_space, (0, None))(gamma, key)
 

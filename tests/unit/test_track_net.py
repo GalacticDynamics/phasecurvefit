@@ -212,3 +212,51 @@ class TestRunningMeanPhaseSpace:
         )
         assert isinstance(result.model.decoder, pcf.nn.PhaseSpaceTrackNet)
         assert jnp.all(jnp.isfinite(losses))
+
+
+class TestComputePhaseSpaceLoss:
+    """The Phase 2 loss of a phase-space decoder, against hand-computed means."""
+
+    def _setup(self):
+        n = 24
+        decoder = pcf.nn.PhaseSpaceTrackNet(
+            pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=jr.key(0)),
+            pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=jr.key(1)),
+        )
+        gamma = jnp.linspace(-0.5, 0.5, n)
+        qs = jr.normal(jr.key(2), (n, 2))
+        ps = jr.normal(jr.key(3), (n, 2))
+        mask = jnp.arange(n) % 3 != 0
+        weights = 0.5 + jnp.linspace(0.0, 1.5, n)
+        return decoder, gamma, qs, ps, mask, weights
+
+    def test_velocity_term_is_the_masked_weighted_mean_times_lambda_v(self):
+        """The part of the loss that grows with lambda_v is lambda_v * L_v."""
+        from jaxmore.nn import masked_mean  # noqa: PLC0415
+
+        from phasecurvefit._src.nn.track_net import (  # noqa: PLC0415
+            compute_phase_space_loss,
+        )
+
+        decoder, gamma, qs, ps, mask, w = self._setup()
+
+        def loss(lambda_v, *, weights=w, m=mask):
+            return compute_phase_space_loss(
+                decoder, gamma, qs, ps, weights, m, lambda_v=lambda_v
+            )
+
+        _, ps_pred = jax.vmap(decoder.phase_space, (0, None))(gamma, None)
+        sq = jnp.sum(jnp.square(ps - ps_pred), axis=1)
+        want = masked_mean(w * sq, mask)
+        assert jnp.allclose(loss(2.0) - loss(0.0), 2.0 * want, rtol=1e-4)
+        # A masked-out sample, or its weight, does not enter.
+        ps_bad = ps.at[0].set(100.0)
+        bad = compute_phase_space_loss(
+            decoder, gamma, qs, ps_bad, w, mask, lambda_v=2.0
+        )
+        assert jnp.allclose(bad, loss(2.0), rtol=1e-5)
+        # Weights do: they change the velocity term.
+        unweighted = loss(2.0, weights=jnp.ones_like(w)) - loss(
+            0.0, weights=jnp.ones_like(w)
+        )
+        assert not jnp.allclose(unweighted, loss(2.0) - loss(0.0), rtol=1e-3)

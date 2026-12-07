@@ -90,6 +90,14 @@ During training the coupling sees $\gamma$ with its gradient stopped. It moves t
 decoder networks, and it does not move the encoder, so the encoder cannot slide samples
 along the track to where the velocity and the tangent happen to agree.
 
+Unlike the q-only alignment term, the coupling is sensitive to the sign of the velocity.
+It is centred on $\cos\theta = 1$, so it needs $\gamma$ to run along the velocity. On
+a track ordered the other way, the decoded velocity ends up antiparallel to the tangent,
+$\theta$ is near $\pi$, and a learned $\kappa$ falls to its floor, which switches the
+coupling off. Orient the ordering by the velocity first (for example
+`SOMOrderer(orient_by_velocity=True)`), or check `misalignment`: values near $\pi$ mean
+$\gamma$ runs against the velocity.
+
 ### Partial pooling
 
 The learned $\kappa(\gamma)$ comes from a small network, with a hidden layer of 8 units

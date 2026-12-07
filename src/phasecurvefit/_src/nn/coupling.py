@@ -14,6 +14,10 @@ sphere $S^{D-1}$ centred on alignment,
                                     \big/ Z_D(\kappa),
 
 whose per-sample negative log is $\kappa (1 - \cos\theta) + \log Z_D(\kappa)$.
+The prior is centred on $\cos\theta = 1$, so it is sensitive to the sign of the
+velocity and needs $\gamma$ to run along it. On a track ordered against the
+velocity, $\theta$ sits near $\pi$ and a learned $\kappa$ falls to its floor. Orient the
+ordering first, for example with ``SOMOrderer(orient_by_velocity=True)``.
 The normaliser term is what makes a *fitted* $\kappa$ well-posed: without it the
 loss would drive $\kappa$ to whichever end helps.
 
