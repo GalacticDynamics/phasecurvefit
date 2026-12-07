@@ -52,7 +52,7 @@ class AbstractAutoencoder(ReprMixin, eqx.Module):
 
         """
         qs_norm, ps_norm = self.normalizer.transform(qs, ps)
-        ws_norm = jnp.concatenate([qs_norm, ps_norm], axis=1)
+        ws_norm = jnp.concat([qs_norm, ps_norm], axis=1)
         # encoder/decoder are typed as eqx.Module, which mypy does not see as callable.
         return jax.vmap(self.encoder, (0, None))(ws_norm, key)  # type: ignore[type-var,operator]
 

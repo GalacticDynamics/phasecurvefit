@@ -1482,7 +1482,7 @@ def train_autoencoder(
         position_errors = walk_results.position_errors
     # Transform walk results using the model's normalizer
     qs, ps = model.normalizer.transform(walk_results.positions, walk_results.velocities)
-    ws = jnp.concatenate([qs, ps], axis=1)
+    ws = jnp.concat([qs, ps], axis=1)
 
     # Omit unset, so models without error support (external decoders) still work.
     kw: dict[str, Array] = {}

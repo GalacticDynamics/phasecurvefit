@@ -97,7 +97,7 @@ class TestAutoencoderTrainingBenchmarks:
         )
 
         # Concatenate into feature vectors
-        x_feat = jnp.concatenate([ordered_pos_norm, ordered_vel_norm], axis=1)
+        x_feat = jnp.concat([ordered_pos_norm, ordered_vel_norm], axis=1)
 
         result, _, losses = benchmark(
             pcf.nn.train_ordering_net,

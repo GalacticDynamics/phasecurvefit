@@ -64,7 +64,7 @@ It falls back to the MST alone when the MST visited fewer samples than
 it works on any data without tuning ([](../explanation/mst.md)). A gap in a stream wider than the neighbours reach does not lose either side:
 
 ```{code-cell} python
-t = jnp.concatenate([jnp.linspace(0.0, 1.0, 60), jnp.linspace(1.2, 2.2, 60)])
+t = jnp.concat([jnp.linspace(0.0, 1.0, 60), jnp.linspace(1.2, 2.2, 60)])
 gappy = {"x": t, "y": jnp.zeros(120)}
 flow = {"x": jnp.ones(120), "y": jnp.zeros(120)}
 assert int(pcf.order(gappy, flow).n_visited) == 120

@@ -130,8 +130,8 @@ bg = {
     "x": jax.random.uniform(k1, (30,), minval=-5.0, maxval=5.0),
     "y": jax.random.uniform(k2, (30,), minval=0.0, maxval=5.0),
 }
-mixed_pos = {k: jnp.concatenate([noisy[k], bg[k]]) for k in noisy}
-mixed_vel = {k: jnp.concatenate([vel[k], jax.random.normal(k3, (30,))]) for k in vel}
+mixed_pos = {k: jnp.concat([noisy[k], bg[k]]) for k in noisy}
+mixed_vel = {k: jnp.concat([vel[k], jax.random.normal(k3, (30,))]) for k in vel}
 
 som = pcf.orderers.SOMOrderer(n_prototypes=25, outlier_mixture=pcf.som.SOMMixture())
 result = pcf.order(mixed_pos, mixed_vel, som)

@@ -80,8 +80,8 @@ def test_som_orderer_chained_seeding_survives_more_than_one_turn(helix, spearman
 
 def test_som_orderer_propagates_skips():
     """Points a prior stage rejected stay unvisited and carry nan chord."""
-    xs = jnp.concatenate([jnp.linspace(0.0, 9.0, 40), jnp.array([30.0])])
-    ys = jnp.concatenate([jnp.zeros(40), jnp.array([30.0])])
+    xs = jnp.concat([jnp.linspace(0.0, 9.0, 40), jnp.array([30.0])])
+    ys = jnp.concat([jnp.zeros(40), jnp.array([30.0])])
     pos = {"x": xs, "y": ys}
     vel = {"x": jnp.ones(41), "y": jnp.zeros(41)}
     chain = pcf.orderers.MSTOrderer(
@@ -145,7 +145,7 @@ def test_som_orderer_accepts_any_abstract_result_as_init(arc):
 
     pos, vel, _ = arc(n=60)
     # Reverse order, with the last 10 points marked unvisited.
-    indices = jnp.concatenate(
+    indices = jnp.concat(
         [jnp.arange(49, -1, -1, dtype=jnp.int32), jnp.full(10, -1, dtype=jnp.int32)]
     )
     assert not hasattr(BareResult, "ordering")
@@ -717,7 +717,7 @@ class TestMetricAndScaleResolveIndependently:
 @pytest.mark.parametrize(
     ("label", "make"),
     [
-        ("below -1", lambda n: jnp.concatenate([jnp.arange(n - 3), jnp.full(3, -5)])),
+        ("below -1", lambda n: jnp.concat([jnp.arange(n - 3), jnp.full(3, -5)])),
         ("past the end", lambda n: jnp.arange(5, 5 + n)),
     ],
 )
@@ -750,7 +750,7 @@ def test_som_orderer_rejects_a_repeated_visited_index():
     pos = {"x": jnp.linspace(0.0, 10.0, n), "y": jnp.zeros(n)}
     vel = {"x": jnp.ones(n), "y": jnp.zeros(n)}
     # Index 1 repeated; index 2 never appears.
-    indices = jnp.concatenate(
+    indices = jnp.concat(
         [jnp.array([0, 1, 1, 3]), jnp.arange(4, n - 4), jnp.full(4, -1)]
     )
     init = pcf.orderers.OrderingResult(
@@ -765,7 +765,7 @@ def test_som_orderer_accepts_the_documented_minus_one_padding():
     n = 40
     pos = {"x": jnp.linspace(0.0, 10.0, n), "y": jnp.zeros(n)}
     vel = {"x": jnp.ones(n), "y": jnp.zeros(n)}
-    padded = jnp.concatenate([jnp.arange(n - 3), -jnp.ones(3, dtype=jnp.int32)])
+    padded = jnp.concat([jnp.arange(n - 3), -jnp.ones(3, dtype=jnp.int32)])
     init = pcf.orderers.OrderingResult(
         positions=pos, velocities=vel, indices=padded, velocity_aware=True
     )
