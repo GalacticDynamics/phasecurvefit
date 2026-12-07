@@ -31,7 +31,7 @@ pytest.importorskip("scipy")
 N = 24
 
 
-def _data(n=N):
+def _data(n=N, /):
     t = jnp.linspace(0.0, 2.0, n)
     pos = {"x": jnp.cos(t), "y": jnp.sin(t)}
     vel = {"x": -jnp.sin(t), "y": jnp.cos(t)}
@@ -69,7 +69,7 @@ def _model(*, phase_space=True, width=False):
     return model, jnp.concat([qs, ps], axis=1), physical_scales(norm, 2)
 
 
-def _errors(n=N):
+def _errors(n=N, /):
     """Return velocity errors that differ by sample and by axis."""
     return 0.5 + jr.uniform(jr.key(3), (n, 2))
 
@@ -197,7 +197,7 @@ def test_sample_term_divides_the_residual_by_the_error():
     assert not jnp.allclose(got, bare)
 
 
-def _loss(model, ws, scales, *, velocity_errors=None, **kw):
+def _loss(model, ws, scales, /, *, velocity_errors=None, **kw):
     """Joint loss with every sample a member."""
     kw = {
         "lambda_q": 1.0,
@@ -219,7 +219,7 @@ def _loss(model, ws, scales, *, velocity_errors=None, **kw):
     )
 
 
-def _velocity_term(model, ws, scales, errors, **kw):
+def _velocity_term(model, ws, scales, errors, /, **kw):
     """Return the loss's velocity term alone: the loss less its lambda_v=0 value."""
     on = _loss(model, ws, scales, velocity_errors=errors, lambda_v=1.0, **kw)
     off = _loss(model, ws, scales, velocity_errors=errors, lambda_v=0.0, **kw)
