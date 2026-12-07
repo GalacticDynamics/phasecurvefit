@@ -339,7 +339,7 @@ class TestIndices:
 
     @pytest.fixture(scope="class")
     def encoded(self):
-        """An untrained model and tracers to encode with it."""
+        """Build an untrained model and tracers to encode with it."""
         pos = {
             "x": jnp.linspace(0.0, 1.0, 30),
             "y": jnp.sin(jnp.linspace(0.0, 3.0, 30)),
