@@ -146,9 +146,14 @@ jobs:
           restore-keys: |
             jax-${{ runner.os }}-py${{ matrix.python-version }}-
 
+      # `heavy` tests are slow, compile-bound checks of platform-independent
+      # numerics, so only the reference cell (ubuntu, 3.13) runs them. Every
+      # other cell skips them; the reference cell still executes every line.
       - name: Test package
         env:
           JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
+          PYTEST_ADDOPTS: >-
+            ${{ (matrix.runs-on == 'ubuntu-latest' && matrix.python-version == '3.13') && '' || '-m "not heavy"' }}
         run: |
           uv run --frozen nox -s pytest -- --cov --cov-report=xml --cov-report=term --durations=20
 

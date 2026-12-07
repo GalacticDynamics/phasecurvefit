@@ -297,6 +297,9 @@ filterwarnings = [
   "ignore:Signature .* for <class 'numpy\\.longdouble'> does not match any known type:UserWarning:numpy\\._core\\.getlimits",
 ]
 log_level = "INFO"
+markers = [
+  "heavy: slow JAX-compile-bound tests of platform-independent numerics; CI runs them on one cell only (deselect with -m 'not heavy')",
+]
 minversion = "8.3"
 norecursedirs = [".*", "__pycache__", "docs/_build", "docs/superpowers"]
 testpaths = ["README.md", "docs", "src/", "tests/"]

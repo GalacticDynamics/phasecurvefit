@@ -18,6 +18,8 @@ import phasecurvefit as pcf
 from phasecurvefit import som
 from phasecurvefit._src.orderers.base import chord_along_ordering
 
+pytestmark = pytest.mark.heavy
+
 # JAX compiles per shape, so a handful of sizes keeps this from being a
 # compilation benchmark. Deadlines are off for the same reason.
 SETTINGS = settings(

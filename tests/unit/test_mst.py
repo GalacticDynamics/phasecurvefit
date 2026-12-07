@@ -1162,6 +1162,7 @@ def _two_segments():
     return {"x": jnp.asarray(x, jnp.float32), "y": jnp.asarray(y, jnp.float32)}, vel
 
 
+@pytest.mark.heavy
 class TestMSTPureJax:
     """The JAX backends' graph stage runs in pure JAX: no host computation."""
 

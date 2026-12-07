@@ -3,9 +3,12 @@
 import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
+import pytest
 from scipy.spatial import cKDTree
 
 import phasecurvefit as pcf
+
+pytestmark = pytest.mark.heavy
 
 
 def _train(mst, *, n_epochs, seed=0):
