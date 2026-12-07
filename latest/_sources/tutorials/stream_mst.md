@@ -93,9 +93,7 @@ for i, c in enumerate(comps):
 
 qs_all = {c: jnp.concat([qs0[c], q_out[c]]) for c in comps}
 ps_all = {c: jnp.concat([ps0[c], p_out[c]]) for c in comps}
-is_outlier = jnp.concat(
-    [jnp.zeros(n_star, dtype=bool), jnp.ones(N_OUT, dtype=bool)]
-)
+is_outlier = jnp.concat([jnp.zeros(n_star, dtype=bool), jnp.ones(N_OUT, dtype=bool)])
 print(f"{n_star} stream stars + {N_OUT} interlopers")
 ```
 
