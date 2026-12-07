@@ -477,7 +477,7 @@ class _AllNaN:
 
 @pytest.mark.parametrize("ends", ["half_max", "mask"])
 def test_track_range_gradient_is_finite_without_a_finite_track(ends):
-    """A track with no finite point falls back to the members' span, with a finite gradient."""
+    """No finite track point: the members' span, with a finite gradient."""
     pos, gamma, member, weights = _arc_tracers(4)
 
     def total(g):
