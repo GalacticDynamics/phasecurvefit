@@ -271,8 +271,12 @@ def _encode_to_result(
     gamma, prob = model.encode(q, p)
     member = prob >= prob_threshold
     n_obs = gamma.shape[0]
+    # All tracers by increasing gamma, then the members moved to the front
+    # (the sort is stable, so they stay in gamma order). Which tracers are
+    # members is data, so instead of dropping the others the tail is filled
+    # with -1: the length stays ``n_obs``, as in an orderer's result.
     order = jnp.argsort(gamma)
-    front = jnp.argsort(~member[order], stable=True)  # members first, gamma order
+    front = jnp.argsort(~member[order], stable=True)
     n_member = jnp.sum(member)
     indices = jnp.where(jnp.arange(n_obs) < n_member, order[front], -1)
     return AutoencoderResult(
@@ -287,6 +291,11 @@ def _encode_to_result(
     )
 
 
+# Everything below works on arrays whose shape does not depend on the data, so
+# it traces under ``jit``. The recurring device: where a NumPy version would
+# select (``x[mask]``) or loop a data-dependent number of times, this one keeps
+# every element and carries a mask, or moves the wanted ones to the front
+# (`_compact`) and pads the rest with something that changes nothing.
 _GRID = 400  # points the track is decoded at
 _MAX_BINS = 40  # most bins `_trim_ends` counts in
 _BATCH = 1024  # tracers whose distances to the track are computed at once
@@ -334,14 +343,18 @@ def _track_range(
     keep = jnp.asarray(member, dtype=bool)
     w = jnp.ones_like(g) if weights is None else jnp.asarray(weights, dtype=g.dtype)
 
+    # The members' span of gamma, which is the answer wherever trimming cannot
+    # work, and the span of every tracer if there are no members at all.
     all_span = jnp.stack(_masked_span(g, jnp.ones_like(keep)))
     span = jnp.where(jnp.any(keep), jnp.stack(_masked_span(g, keep)), all_span)
     lo, hi = span
     cannot_trim = ~jnp.any(keep & (w > 0)) | (hi <= lo)  # nothing to trim by
 
+    # Decode the track over that span and measure each tracer along it.
     keys = list(q)
     grid, track, s, tangent, n_fin = _decode_track(model, keys, lo, hi)
     along, across = _project(_magnitudes(q, keys), track, s, tangent, n_fin)
+    # The ends, as lengths along the track (clipped to it below).
     if ends == "mask":
         s_ends = _mask_ends(along, across, s[-1], keep)
     else:
@@ -354,6 +367,8 @@ def _track_range(
     at, _ = _compact(first & (jnp.arange(_GRID) < n_fin))
     trimmed = jnp.interp(jnp.clip(jnp.stack(s_ends), 0.0, s[-1]), s[at], grid[at])
 
+    # Every branch above ran, on garbage if need be (an empty selection gives
+    # ``inf``): choose here, from the most specific fallback to the least.
     out = jnp.where(cannot_trim | (n_fin < 2), span, trimmed)
     out = jnp.where(jnp.any(keep), out, all_span)
     return out[0], out[1]
@@ -390,8 +405,13 @@ def _decode_track(
     track = _magnitudes(model.decode(grid), keys)
     keep, n_fin = _compact(jnp.isfinite(track).all(axis=1))
     grid, track = grid[keep], track[keep]
+    # Length along the track: the running sum of the steps between points. The
+    # padding repeats the last point, so its steps are 0 and ``s`` stops growing.
     steps = jnp.linalg.norm(jnp.diff(track, axis=0), axis=1)
     s = jnp.concat([jnp.zeros(1, track.dtype), jnp.cumsum(steps)])
+    # Unit tangent by finite differences. Where it is 0 (repeated points) it
+    # stays 0 rather than dividing by 0; the inner ``where`` keeps the unused
+    # branch finite, which gradients through this need.
     tangent = jnp.asarray(jnp.gradient(track, axis=0))
     norm = jnp.linalg.norm(tangent, axis=1, keepdims=True)
     tangent = jnp.where(norm > 0, tangent / jnp.where(norm > 0, norm, 1.0), 0.0)
@@ -407,13 +427,15 @@ def _project(
     nearest of the first ``n_fin`` track points is found in batches, so memory
     does not grow with the number of points.
     """
-    valid = jnp.arange(_GRID) < n_fin
+    valid = jnp.arange(_GRID) < n_fin  # the padding is not part of the track
 
     def nearest(pt: Array, /) -> Array:
         return jnp.argmin(jnp.where(valid, jnp.sum((track - pt) ** 2, axis=1), jnp.inf))
 
     near = jax.lax.map(nearest, pts, batch_size=_BATCH)
     offset = pts - track[near]
+    # Split the offset from the nearest point into a part along the tangent
+    # there, which also extends the track past its ends, and the part across.
     step = jnp.sum(offset * tangent[near], axis=1)
     across = jnp.linalg.norm(offset - step[:, None] * tangent[near], axis=1)
     return s[near] + step, across
@@ -502,21 +524,32 @@ def _trim_ends(
     a = jnp.asarray(along)
     k = jnp.ones(a.shape, bool) if keep is None else jnp.asarray(keep, dtype=bool)
     w = jnp.where(k, jnp.asarray(weights, dtype=a.dtype), 0.0)
+    # The number of bins, ``nb``, is data. Arrays have ``_MAX_BINS`` slots, of
+    # which the first ``nb`` are bins and the rest stay empty and are ignored.
     nb = jnp.clip(jnp.sum(k) // 10, 1, _MAX_BINS)
     a_min, a_max = _masked_span(a, k)
     width = a_max - a_min
+    # Bin of each sample: its fraction of the way along, times ``nb``, rounded
+    # down. The sample at the far edge belongs to the last bin, as in
+    # ``np.histogram``. Unselected samples land somewhere but add weight 0.
     pos = jnp.where(width > 0, (a - a_min) / jnp.where(width > 0, width, 1.0), 1.0)
-    bin_ = jnp.clip(jnp.floor(pos * nb).astype(int), 0, nb - 1)  # last edge inclusive
+    bin_ = jnp.clip(jnp.floor(pos * nb).astype(int), 0, nb - 1)
     count = jnp.zeros(_MAX_BINS, a.dtype).at[bin_].add(w)
     j = jnp.arange(_MAX_BINS)
     je = jnp.arange(_MAX_BINS + 1)
     edges = jnp.where(je == nb, a_max, a_min + width * je / nb)
 
     def first(c: Array, /, *, contiguous: bool) -> Array:
-        # `c` holds ``nb`` bins then padding.
+        # First bin of `c` (``nb`` bins then padding) that passes, scanning
+        # inward from index 0. For each bin ``j``, gather the ``window`` bins
+        # after it into a row of `inward`; those past the last bin do not exist
+        # and are set to ``inf`` so that they sort to the end of the row.
         idx = j[:, None] + 1 + jnp.arange(window)[None, :]
         inward_ok = idx < nb  # only the bins that exist
         inward = jnp.where(inward_ok, c[jnp.minimum(idx, _MAX_BINS - 1)], jnp.inf)
+        # Median of the ``n_in`` real values in each row, which sort first. For
+        # odd ``n_in`` the two middle indices below coincide; for even they
+        # are the two middle values, whose mean is the median.
         srt = jnp.sort(inward, axis=1)
         n_in = jnp.sum(inward_ok, axis=1)  # 1..window while j <= nb - 2
         lo_mid = jnp.take_along_axis(
@@ -532,6 +565,8 @@ def _trim_ends(
         none = nb if contiguous else nb - 1
         return jnp.min(jnp.where(ok, j, none))
 
+    # The bins in reverse order, so that the same scan finds the far end. This
+    # reverses only the first ``nb``, not the padding, hence the index.
     reverse = jnp.where(j < nb, count[jnp.clip(nb - 1 - j, 0, _MAX_BINS - 1)], 0.0)
 
     def scan(*, contiguous: bool) -> tuple[Array, Array]:
@@ -541,8 +576,11 @@ def _trim_ends(
     # Without the contiguity test the fullest bin passes from both sides (its
     # inward median is at most itself), so the scan from the left stops at or
     # before it, the scan from the right at or after it, and lo <= hi.
+    # Both scans are run, since which is needed is only known from the first;
+    # ``redo`` picks the second when the contiguity test left nothing.
     lo_c, hi_c = scan(contiguous=True)
     lo_f, hi_f = scan(contiguous=False)
     redo = lo_c > hi_c
     lo, hi = jnp.where(redo, lo_f, lo_c), jnp.where(redo, hi_f, hi_c)
+    # The cut is the lower edge of the first bin and the upper edge of the last.
     return edges[jnp.clip(lo, 0, _MAX_BINS)], edges[jnp.clip(hi + 1, 0, _MAX_BINS)]
