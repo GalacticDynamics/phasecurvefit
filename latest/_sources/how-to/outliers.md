@@ -33,12 +33,12 @@ ang = jnp.linspace(0.0, jnp.pi, 200)
 k_bg, k_model, k_train = jax.random.split(jax.random.key(0), 3)
 bg = jax.random.uniform(k_bg, (2, 10), minval=-6.0, maxval=6.0)
 pos = {
-    "x": jnp.concatenate([5 * jnp.cos(ang), bg[0]]),
-    "y": jnp.concatenate([5 * jnp.sin(ang), jnp.abs(bg[1])]),
+    "x": jnp.concat([5 * jnp.cos(ang), bg[0]]),
+    "y": jnp.concat([5 * jnp.sin(ang), jnp.abs(bg[1])]),
 }
 vel = {
-    "x": jnp.concatenate([-jnp.sin(ang), jnp.zeros(10)]),
-    "y": jnp.concatenate([jnp.cos(ang), jnp.ones(10)]),
+    "x": jnp.concat([-jnp.sin(ang), jnp.zeros(10)]),
+    "y": jnp.concat([jnp.cos(ang), jnp.ones(10)]),
 }
 
 ordering = pcf.order(pos, vel)
@@ -74,7 +74,7 @@ in:
 
 ```{code-cell} python
 qn, pn = result.model.normalizer.transform(pos, vel)
-ws = jnp.concatenate([qn, pn], axis=1)
+ws = jnp.concat([qn, pn], axis=1)
 
 q = pcf.nn.posterior_membership(result.model, ws)  # posterior, in [0, 1]
 members = q > 0.5

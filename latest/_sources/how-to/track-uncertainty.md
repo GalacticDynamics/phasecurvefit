@@ -77,8 +77,8 @@ fig, ax = plt.subplots()
 ax.scatter(pos["x"], pos["y"], s=2, c="0.6")
 ax.plot(track["x"], track["y"], c="C0")
 ax.fill(
-    jnp.concatenate([x + r68 * nx, (x - r68 * nx)[::-1]]),
-    jnp.concatenate([y + r68 * ny, (y - r68 * ny)[::-1]]),
+    jnp.concat([x + r68 * nx, (x - r68 * nx)[::-1]]),
+    jnp.concat([y + r68 * ny, (y - r68 * ny)[::-1]]),
     color="C0",
     alpha=0.3,
 )

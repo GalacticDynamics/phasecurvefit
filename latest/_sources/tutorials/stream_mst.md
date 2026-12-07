@@ -91,9 +91,9 @@ for i, c in enumerate(comps):
     q_out[c] = u.Quantity(jr.uniform(kq, (N_OUT,), minval=lo[c], maxval=hi[c]), "kpc")
     p_out[c] = u.Quantity(0.12 * jr.normal(kp, (N_OUT,)), "kpc/Myr")
 
-qs_all = {c: jnp.concatenate([qs0[c], q_out[c]]) for c in comps}
-ps_all = {c: jnp.concatenate([ps0[c], p_out[c]]) for c in comps}
-is_outlier = jnp.concatenate(
+qs_all = {c: jnp.concat([qs0[c], q_out[c]]) for c in comps}
+ps_all = {c: jnp.concat([ps0[c], p_out[c]]) for c in comps}
+is_outlier = jnp.concat(
     [jnp.zeros(n_star, dtype=bool), jnp.ones(N_OUT, dtype=bool)]
 )
 print(f"{n_star} stream stars + {N_OUT} interlopers")
@@ -294,7 +294,7 @@ Genuine stars also dip below 0.5 where they sit far from the track, which happen
 ```{code-cell} ipython3
 # posterior_membership expects ws in the normalised training frame.
 qn, pn = result.model.normalizer.transform(qs, ps)
-ws = jnp.concatenate([qn, pn], axis=1)
+ws = jnp.concat([qn, pn], axis=1)
 membership_prob = pcf.nn.posterior_membership(result.model, ws)
 
 o = np.asarray(is_outlier)
