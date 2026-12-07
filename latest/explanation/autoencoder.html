@@ -250,6 +250,7 @@ document.write(`
 <li class="toctree-l1 has-children"><a class="reference internal" href="../tutorials/index.html">Tutorials</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/stream_autoencoder.html">Learning a Stream with an Autoencoder</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/stream_runningmean.html">Learning a Stream with a Running Mean</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tutorials/phase_space_track.html">Fitting a Track in Phase Space</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/stream_mst.html">Ordering a Mock Stream with the MST Backbone</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/epitrochoid_mst.html">Ordering a Self-Intersecting Epitrochoid with the MST Backbone</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/epitrochoid_autoencoder.html">Learning an Epitrochoid with an Autoencoder</a></li>
@@ -508,6 +509,14 @@ document.write(`
                 <ul class="visible nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#two-networks">Two networks</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#training">Training</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#tracking-the-velocity-as-well">Tracking the velocity as well</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#three-couplings-one-family">Three couplings, one family</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#angles-are-measured-in-physical-directions">Angles are measured in physical directions</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#partial-pooling">Partial pooling</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#why-kappa-has-a-ceiling-and-a-warm-up">Why <span class="math notranslate nohighlight">\(\kappa\)</span> has a ceiling and a warm-up</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#loss-weights">Loss weights</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#a-faster-alternative">A faster alternative</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#membership">Membership</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#interlopers-at-the-tips">Interlopers at the tips</a></li>
@@ -550,7 +559,7 @@ smooth mean track <span class="math notranslate nohighlight">\(x(\gamma)\)</span
 pipeline) to the samples it ordered.</p></li>
 <li><p>In the first training phase, the encoder learns to predict <span class="math notranslate nohighlight">\(\gamma\)</span> from
 phase-space coordinates, and a membership probability <span class="math notranslate nohighlight">\(p\)</span> that separates the
-stream from a background.</p></li>
+track from a background.</p></li>
 <li><p>In the second, with the encoder frozen, the decoder is fitted to a running mean of
 the ordered member samples’ positions, as a warm start for the track.</p></li>
 <li><p>In the third, both networks train together on reconstructing positions plus
@@ -566,6 +575,110 @@ encoder alone.</p></li>
 </ol>
 <p>Each phase optimizes a different objective, so the training losses can be compared
 only within a phase, and the returned model holds the final epoch’s weights.</p>
+</section>
+<section id="tracking-the-velocity-as-well">
+<h2>Tracking the velocity as well<a class="headerlink" href="#tracking-the-velocity-as-well" title="Link to this heading">#</a></h2>
+<p>The decoder above returns a position. A
+<a class="reference internal" href="../reference/api.html#phasecurvefit.nn.PhaseSpaceTrackNet" title="phasecurvefit.nn.PhaseSpaceTrackNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet</span></code></a> returns a velocity too, as a second
+network <span class="math notranslate nohighlight">\(v(\gamma)\)</span> beside the position network <span class="math notranslate nohighlight">\(q(\gamma)\)</span>. The velocity is fitted to
+the data, not computed as the tangent of <span class="math notranslate nohighlight">\(q\)</span>, so the track can have a velocity that
+differs from its own tangent. <a class="reference internal" href="../how-to/autoencoder.html"><span class="std std-doc">Fill gaps and fit a track with the autoencoder</span></a> shows how to use it. The
+position-only decoder remains the default.</p>
+<section id="three-couplings-one-family">
+<h3>Three couplings, one family<a class="headerlink" href="#three-couplings-one-family" title="Link to this heading">#</a></h3>
+<p>The two networks share <span class="math notranslate nohighlight">\(\gamma\)</span>, and an optional coupling ties them together further.
+A coupling is a prior on the angle <span class="math notranslate nohighlight">\(\theta(\gamma)\)</span> between the unit velocity
+<span class="math notranslate nohighlight">\(\hat v\)</span> and the unit tangent <span class="math notranslate nohighlight">\(\hat t = \mathrm{unit}(\mathrm{d}q/\mathrm{d}\gamma)\)</span>.
+The prior is a von Mises-Fisher density centred on alignment, on the circle for two
+components and on the sphere for three. Its negative log, per sample, is</p>
+<div class="math notranslate nohighlight">
+\[
+\kappa\,(1 - \cos\theta) + \log Z_D(\kappa),
+\]</div>
+<p>where <span class="math notranslate nohighlight">\(Z_D\)</span> normalizes the density. The three couplings differ in how <span class="math notranslate nohighlight">\(\kappa\)</span> is
+chosen.</p>
+<ul class="simple">
+<li><p>With no coupling the prior is flat, which is the limit <span class="math notranslate nohighlight">\(\kappa \to 0\)</span>.</p></li>
+<li><p>A <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.SoftTangentCoupling" title="phasecurvefit.nn.SoftTangentCoupling"><code class="xref py py-class docutils literal notranslate"><span class="pre">SoftTangentCoupling</span></code></a> holds <span class="math notranslate nohighlight">\(\kappa\)</span> at a constant you
+set.</p></li>
+<li><p>A <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.LearnedTangentCoupling" title="phasecurvefit.nn.LearnedTangentCoupling"><code class="xref py py-class docutils literal notranslate"><span class="pre">LearnedTangentCoupling</span></code></a> fits <span class="math notranslate nohighlight">\(\kappa(\gamma)\)</span> along the
+track.</p></li>
+</ul>
+<p>The normalizer <span class="math notranslate nohighlight">\(\log Z_D\)</span> is what makes a fitted <span class="math notranslate nohighlight">\(\kappa\)</span> well posed. Without it the
+loss would pick whichever <span class="math notranslate nohighlight">\(\kappa\)</span> lowered it, whatever the data said.</p>
+</section>
+<section id="angles-are-measured-in-physical-directions">
+<h3>Angles are measured in physical directions<a class="headerlink" href="#angles-are-measured-in-physical-directions" title="Link to this heading">#</a></h3>
+<p>The networks work in standardized coordinates, where each component is centred and
+scaled by its own standard deviation. An angle between two vectors in that space is not
+the angle between the same vectors in physical space, because each axis is stretched
+differently. The coupling therefore maps <span class="math notranslate nohighlight">\(\mathrm{d}q/\mathrm{d}\gamma\)</span> and <span class="math notranslate nohighlight">\(v\)</span> back
+through the normalizer’s affine map before it takes directions. This is why the
+components must be Cartesian and share one unit, with each velocity component matching
+the position component it moves. The coupling supports two or three components, the cases in which
+<span class="math notranslate nohighlight">\(Z_D\)</span> has a closed form: in terms of the Bessel function <span class="math notranslate nohighlight">\(I_0\)</span> for <span class="math notranslate nohighlight">\(D = 2\)</span>, and of
+exponentials for <span class="math notranslate nohighlight">\(D = 3\)</span>. The map is read off the normalizer once before training, so
+only affine normalizers work, which includes the one the library provides.</p>
+<p>During training the coupling sees <span class="math notranslate nohighlight">\(\gamma\)</span> with its gradient stopped. It moves the two
+decoder networks, and it does not move the encoder, so the encoder cannot slide samples
+along the track to where the velocity and the tangent happen to agree.</p>
+<p>Unlike the q-only alignment term, the coupling is sensitive to the sign of the velocity.
+It is centred on <span class="math notranslate nohighlight">\(\cos\theta = 1\)</span>, so it needs <span class="math notranslate nohighlight">\(\gamma\)</span> to run along the velocity. On
+a track ordered the other way, the decoded velocity ends up antiparallel to the tangent,
+<span class="math notranslate nohighlight">\(\theta\)</span> is near <span class="math notranslate nohighlight">\(\pi\)</span>, and a learned <span class="math notranslate nohighlight">\(\kappa\)</span> falls to its floor, which switches the
+coupling off. Orient the ordering by the velocity first (for example
+<code class="docutils literal notranslate"><span class="pre">SOMOrderer(orient_by_velocity=True)</span></code>), or check <code class="docutils literal notranslate"><span class="pre">misalignment</span></code>: values near <span class="math notranslate nohighlight">\(\pi\)</span> mean
+<span class="math notranslate nohighlight">\(\gamma\)</span> runs against the velocity.</p>
+</section>
+<section id="partial-pooling">
+<h3>Partial pooling<a class="headerlink" href="#partial-pooling" title="Link to this heading">#</a></h3>
+<p>The learned <span class="math notranslate nohighlight">\(\kappa(\gamma)\)</span> comes from a small network, with a hidden layer of 8 units
+by default, mapped into <span class="math notranslate nohighlight">\([\kappa_{\min}, \kappa_{\max}]\)</span>, and it is kept small on
+purpose: if <span class="math notranslate nohighlight">\(\kappa(\gamma)\)</span> could vary as freely as <span class="math notranslate nohighlight">\(\theta(\gamma)\)</span>, the best
+<span class="math notranslate nohighlight">\(\kappa\)</span> at each <span class="math notranslate nohighlight">\(\gamma\)</span> would only report <span class="math notranslate nohighlight">\(|\theta|\)</span> there and tell you nothing. A
+smooth, low-capacity profile pools information across neighbouring <span class="math notranslate nohighlight">\(\gamma\)</span>. It comes out
+loose where the data want misalignment, relative to the rest of the track, and tight
+where they do not. The scatter of samples about the track velocity is a separate
+quantity, which a planned fitted velocity dispersion <span class="math notranslate nohighlight">\(\sigma_v(\gamma)\)</span> will measure.</p>
+</section>
+<section id="why-kappa-has-a-ceiling-and-a-warm-up">
+<h3>Why <span class="math notranslate nohighlight">\(\kappa\)</span> has a ceiling and a warm-up<a class="headerlink" href="#why-kappa-has-a-ceiling-and-a-warm-up" title="Link to this heading">#</a></h3>
+<p>A free <span class="math notranslate nohighlight">\(\kappa\)</span> has a degenerate maximum. The networks can set <span class="math notranslate nohighlight">\(\theta = 0\)</span> everywhere
+while <span class="math notranslate nohighlight">\(\kappa\)</span> grows without bound, and <span class="math notranslate nohighlight">\(-\log p\)</span> then tends to minus infinity. The
+membership width has the same problem, and <code class="docutils literal notranslate"><span class="pre">sigma_min</span></code> guards it. The learned coupling
+caps <span class="math notranslate nohighlight">\(\kappa\)</span> at <span class="math notranslate nohighlight">\(\kappa_{\max} = 1/\sigma_{\theta,\min}^2\)</span>, with
+<span class="math notranslate nohighlight">\(\sigma_{\theta,\min}\)</span> of 0.0175 radians (about one degree) by default. The coupling
+is also ramped in from zero over the first <code class="docutils literal notranslate"><span class="pre">warmup_frac</span></code> of the joint phase, as the
+mixture membership is, so the position and velocity networks fit the data before the
+prior pulls on them.</p>
+</section>
+<section id="loss-weights">
+<h3>Loss weights<a class="headerlink" href="#loss-weights" title="Link to this heading">#</a></h3>
+<p>In the joint phase of a phase-space fit the loss is
+<span class="math notranslate nohighlight">\(\lambda_q L_q + \lambda_v L_v + s\,L_\mathrm{couple}\)</span> plus the membership term, with
+<span class="math notranslate nohighlight">\(s\)</span> the warm-up ramp. The position term is <span class="math notranslate nohighlight">\(\lambda_q L_q\)</span> (with <code class="docutils literal notranslate"><span class="pre">membership=</span></code>, the
+position term is the mixture likelihood, and <code class="docutils literal notranslate"><span class="pre">lambda_q</span></code> does not apply). The <code class="docutils literal notranslate"><span class="pre">lambda_p</span></code> alignment
+term is not used for phase-space decoders, since the coupling replaces it. Nor does
+<code class="docutils literal notranslate"><span class="pre">MixtureMembershipConfig.lambda_velocity</span></code> switch the velocity and coupling terms on or
+off.</p>
+<p>The coupling term is a log prior in nats. <span class="math notranslate nohighlight">\(\lambda_q\)</span> and <span class="math notranslate nohighlight">\(\lambda_v\)</span> weight mean
+squared errors in normalized coordinates. The three terms share a scale only if the two
+weights are inverse variances, <span class="math notranslate nohighlight">\(\lambda_q = \lambda_v \approx 1/(2\sigma^2)\)</span>, with
+<span class="math notranslate nohighlight">\(\sigma\)</span> the expected scatter of the samples about the track in normalized units. A
+<span class="math notranslate nohighlight">\(\sigma\)</span> of 0.07 gives about 100, which is what the validation tests use. With the
+default weight of 1 the coupling can outweigh the data. A fixed coupling then bends the
+position track to hide a real misalignment, and a learned strength rises everywhere.
+Training warns when a decoder has a coupling and both weights are left at 1. The
+planned fitted velocity dispersion <span class="math notranslate nohighlight">\(\sigma_v(\gamma)\)</span> will set this weight
+automatically.</p>
+<p>The learned strength also needs a long joint phase to show contrast. The validation
+stream has a stretch where the velocity is tilted off the track. Over that stretch
+<span class="math notranslate nohighlight">\(\kappa\)</span> stayed near its starting value, <code class="docutils literal notranslate"><span class="pre">kappa_init</span></code> (10 by default), and over the
+aligned stretches it rose, so it ends loose over the misaligned stretch relative to the
+rest. The ratio of the mean <span class="math notranslate nohighlight">\(\kappa\)</span> off the tilted stretch to the mean <span class="math notranslate nohighlight">\(\kappa\)</span> on it
+was close to 1 after 300 epochs with a batch size of 100, and above 10 after 1000
+epochs (about 84 with a batch size of 32, which the integration test checks is above 10).</p>
+</section>
 </section>
 <section id="a-faster-alternative">
 <h2>A faster alternative<a class="headerlink" href="#a-faster-alternative" title="Link to this heading">#</a></h2>
@@ -705,6 +818,14 @@ Galactic Accelerations with Stellar Streams and Machine Learning.” ApJ 940, 22
     <ul class="visible nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#two-networks">Two networks</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#training">Training</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#tracking-the-velocity-as-well">Tracking the velocity as well</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#three-couplings-one-family">Three couplings, one family</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#angles-are-measured-in-physical-directions">Angles are measured in physical directions</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#partial-pooling">Partial pooling</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#why-kappa-has-a-ceiling-and-a-warm-up">Why <span class="math notranslate nohighlight">\(\kappa\)</span> has a ceiling and a warm-up</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#loss-weights">Loss weights</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#a-faster-alternative">A faster alternative</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#membership">Membership</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#interlopers-at-the-tips">Interlopers at the tips</a></li>

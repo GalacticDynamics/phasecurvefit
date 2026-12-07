@@ -250,6 +250,7 @@ document.write(`
 <li class="toctree-l1 has-children"><a class="reference internal" href="../tutorials/index.html">Tutorials</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/stream_autoencoder.html">Learning a Stream with an Autoencoder</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/stream_runningmean.html">Learning a Stream with a Running Mean</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tutorials/phase_space_track.html">Fitting a Track in Phase Space</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/stream_mst.html">Ordering a Mock Stream with the MST Backbone</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/epitrochoid_mst.html">Ordering a Self-Intersecting Epitrochoid with the MST Backbone</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/epitrochoid_autoencoder.html">Learning an Epitrochoid with an Autoencoder</a></li>
@@ -513,6 +514,11 @@ document.write(`
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#train-on-an-image-or-a-wide-curve">Train on an image or a wide curve</a></li>
 </ul>
 </li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#track-the-velocity-as-well">Track the velocity as well</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#choose-a-coupling">Choose a coupling</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#set-the-loss-weights">Set the loss weights</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#use-a-faster-training-free-track">Use a faster, training-free track</a></li>
 </ul>
             </nav>
@@ -616,7 +622,7 @@ samples thin out at each end:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<img alt="../_images/992e8458eefc9b4a137c20742ec467a538bbc299fd736c05fe69f62941392f3a.png" src="../_images/992e8458eefc9b4a137c20742ec467a538bbc299fd736c05fe69f62941392f3a.png" />
+<img alt="../_images/9e6d677c354e3e488796daf4c8928eee68a865bc5aeb74369945babbd6dffd14.png" src="../_images/9e6d677c354e3e488796daf4c8928eee68a865bc5aeb74369945babbd6dffd14.png" />
 </div>
 </div>
 <p>Training runs in three phases with different objectives, so compare <code class="docutils literal notranslate"><span class="pre">losses</span></code> only
@@ -651,7 +657,7 @@ phase:</p>
 <li><p><code class="docutils literal notranslate"><span class="pre">lambda_p</span></code> is the <code class="docutils literal notranslate"><span class="pre">(start,</span> <span class="pre">stop)</span></code> of the velocity-alignment ramp in the joint
 phase. Larger values weight the velocity term more. On the mock stream of the
 <a class="reference internal" href="../reference/migration/v0.4-to-v0.5.html"><span class="std std-doc">migration guide</span></a>, the ramps <code class="docutils literal notranslate"><span class="pre">(0.3,</span> <span class="pre">1.5)</span></code>
-and <code class="docutils literal notranslate"><span class="pre">(1.0,</span> <span class="pre">5.0)</span></code> also moved the track away from the stars. The defaults are <code class="docutils literal notranslate"><span class="pre">(0.1,</span> <span class="pre">0.5)</span></code>.</p></li>
+and <code class="docutils literal notranslate"><span class="pre">(1.0,</span> <span class="pre">5.0)</span></code> also moved the track away from the samples. The defaults are <code class="docutils literal notranslate"><span class="pre">(0.1,</span> <span class="pre">0.5)</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">n_epochs_encoder</span></code> defaults to 800. A few hundred gives a quicker, rougher fit.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">batch_size</span></code>: larger batches are more stable but use more memory.</p></li>
 </ul>
@@ -687,6 +693,120 @@ mask’s rounded ends:</p>
 </div>
 </div>
 </div>
+</section>
+</section>
+<section id="track-the-velocity-as-well">
+<h2>Track the velocity as well<a class="headerlink" href="#track-the-velocity-as-well" title="Link to this heading">#</a></h2>
+<p>The default decoder returns a position for each <span class="math notranslate nohighlight">\(\gamma\)</span>. A phase-space decoder returns
+a velocity too, so <code class="docutils literal notranslate"><span class="pre">result.phase_space</span></code> gives the track in position and velocity, and
+<code class="docutils literal notranslate"><span class="pre">result.misalignment</span></code> gives the angle between the track’s velocity and its tangent.
+The position-only decoder stays the default, and code that does not ask for a
+phase-space decoder runs as before. For a worked example, see the
+<a class="reference internal" href="../tutorials/phase_space_track.html"><span class="std std-doc">phase-space track tutorial</span></a>.</p>
+<p>A <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.PhaseSpaceTrackNet" title="phasecurvefit.nn.PhaseSpaceTrackNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet</span></code></a> joins two track networks, one for the
+position and one for the velocity, and takes an optional coupling that ties the
+velocity direction to the tangent of the position track. This example uses the
+<a class="reference internal" href="../reference/api.html#phasecurvefit.nn.LearnedTangentCoupling" title="phasecurvefit.nn.LearnedTangentCoupling"><code class="xref py py-class docutils literal notranslate"><span class="pre">LearnedTangentCoupling</span></code></a>. It trains for a few epochs only, so
+the fitted strength has not moved far from its starting value:</p>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">kq</span><span class="p">,</span> <span class="n">kv</span><span class="p">,</span> <span class="n">kc</span><span class="p">,</span> <span class="n">kae</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span> <span class="mi">4</span><span class="p">)</span>
+
+<span class="n">decoder</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">PhaseSpaceTrackNet</span><span class="p">(</span>
+    <span class="n">q</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackNet</span><span class="p">(</span><span class="n">out_size</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">kq</span><span class="p">),</span>
+    <span class="n">v</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackNet</span><span class="p">(</span><span class="n">out_size</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">kv</span><span class="p">),</span>
+    <span class="n">coupling</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">LearnedTangentCoupling</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="n">kc</span><span class="p">),</span>
+<span class="p">)</span>
+<span class="n">normalizer</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">StandardScalerNormalizer</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">)</span>
+<span class="n">autoencoder</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">PathAutoencoder</span><span class="o">.</span><span class="n">make</span><span class="p">(</span>
+    <span class="n">normalizer</span><span class="p">,</span> <span class="n">gamma_range</span><span class="o">=</span><span class="n">ordering</span><span class="o">.</span><span class="n">gamma_range</span><span class="p">,</span> <span class="n">decoder</span><span class="o">=</span><span class="n">decoder</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">kae</span>
+<span class="p">)</span>
+
+<span class="n">config</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrainingConfig</span><span class="p">(</span>
+    <span class="n">n_epochs_encoder</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
+    <span class="n">n_epochs_decoder</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span>
+    <span class="n">n_epochs_both</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
+    <span class="n">lambda_q</span><span class="o">=</span><span class="mf">100.0</span><span class="p">,</span>  <span class="c1"># see the note on weights below</span>
+    <span class="n">lambda_v</span><span class="o">=</span><span class="mf">100.0</span><span class="p">,</span>
+    <span class="n">show_pbar</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">result</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">losses</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">train_autoencoder</span><span class="p">(</span>
+    <span class="n">autoencoder</span><span class="p">,</span> <span class="n">ordering</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+<span class="p">)</span>
+
+<span class="n">gamma</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="o">*</span><span class="n">result</span><span class="o">.</span><span class="n">track_range</span><span class="p">,</span> <span class="mi">5</span><span class="p">)</span>
+<span class="n">track_pos</span><span class="p">,</span> <span class="n">track_vel</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">phase_space</span><span class="p">(</span><span class="n">gamma</span><span class="p">)</span>
+<span class="n">theta</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">misalignment</span><span class="p">(</span><span class="n">gamma</span><span class="p">)</span>  <span class="c1"># radians, in [0, pi]</span>
+<span class="n">kappa</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">coupling_kappa</span><span class="p">(</span><span class="n">gamma</span><span class="p">)</span>  <span class="c1"># fitted strength along the track</span>
+</pre></div>
+</div>
+</div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">track_pos</span></code> and <code class="docutils literal notranslate"><span class="pre">track_vel</span></code> are dicts of components in physical units, with the keys of
+the data you trained on. <code class="docutils literal notranslate"><span class="pre">track_pos</span></code> equals <code class="docutils literal notranslate"><span class="pre">result(gamma)</span></code>.</p>
+<p>The velocity components must be Cartesian, and all the position components must share
+one unit. They must follow the position components in
+order, so the first velocity component is the rate of change of the first position
+component. When the velocity keys are the position keys, or the position keys with a
+leading <code class="docutils literal notranslate"><span class="pre">v</span></code>, in a different order, training and <code class="docutils literal notranslate"><span class="pre">result.misalignment</span></code> raise an error.
+The coupling works for two or three components.</p>
+<section id="choose-a-coupling">
+<h3>Choose a coupling<a class="headerlink" href="#choose-a-coupling" title="Link to this heading">#</a></h3>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Coupling</p></th>
+<th class="head"><p>Build it with</p></th>
+<th class="head"><p>Pick it when</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>none</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet(q,</span> <span class="pre">v)</span></code></p></td>
+<td><p>you want the velocity track and no assumption about how it relates to the position track</p></td>
+</tr>
+<tr class="row-odd"><td><p>fixed</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">coupling=SoftTangentCoupling(kappa)</span></code></p></td>
+<td><p>the velocity should follow the track about equally everywhere, and you know how closely</p></td>
+</tr>
+<tr class="row-even"><td><p>learned</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">coupling=LearnedTangentCoupling(key=key)</span></code></p></td>
+<td><p>you want to see where along the track the velocity follows the track and where it does not</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Without a coupling, <code class="docutils literal notranslate"><span class="pre">result.coupling_kappa</span></code> raises, and <code class="docutils literal notranslate"><span class="pre">result.misalignment</span></code> still
+works. An autoencoder with an <code class="docutils literal notranslate"><span class="pre">EncoderExternalDecoder</span></code> decodes a velocity with
+<code class="docutils literal notranslate"><span class="pre">decode_phase_space</span></code>, and a <code class="docutils literal notranslate"><span class="pre">RunningMeanDecoder</span></code> has <code class="docutils literal notranslate"><span class="pre">phase_space</span></code>. Neither has a
+coupling or a <code class="docutils literal notranslate"><span class="pre">misalignment</span></code>.
+<a class="reference internal" href="../explanation/autoencoder.html"><span class="std std-doc">The autoencoder</span></a> explains the three couplings.</p>
+</section>
+<section id="set-the-loss-weights">
+<h3>Set the loss weights<a class="headerlink" href="#set-the-loss-weights" title="Link to this heading">#</a></h3>
+<p>In a phase-space fit the phase 3 loss is <code class="docutils literal notranslate"><span class="pre">lambda_q</span> <span class="pre">*</span> <span class="pre">L_q</span> <span class="pre">+</span> <span class="pre">lambda_v</span> <span class="pre">*</span> <span class="pre">L_v</span> <span class="pre">+</span> <span class="pre">ramp</span> <span class="pre">*</span> <span class="pre">L_couple</span></code>, plus the membership term. The position term is <code class="docutils literal notranslate"><span class="pre">lambda_q</span> <span class="pre">*</span> <span class="pre">L_q</span></code>
+(with <code class="docutils literal notranslate"><span class="pre">membership=</span></code>, it is the mixture likelihood and <code class="docutils literal notranslate"><span class="pre">lambda_q</span></code> does not apply).
+<code class="docutils literal notranslate"><span class="pre">lambda_p</span></code> and the tangent term it weights are not used, and
+<code class="docutils literal notranslate"><span class="pre">MixtureMembershipConfig.lambda_velocity</span></code> does not switch the velocity and coupling
+terms on or off. <code class="docutils literal notranslate"><span class="pre">lambda_v</span></code> is the weight of the velocity
+error, and it is ignored by position-only decoders.</p>
+<p>The coupling term is a log prior, in nats. <code class="docutils literal notranslate"><span class="pre">lambda_q</span></code> and <code class="docutils literal notranslate"><span class="pre">lambda_v</span></code> weight mean squared
+errors in normalized coordinates, so the three terms share a scale only if you set the
+two weights as inverse variances, <code class="docutils literal notranslate"><span class="pre">lambda_q</span> <span class="pre">=</span> <span class="pre">lambda_v</span> <span class="pre">=</span> <span class="pre">1</span> <span class="pre">/</span> <span class="pre">(2</span> <span class="pre">sigma**2)</span></code>, with
+<code class="docutils literal notranslate"><span class="pre">sigma</span></code> the expected scatter of the samples about the track in normalized units. A
+<code class="docutils literal notranslate"><span class="pre">sigma</span></code> of 0.07 gives about 100, the value used above and in the validation tests. With
+the default weight of 1 the coupling can outweigh the data. A fixed coupling then bends
+the position track to hide a real misalignment, and a learned strength rises
+everywhere. <code class="docutils literal notranslate"><span class="pre">train_autoencoder</span></code> warns when a decoder has a coupling and both weights
+are left at 1. A planned fitted velocity dispersion <span class="math notranslate nohighlight">\(\sigma_v(\gamma)\)</span> will set the
+velocity weight automatically.</p>
+<p>The learned strength also needs a long phase 3 to show contrast along the track. The
+validation stream has a stretch where the velocity is tilted off the track. There the
+strength stayed near its starting value, <code class="docutils literal notranslate"><span class="pre">kappa_init</span></code> (10 by default), and over the
+aligned stretches it rose. The ratio of the mean strength off the tilted stretch to the
+mean strength on it was close to 1 after 300 epochs with a batch size of 100, and
+above 10 after 1000 epochs (about 84 with a batch size of 32; the integration test
+checks it is above 10). A few epochs, as in the example above, leave the strength
+within a factor of two of its starting value everywhere.</p>
 </section>
 </section>
 <section id="use-a-faster-training-free-track">
@@ -750,6 +870,11 @@ when it is accurate enough.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#read-the-result">Read the result</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#change-the-training-settings">Change the training settings</a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#train-on-an-image-or-a-wide-curve">Train on an image or a wide curve</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#track-the-velocity-as-well">Track the velocity as well</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#choose-a-coupling">Choose a coupling</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#set-the-loss-weights">Set the loss weights</a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#use-a-faster-training-free-track">Use a faster, training-free track</a></li>

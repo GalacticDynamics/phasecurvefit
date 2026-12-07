@@ -118,7 +118,7 @@ result, _, losses = pcf.nn.train_autoencoder(
 - `lambda_p` is the `(start, stop)` of the velocity-alignment ramp in the joint
   phase. Larger values weight the velocity term more. On the mock stream of the
   [migration guide](../reference/migration/v0.4-to-v0.5.md), the ramps `(0.3, 1.5)`
-  and `(1.0, 5.0)` also moved the track away from the stars. The defaults are `(0.1, 0.5)`.
+  and `(1.0, 5.0)` also moved the track away from the samples. The defaults are `(0.1, 0.5)`.
 - `n_epochs_encoder` defaults to 800. A few hundred gives a quicker, rougher fit.
 - `batch_size`: larger batches are more stable but use more memory.
 
@@ -150,6 +150,106 @@ config = pcf.nn.TrainingConfig(
     show_pbar=False,
 )
 ```
+
+## Track the velocity as well
+
+The default decoder returns a position for each $\gamma$. A phase-space decoder returns
+a velocity too, so `result.phase_space` gives the track in position and velocity, and
+`result.misalignment` gives the angle between the track's velocity and its tangent.
+The position-only decoder stays the default, and code that does not ask for a
+phase-space decoder runs as before. For a worked example, see the
+[phase-space track tutorial](../tutorials/phase_space_track.md).
+
+A {class}`~phasecurvefit.nn.PhaseSpaceTrackNet` joins two track networks, one for the
+position and one for the velocity, and takes an optional coupling that ties the
+velocity direction to the tangent of the position track. This example uses the
+{class}`~phasecurvefit.nn.LearnedTangentCoupling`. It trains for a few epochs only, so
+the fitted strength has not moved far from its starting value:
+
+```{code-cell} python
+kq, kv, kc, kae = jax.random.split(jax.random.key(1), 4)
+
+decoder = pcf.nn.PhaseSpaceTrackNet(
+    q=pcf.nn.TrackNet(out_size=2, key=kq),
+    v=pcf.nn.TrackNet(out_size=2, key=kv),
+    coupling=pcf.nn.LearnedTangentCoupling(key=kc),
+)
+normalizer = pcf.nn.StandardScalerNormalizer(pos, vel)
+autoencoder = pcf.nn.PathAutoencoder.make(
+    normalizer, gamma_range=ordering.gamma_range, decoder=decoder, key=kae
+)
+
+config = pcf.nn.TrainingConfig(
+    n_epochs_encoder=100,
+    n_epochs_decoder=50,
+    n_epochs_both=100,
+    lambda_q=100.0,  # see the note on weights below
+    lambda_v=100.0,
+    show_pbar=False,
+)
+result, _, losses = pcf.nn.train_autoencoder(
+    autoencoder, ordering, config=config, key=jax.random.key(1)
+)
+
+gamma = jnp.linspace(*result.track_range, 5)
+track_pos, track_vel = result.phase_space(gamma)
+theta = result.misalignment(gamma)  # radians, in [0, pi]
+kappa = result.coupling_kappa(gamma)  # fitted strength along the track
+```
+
+`track_pos` and `track_vel` are dicts of components in physical units, with the keys of
+the data you trained on. `track_pos` equals `result(gamma)`.
+
+The velocity components must be Cartesian, and all the position components must share
+one unit. They must follow the position components in
+order, so the first velocity component is the rate of change of the first position
+component. When the velocity keys are the position keys, or the position keys with a
+leading `v`, in a different order, training and `result.misalignment` raise an error.
+The coupling works for two or three components.
+
+### Choose a coupling
+
+| Coupling | Build it with | Pick it when |
+|---|---|---|
+| none | `PhaseSpaceTrackNet(q, v)` | you want the velocity track and no assumption about how it relates to the position track |
+| fixed | `coupling=SoftTangentCoupling(kappa)` | the velocity should follow the track about equally everywhere, and you know how closely |
+| learned | `coupling=LearnedTangentCoupling(key=key)` | you want to see where along the track the velocity follows the track and where it does not |
+
+Without a coupling, `result.coupling_kappa` raises, and `result.misalignment` still
+works. An autoencoder with an `EncoderExternalDecoder` decodes a velocity with
+`decode_phase_space`, and a `RunningMeanDecoder` has `phase_space`. Neither has a
+coupling or a `misalignment`.
+[](../explanation/autoencoder.md) explains the three couplings.
+
+### Set the loss weights
+
+In a phase-space fit the phase 3 loss is `lambda_q * L_q + lambda_v * L_v +
+ramp * L_couple`, plus the membership term. The position term is `lambda_q * L_q`
+(with `membership=`, it is the mixture likelihood and `lambda_q` does not apply).
+`lambda_p` and the tangent term it weights are not used, and
+`MixtureMembershipConfig.lambda_velocity` does not switch the velocity and coupling
+terms on or off. `lambda_v` is the weight of the velocity
+error, and it is ignored by position-only decoders.
+
+The coupling term is a log prior, in nats. `lambda_q` and `lambda_v` weight mean squared
+errors in normalized coordinates, so the three terms share a scale only if you set the
+two weights as inverse variances, `lambda_q = lambda_v = 1 / (2 sigma**2)`, with
+`sigma` the expected scatter of the samples about the track in normalized units. A
+`sigma` of 0.07 gives about 100, the value used above and in the validation tests. With
+the default weight of 1 the coupling can outweigh the data. A fixed coupling then bends
+the position track to hide a real misalignment, and a learned strength rises
+everywhere. `train_autoencoder` warns when a decoder has a coupling and both weights
+are left at 1. A planned fitted velocity dispersion $\sigma_v(\gamma)$ will set the
+velocity weight automatically.
+
+The learned strength also needs a long phase 3 to show contrast along the track. The
+validation stream has a stretch where the velocity is tilted off the track. There the
+strength stayed near its starting value, `kappa_init` (10 by default), and over the
+aligned stretches it rose. The ratio of the mean strength off the tilted stretch to the
+mean strength on it was close to 1 after 300 epochs with a batch size of 100, and
+above 10 after 1000 epochs (about 84 with a batch size of 32; the integration test
+checks it is above 10). A few epochs, as in the example above, leave the strength
+within a factor of two of its starting value everywhere.
 
 ## Use a faster, training-free track
 

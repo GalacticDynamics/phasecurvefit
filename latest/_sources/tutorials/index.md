@@ -17,6 +17,10 @@ change, so each one is checked to run with the current code.
 - [](stream_runningmean.md): a faster, training-free mean track for the same
   stream, and when it is accurate enough.
   [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/GalacticDynamics/phasecurvefit/blob/main/docs/tutorials/stream_runningmean.ipynb)
+- [](phase_space_track.md): fit a track in position *and* velocity, with a learned
+  coupling that shows where the velocity departs from the path, and why the loss
+  weights matter.
+  [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/GalacticDynamics/phasecurvefit/blob/main/docs/tutorials/phase_space_track.ipynb)
 
 ## No known start point
 
@@ -54,6 +58,7 @@ change, so each one is checked to run with the current code.
 
 stream_autoencoder
 stream_runningmean
+phase_space_track
 stream_mst
 epitrochoid_mst
 epitrochoid_autoencoder

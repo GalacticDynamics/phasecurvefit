@@ -250,6 +250,7 @@ document.write(`
 <li class="toctree-l1 has-children"><a class="reference internal" href="../tutorials/index.html">Tutorials</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/stream_autoencoder.html">Learning a Stream with an Autoencoder</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/stream_runningmean.html">Learning a Stream with a Running Mean</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tutorials/phase_space_track.html">Fitting a Track in Phase Space</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/stream_mst.html">Ordering a Mock Stream with the MST Backbone</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/epitrochoid_mst.html">Ordering a Self-Intersecting Epitrochoid with the MST Backbone</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/epitrochoid_autoencoder.html">Learning an Epitrochoid with an Autoencoder</a></li>
@@ -933,19 +934,23 @@ phase 3 both (<a class="reference internal" href="../explanation/autoencoder.htm
 <td><p><code class="docutils literal notranslate"><span class="pre">(0.1,</span> <span class="pre">0.5)</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(start,</span> <span class="pre">stop)</span></code> of the velocity-alignment weight, ramped over phase 3</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">weight_by_density</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lambda_v</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1.0</span></code></p></td>
+<td><p>weight of the velocity reconstruction error of a phase-space decoder, in phases 2 and 3; ignored by position-only decoders (<a class="reference internal" href="../how-to/autoencoder.html"><span class="std std-doc">Fill gaps and fit a track with the autoencoder</span></a>)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">weight_by_density</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
 <td><p>weight samples by inverse density: <code class="docutils literal notranslate"><span class="pre">True</span></code>, or a mapping of keyword arguments passed to the density estimate; use with care</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">freeze_encoder_final_training</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">freeze_encoder_final_training</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
 <td><p>freeze the encoder during phase 3; <code class="docutils literal notranslate"><span class="pre">None</span></code> freezes it when <code class="docutils literal notranslate"><span class="pre">membership</span></code> is set, and then its membership head still trains</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">membership</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">membership</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
 <td><p>a <code class="docutils literal notranslate"><span class="pre">MixtureMembershipConfig</span></code> to turn on outlier rejection, see below</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">track_ends</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">track_ends</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">&quot;half_max&quot;</span></code></p></td>
 <td><p>how <code class="docutils literal notranslate"><span class="pre">track_range</span></code> finds the ends: <code class="docutils literal notranslate"><span class="pre">&quot;half_max&quot;</span></code> where the line density falls to half, or <code class="docutils literal notranslate"><span class="pre">&quot;mask&quot;</span></code> from the caps of a mask made by thickening a curve (<a class="reference internal" href="../explanation/density-fields.html"><span class="std std-doc">Density fields</span></a>)</p></td>
 </tr>

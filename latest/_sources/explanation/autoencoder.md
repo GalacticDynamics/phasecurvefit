@@ -23,7 +23,7 @@ autoencoder, from Appendix A.2 of Nibauer et al. (2022), fills both gaps.
    pipeline) to the samples it ordered.
 2. In the first training phase, the encoder learns to predict $\gamma$ from
    phase-space coordinates, and a membership probability $p$ that separates the
-   stream from a background.
+   track from a background.
 3. In the second, with the encoder frozen, the decoder is fitted to a running mean of
    the ordered member samples' positions, as a warm start for the track.
 4. In the third, both networks train together on reconstructing positions plus
@@ -39,6 +39,115 @@ autoencoder, from Appendix A.2 of Nibauer et al. (2022), fills both gaps.
 
 Each phase optimizes a different objective, so the training losses can be compared
 only within a phase, and the returned model holds the final epoch's weights.
+
+## Tracking the velocity as well
+
+The decoder above returns a position. A
+{class}`~phasecurvefit.nn.PhaseSpaceTrackNet` returns a velocity too, as a second
+network $v(\gamma)$ beside the position network $q(\gamma)$. The velocity is fitted to
+the data, not computed as the tangent of $q$, so the track can have a velocity that
+differs from its own tangent. [](../how-to/autoencoder.md) shows how to use it. The
+position-only decoder remains the default.
+
+### Three couplings, one family
+
+The two networks share $\gamma$, and an optional coupling ties them together further.
+A coupling is a prior on the angle $\theta(\gamma)$ between the unit velocity
+$\hat v$ and the unit tangent $\hat t = \mathrm{unit}(\mathrm{d}q/\mathrm{d}\gamma)$.
+The prior is a von Mises-Fisher density centred on alignment, on the circle for two
+components and on the sphere for three. Its negative log, per sample, is
+
+$$
+\kappa\,(1 - \cos\theta) + \log Z_D(\kappa),
+$$
+
+where $Z_D$ normalizes the density. The three couplings differ in how $\kappa$ is
+chosen.
+
+- With no coupling the prior is flat, which is the limit $\kappa \to 0$.
+- A {class}`~phasecurvefit.nn.SoftTangentCoupling` holds $\kappa$ at a constant you
+  set.
+- A {class}`~phasecurvefit.nn.LearnedTangentCoupling` fits $\kappa(\gamma)$ along the
+  track.
+
+The normalizer $\log Z_D$ is what makes a fitted $\kappa$ well posed. Without it the
+loss would pick whichever $\kappa$ lowered it, whatever the data said.
+
+### Angles are measured in physical directions
+
+The networks work in standardized coordinates, where each component is centred and
+scaled by its own standard deviation. An angle between two vectors in that space is not
+the angle between the same vectors in physical space, because each axis is stretched
+differently. The coupling therefore maps $\mathrm{d}q/\mathrm{d}\gamma$ and $v$ back
+through the normalizer's affine map before it takes directions. This is why the
+components must be Cartesian and share one unit, with each velocity component matching
+the position component it moves. The coupling supports two or three components, the cases in which
+$Z_D$ has a closed form: in terms of the Bessel function $I_0$ for $D = 2$, and of
+exponentials for $D = 3$. The map is read off the normalizer once before training, so
+only affine normalizers work, which includes the one the library provides.
+
+During training the coupling sees $\gamma$ with its gradient stopped. It moves the two
+decoder networks, and it does not move the encoder, so the encoder cannot slide samples
+along the track to where the velocity and the tangent happen to agree.
+
+Unlike the q-only alignment term, the coupling is sensitive to the sign of the velocity.
+It is centred on $\cos\theta = 1$, so it needs $\gamma$ to run along the velocity. On
+a track ordered the other way, the decoded velocity ends up antiparallel to the tangent,
+$\theta$ is near $\pi$, and a learned $\kappa$ falls to its floor, which switches the
+coupling off. Orient the ordering by the velocity first (for example
+`SOMOrderer(orient_by_velocity=True)`), or check `misalignment`: values near $\pi$ mean
+$\gamma$ runs against the velocity.
+
+### Partial pooling
+
+The learned $\kappa(\gamma)$ comes from a small network, with a hidden layer of 8 units
+by default, mapped into $[\kappa_{\min}, \kappa_{\max}]$, and it is kept small on
+purpose: if $\kappa(\gamma)$ could vary as freely as $\theta(\gamma)$, the best
+$\kappa$ at each $\gamma$ would only report $|\theta|$ there and tell you nothing. A
+smooth, low-capacity profile pools information across neighbouring $\gamma$. It comes out
+loose where the data want misalignment, relative to the rest of the track, and tight
+where they do not. The scatter of samples about the track velocity is a separate
+quantity, which a planned fitted velocity dispersion $\sigma_v(\gamma)$ will measure.
+
+### Why $\kappa$ has a ceiling and a warm-up
+
+A free $\kappa$ has a degenerate maximum. The networks can set $\theta = 0$ everywhere
+while $\kappa$ grows without bound, and $-\log p$ then tends to minus infinity. The
+membership width has the same problem, and `sigma_min` guards it. The learned coupling
+caps $\kappa$ at $\kappa_{\max} = 1/\sigma_{\theta,\min}^2$, with
+$\sigma_{\theta,\min}$ of 0.0175 radians (about one degree) by default. The coupling
+is also ramped in from zero over the first `warmup_frac` of the joint phase, as the
+mixture membership is, so the position and velocity networks fit the data before the
+prior pulls on them.
+
+### Loss weights
+
+In the joint phase of a phase-space fit the loss is
+$\lambda_q L_q + \lambda_v L_v + s\,L_\mathrm{couple}$ plus the membership term, with
+$s$ the warm-up ramp. The position term is $\lambda_q L_q$ (with `membership=`, the
+position term is the mixture likelihood, and `lambda_q` does not apply). The `lambda_p` alignment
+term is not used for phase-space decoders, since the coupling replaces it. Nor does
+`MixtureMembershipConfig.lambda_velocity` switch the velocity and coupling terms on or
+off.
+
+The coupling term is a log prior in nats. $\lambda_q$ and $\lambda_v$ weight mean
+squared errors in normalized coordinates. The three terms share a scale only if the two
+weights are inverse variances, $\lambda_q = \lambda_v \approx 1/(2\sigma^2)$, with
+$\sigma$ the expected scatter of the samples about the track in normalized units. A
+$\sigma$ of 0.07 gives about 100, which is what the validation tests use. With the
+default weight of 1 the coupling can outweigh the data. A fixed coupling then bends the
+position track to hide a real misalignment, and a learned strength rises everywhere.
+Training warns when a decoder has a coupling and both weights are left at 1. The
+planned fitted velocity dispersion $\sigma_v(\gamma)$ will set this weight
+automatically.
+
+The learned strength also needs a long joint phase to show contrast. The validation
+stream has a stretch where the velocity is tilted off the track. Over that stretch
+$\kappa$ stayed near its starting value, `kappa_init` (10 by default), and over the
+aligned stretches it rose, so it ends loose over the misaligned stretch relative to the
+rest. The ratio of the mean $\kappa$ off the tilted stretch to the mean $\kappa$ on it
+was close to 1 after 300 epochs with a batch size of 100, and above 10 after 1000
+epochs (about 84 with a batch size of 32, which the integration test checks is above 10).
 
 ## A faster alternative
 

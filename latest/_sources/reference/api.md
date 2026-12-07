@@ -236,7 +236,7 @@ Neural network for interpolating skipped tracers. See [Autoencoder Guide](../how
 ### Classes
 
 ```{autoclass} phasecurvefit.nn.PathAutoencoder
-:members: encode, decode, decode_position, predict
+:members: encode, decode, decode_position, decode_phase_space, misalignment, predict
 :show-inheritance:
 ```
 
@@ -260,6 +260,31 @@ Neural network for interpolating skipped tracers. See [Autoencoder Guide](../how
 
 ```{autoclass} phasecurvefit.nn.FourierTrackNet
 :members: __call__
+:show-inheritance:
+```
+
+```{autoclass} phasecurvefit.nn.AbstractPhaseSpaceTrackNet
+:members: velocity, phase_space
+:show-inheritance:
+```
+
+```{autoclass} phasecurvefit.nn.PhaseSpaceTrackNet
+:members: __call__, velocity
+:show-inheritance:
+```
+
+```{autoclass} phasecurvefit.nn.AbstractCoupling
+:members: kappa, neg_log_prior
+:show-inheritance:
+```
+
+```{autoclass} phasecurvefit.nn.SoftTangentCoupling
+:members: kappa
+:show-inheritance:
+```
+
+```{autoclass} phasecurvefit.nn.LearnedTangentCoupling
+:members: kappa, kappa_min, kappa_max
 :show-inheritance:
 ```
 
