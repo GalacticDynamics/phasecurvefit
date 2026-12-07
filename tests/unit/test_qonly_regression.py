@@ -20,10 +20,11 @@ To regenerate, run ``_fit()`` and save its two outputs under those names.
 If a change on main alters the q-only numerics on purpose (for example a new
 Phase-3 alignment term), this baseline goes stale. Regenerate it from main
 WITHOUT the phase-space decoder code, never from a branch that has it (that
-would pin the branch against itself), then rebase and re-run this test. When the q-only numerics must be unchanged,
-also compare the old and new code on the same seeded fit, with non-uniform
-weights, in default and mixture-membership mode, with ``np.array_equal`` on every
-per-epoch loss and trained parameter; this test only checks ``rtol=1e-5``.
+would pin the branch against itself), then rebase and re-run this test. When
+the q-only numerics must be unchanged, also compare the old and new code on the
+same seeded fit, with non-uniform weights, in default and mixture-membership
+mode, using ``np.array_equal`` on every per-epoch loss and trained parameter;
+this test only checks ``rtol=1e-5``.
 """
 
 from pathlib import Path
