@@ -222,3 +222,55 @@ def test_scales_accept_matching_or_unrelated_velocity_keys(vel_keys):
     ps = dict.fromkeys(vel_keys, 1 + _T)
     norm = StandardScalerNormalizer(qs, ps)
     assert physical_scales(norm, 2).p_scale.shape == (2,)
+
+
+def test_physical_unit_vectors_in_three_dimensions():
+    """In 3D the unit velocity and tangent of an aligned line agree, and are unit."""
+    from phasecurvefit._src.nn.physical import PhysicalScales  # noqa: PLC0415
+
+    w = jnp.array([1.0, 2.0, -2.0])
+    decoder = PhaseSpaceTrackNet(_Line(w, jnp.zeros(3)), _Line(3.0 * w, jnp.zeros(3)))
+    scales = PhysicalScales(
+        q_scale=jnp.ones(3), p_scale=jnp.ones(3), p_shift=jnp.zeros(3)
+    )
+    v_hat, t_hat = physical_unit_vectors(decoder, jnp.asarray(0.5), scales)
+    np.testing.assert_allclose(jnp.linalg.norm(t_hat), 1.0, rtol=1e-6)
+    np.testing.assert_allclose(v_hat, t_hat, atol=1e-6)
+    np.testing.assert_allclose(t_hat, w / 3.0, atol=1e-6)
+
+
+def test_quantity_normalizer_gives_the_same_scales_and_trains():
+    """A normalizer built from Quantities works for phase-space training."""
+    u = pytest.importorskip("unxt")
+    t = jnp.linspace(0.0, 1.0, 30)
+    qx, qy = jnp.cos(t), jnp.sin(t)
+    vx, vy = -jnp.sin(t), jnp.cos(t)
+    pos = {"x": u.Quantity(qx, "kpc"), "y": u.Quantity(qy, "kpc")}
+    vel = {"x": u.Quantity(vx, "km/s"), "y": u.Quantity(vy, "km/s")}
+    norm_q = StandardScalerNormalizer(pos, vel)
+    norm_a = StandardScalerNormalizer({"x": qx, "y": qy}, {"x": vx, "y": vy})
+    sq, sa = physical_scales(norm_q, 2), physical_scales(norm_a, 2)
+    np.testing.assert_allclose(sq.q_scale, sa.q_scale, rtol=1e-5)
+    np.testing.assert_allclose(sq.p_scale, sa.p_scale, rtol=1e-5)
+    np.testing.assert_allclose(sq.p_shift, sa.p_shift, atol=1e-5)
+
+    decoder = PhaseSpaceTrackNet(
+        TrackNet(out_size=2, width_size=8, depth=1, key=jr.key(0)),
+        TrackNet(out_size=2, width_size=8, depth=1, key=jr.key(1)),
+    )
+    model = PathAutoencoder.make(
+        norm_q, gamma_range=(0.0, 1.0), decoder=decoder, key=jr.key(2)
+    )
+    assert bool(jnp.all(jnp.isfinite(model.misalignment(jnp.linspace(0.0, 1.0, 4)))))
+    qs, ps = norm_q.transform(pos, vel)
+    cfg = pcf.nn.TrainingConfig(
+        n_epochs_encoder=2, n_epochs_decoder=2, n_epochs_both=2, show_pbar=False
+    )
+    _, _, losses = pcf.nn.train_autoencoder(
+        model,
+        jnp.concatenate([qs, ps], axis=1),
+        jnp.arange(30),
+        config=cfg,
+        key=jr.key(3),
+    )
+    assert bool(jnp.all(jnp.isfinite(losses)))

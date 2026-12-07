@@ -17,6 +17,7 @@ from phasecurvefit._src.nn.autoencoder import (
     train_ordering_and_track_net,
 )
 from phasecurvefit._src.nn.phase_space_loss import (
+    _phase_space_sample_terms,
     _warn_default_weights_with_coupling,
 )
 from phasecurvefit._src.nn.physical import PhysicalScales, physical_scales
@@ -81,7 +82,7 @@ def _model(coupling=None):
     return model, ws, physical_scales(norm, 2)
 
 
-def _loss(model, ws, scales, *, mask=None, **kw):
+def _loss(model, ws, scales, *, mask=None, weights=None, errors=None, **kw):
     """Phase-3 loss with deterministic membership (every sample a member)."""
     kw = {
         "lambda_q": 1.0,
@@ -93,9 +94,11 @@ def _loss(model, ws, scales, *, mask=None, **kw):
     } | kw
     mask = jnp.ones(ws.shape[0], dtype=bool) if mask is None else mask
     n, two_f = ws.shape
-    fill = jnp.zeros if kw.get("membership") is not None else jnp.ones
-    errors = fill((n, two_f // 2))
-    return compute_decoder_loss(model, ws, jnp.ones(n), errors, mask, **kw)
+    if errors is None:
+        fill = jnp.zeros if kw.get("membership") is not None else jnp.ones
+        errors = fill((n, two_f // 2))
+    weights = jnp.ones(n) if weights is None else weights
+    return compute_decoder_loss(model, ws, weights, errors, mask, **kw)
 
 
 def _grads(model, ws, scales, **kw):
@@ -329,3 +332,123 @@ def test_no_default_weight_warning_for_q_only():
         StandardScalerNormalizer(*_arc()), gamma_range=(0.0, 1.0), key=jr.key(0)
     )
     _warn_default_weights_with_coupling(model.decoder, 1.0, 1.0)
+
+
+# ---- the Phase 3 phase-space loss, against hand-computed masked weighted means ----
+
+
+def _mask_and_weights(n=N):
+    """Return a partial mask and non-uniform weights, so a dropped factor shows."""
+    mask = jnp.arange(n) % 3 != 0
+    weights = 0.5 + jnp.linspace(0.0, 1.5, n)
+    return mask, weights
+
+
+def test_legacy_loss_is_the_masked_weighted_means():
+    """The legacy loss is mismember + lq*Lq + lv*Lv + s*Lc, each a weighted mean."""
+    model, ws, scales = _model(SoftTangentCoupling(5.0))
+    mask, w = _mask_and_weights()
+    errors = 0.5 + jr.uniform(jr.key(3), (N, 2))
+    lq, lv, s = 2.0, 3.0, 0.4
+    key = jr.key(7)
+    got = _loss(
+        model, ws, scales, mask=mask, weights=w, errors=errors,
+        lambda_q=lq, lambda_v=lv, coupling_rampup=s, key=key,
+    )  # fmt: skip
+    _, skey1, skey2 = jr.split(key, 3)
+    gamma, prob = jax.vmap(model.encoder, (0, None))(ws, skey1)
+    q_pred = jax.vmap(model.decoder, (0, None))(gamma, skey2)
+    sq_q = jnp.sum(jnp.square((ws[:, :2] - q_pred) / errors), axis=1)
+    sq_v, nlp = _phase_space_sample_terms(model.decoder, ws, gamma, scales, skey2)
+    # member_threshold=-1 makes every sample a member, so only ~mask is a false positive
+    mismember = jnp.mean(jnp.where(~mask, prob, 0.0))
+    want = (
+        mismember
+        + lq * masked_mean(w * sq_q, mask)
+        + lv * masked_mean(w * sq_v, mask)
+        + s * masked_mean(w * nlp, mask)
+    )
+    assert jnp.allclose(got, want, rtol=1e-5)
+
+
+def test_legacy_loss_uses_position_errors():
+    """Larger position errors in the legacy phase-space loss shrink the q term."""
+    model, ws, scales = _model(None)
+    small = _loss(model, ws, scales, errors=jnp.full((N, 2), 0.5), lambda_v=0.0)
+    large = _loss(model, ws, scales, errors=jnp.full((N, 2), 2.0), lambda_v=0.0)
+    assert large < small
+
+
+def test_legacy_coupling_ramp_scales_the_coupling_term():
+    """The coupling term is linear in ``coupling_rampup`` and gone at zero."""
+    model, ws, scales = _model(SoftTangentCoupling(5.0))
+    bare = eqx.tree_at(
+        lambda m: m.decoder.coupling, model, None, is_leaf=lambda x: x is None
+    )
+    l0 = _loss(model, ws, scales, coupling_rampup=0.0)
+    l1 = _loss(model, ws, scales, coupling_rampup=1.0)
+    l2 = _loss(model, ws, scales, coupling_rampup=2.0)
+    assert jnp.allclose(l0, _loss(bare, ws, scales), rtol=1e-6)
+    assert jnp.abs(l1 - l0) > 1e-3
+    assert jnp.allclose(l2 - l0, 2 * (l1 - l0), rtol=1e-4)
+
+
+def _mixture():
+    return pcf.nn.MixtureMembershipConfig(width_size=8, depth=1)
+
+
+# A very low background density makes every sample a member (responsibility 1),
+# so the member-weighted terms carry the whole loss.
+_ALL_MEMBERS = {"log_bg_density": -1e4}
+
+
+def _with_width(model):
+    """Attach a width net, as the trainer does for mixture membership."""
+    return eqx.tree_at(
+        lambda m: m.width,
+        model,
+        _mixture().make_width_net(key=jr.key(9)),
+        is_leaf=lambda x: x is None,
+    )
+
+
+def test_mixture_loss_ignores_masked_out_samples():
+    """A masked-out on-track sample with a wild velocity leaves the loss alone."""
+    model, ws, scales = _model(SoftTangentCoupling(5.0))
+    model = _with_width(model)
+    mask, w = _mask_and_weights()
+    kw = {
+        "mask": mask, "weights": w, "membership": _mixture(), "lambda_v": 5.0,
+    } | _ALL_MEMBERS  # fmt: skip
+    base = _loss(model, ws, scales, **kw)
+    # Sample 0 is masked out and lies on the track, so it would be a member.
+    ws_bad = ws.at[0, 2:].set(50.0)
+    assert not bool(mask[0])
+    assert jnp.allclose(_loss(model, ws_bad, scales, **kw), base, rtol=1e-5)
+
+
+def test_mixture_coupling_enters_and_ramps():
+    """The mixture loss has a coupling term, linear in the ramp, gone at zero."""
+    model, ws, scales = _model(SoftTangentCoupling(5.0))
+    model = _with_width(model)
+    kw = {"membership": _mixture(), "lambda_v": 5.0} | _ALL_MEMBERS
+    l0 = _loss(model, ws, scales, coupling_rampup=0.0, **kw)
+    l1 = _loss(model, ws, scales, coupling_rampup=1.0, **kw)
+    l2 = _loss(model, ws, scales, coupling_rampup=2.0, **kw)
+    assert jnp.abs(l1 - l0) > 1e-3
+    assert jnp.allclose(l2 - l0, 2 * (l1 - l0), rtol=1e-4)
+
+
+def test_mixture_loss_weights_the_velocity_term():
+    """The velocity term alone is a weighted mean, so weights change it."""
+    model, ws, scales = _model(None)
+    model = _with_width(model)
+    _, w = _mask_and_weights()
+
+    def velocity_term(weights):
+        kw = {"membership": _mixture(), "weights": weights} | _ALL_MEMBERS
+        return _loss(model, ws, scales, lambda_v=1.0, **kw) - _loss(
+            model, ws, scales, lambda_v=0.0, **kw
+        )
+
+    assert not jnp.allclose(velocity_term(w), velocity_term(None), rtol=1e-3)

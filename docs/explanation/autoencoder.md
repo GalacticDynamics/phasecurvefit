@@ -87,7 +87,7 @@ exponentials for $D = 3$. The map is read off the normalizer once before trainin
 only affine normalizers work, which includes the one the library provides.
 
 During training the coupling sees $\gamma$ with its gradient stopped. It moves the two
-decoder networks, and it does not move the encoder, so the encoder cannot slide stars
+decoder networks, and it does not move the encoder, so the encoder cannot slide samples
 along the track to where the velocity and the tangent happen to agree.
 
 ### Partial pooling
@@ -98,7 +98,7 @@ purpose: if $\kappa(\gamma)$ could vary as freely as $\theta(\gamma)$, the best
 $\kappa$ at each $\gamma$ would only report $|\theta|$ there and tell you nothing. A
 smooth, low-capacity profile pools information across neighbouring $\gamma$. It comes out
 loose where the data want misalignment, relative to the rest of the track, and tight
-where they do not. The scatter of stars about the track velocity is a separate
+where they do not. The scatter of samples about the track velocity is a separate
 quantity, which a planned fitted velocity dispersion $\sigma_v(\gamma)$ will measure.
 
 ### Why $\kappa$ has a ceiling and a warm-up
@@ -116,7 +116,8 @@ prior pulls on them.
 
 In the joint phase of a phase-space fit the loss is
 $\lambda_q L_q + \lambda_v L_v + s\,L_\mathrm{couple}$ plus the membership term, with
-$s$ the warm-up ramp. The position term is $\lambda_q L_q$. The `lambda_p` alignment
+$s$ the warm-up ramp. The position term is $\lambda_q L_q$ (with `membership=`, the
+position term is the mixture likelihood, and `lambda_q` does not apply). The `lambda_p` alignment
 term is not used for phase-space decoders, since the coupling replaces it. Nor does
 `MixtureMembershipConfig.lambda_velocity` switch the velocity and coupling terms on or
 off.
@@ -124,7 +125,7 @@ off.
 The coupling term is a log prior in nats. $\lambda_q$ and $\lambda_v$ weight mean
 squared errors in normalized coordinates. The three terms share a scale only if the two
 weights are inverse variances, $\lambda_q = \lambda_v \approx 1/(2\sigma^2)$, with
-$\sigma$ the expected scatter of the stars about the track in normalized units. A
+$\sigma$ the expected scatter of the samples about the track in normalized units. A
 $\sigma$ of 0.07 gives about 100, which is what the validation tests use. With the
 default weight of 1 the coupling can outweigh the data. A fixed coupling then bends the
 position track to hide a real misalignment, and a learned strength rises everywhere.
@@ -137,8 +138,8 @@ stream has a stretch where the velocity is tilted off the track. Over that stret
 $\kappa$ stayed near its starting value, `kappa_init` (10 by default), and over the
 aligned stretches it rose, so it ends loose over the misaligned stretch relative to the
 rest. The ratio of the mean $\kappa$ off the tilted stretch to the mean $\kappa$ on it
-was about 1.07 after 300 epochs with a batch size of 100, about 15 after 1000 epochs
-with a batch size of 100, and about 84 after 1000 epochs with a batch size of 32.
+was close to 1 after 300 epochs with a batch size of 100, and above 10 after 1000
+epochs (about 84 with a batch size of 32, which the integration test checks is above 10).
 
 ## A faster alternative
 

@@ -78,7 +78,11 @@ def physical_scales(normalizer: AbstractNormalizer, n_dims: int, /) -> PhysicalS
     """
 
     def stack(comps: Mapping[str, Array], /) -> Float[Array, " D"]:
-        return jnp.concatenate([jnp.atleast_1d(c) for c in comps.values()])
+        # A Quantity-built normalizer returns Quantities. Each component is read in
+        # its own unit, which is the same at zero and at one.
+        return jnp.concatenate(
+            [jnp.atleast_1d(getattr(c, "value", c)) for c in comps.values()]
+        )
 
     zeros = jnp.zeros((1, n_dims))
     q0d, p0d = normalizer.inverse_transform(zeros, zeros)

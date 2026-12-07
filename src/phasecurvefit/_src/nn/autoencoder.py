@@ -871,6 +871,9 @@ def compute_decoder_loss(
     networks but never the encoder. A decoder whose ``coupling`` is ``None``
     has no $L_{\rm couple}$; one with a coupling requires ``scales``.
 
+    With ``membership=`` the position term is instead the mixture likelihood, and
+    ``lambda_q`` does not apply.
+
     """
     # Get phase-space q,p separation index
     if ws.shape[1] % 2 != 0:
@@ -939,7 +942,9 @@ def compute_decoder_loss(
         decoder = model.decoder
 
         def _ps_path_loss() -> FSz0:
-            sq_q = jnp.sum(jnp.square(ws[:, :D] - q_predict), axis=1)
+            sq_q = jnp.sum(
+                jnp.square((ws[:, :D] - q_predict) / position_errors), axis=1
+            )
             sq_v, nlp = _phase_space_sample_terms(
                 decoder, ws, gamma_predict, scales, skey2
             )

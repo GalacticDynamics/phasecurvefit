@@ -118,7 +118,7 @@ result, _, losses = pcf.nn.train_autoencoder(
 - `lambda_p` is the `(start, stop)` of the velocity-alignment ramp in the joint
   phase. Larger values weight the velocity term more. On the mock stream of the
   [migration guide](../reference/migration/v0.4-to-v0.5.md), the ramps `(0.3, 1.5)`
-  and `(1.0, 5.0)` also moved the track away from the stars. The defaults are `(0.1, 0.5)`.
+  and `(1.0, 5.0)` also moved the track away from the samples. The defaults are `(0.1, 0.5)`.
 - `n_epochs_encoder` defaults to 800. A few hundred gives a quicker, rougher fit.
 - `batch_size`: larger batches are more stable but use more memory.
 
@@ -221,7 +221,8 @@ works. `RunningMeanDecoder` and `EncoderExternalDecoder` also decode a velocity 
 ### Set the loss weights
 
 In a phase-space fit the phase 3 loss is `lambda_q * L_q + lambda_v * L_v +
-ramp * L_couple`, plus the membership term. The position term is `lambda_q * L_q`.
+ramp * L_couple`, plus the membership term. The position term is `lambda_q * L_q`
+(with `membership=`, it is the mixture likelihood and `lambda_q` does not apply).
 `lambda_p` and the tangent term it weights are not used, and
 `MixtureMembershipConfig.lambda_velocity` does not switch the velocity and coupling
 terms on or off. `lambda_v` is the weight of the velocity
@@ -230,7 +231,7 @@ error, and it is ignored by position-only decoders.
 The coupling term is a log prior, in nats. `lambda_q` and `lambda_v` weight mean squared
 errors in normalized coordinates, so the three terms share a scale only if you set the
 two weights as inverse variances, `lambda_q = lambda_v = 1 / (2 sigma**2)`, with
-`sigma` the expected scatter of the stars about the track in normalized units. A
+`sigma` the expected scatter of the samples about the track in normalized units. A
 `sigma` of 0.07 gives about 100, the value used above and in the validation tests. With
 the default weight of 1 the coupling can outweigh the data. A fixed coupling then bends
 the position track to hide a real misalignment, and a learned strength rises
@@ -242,9 +243,8 @@ The learned strength also needs a long phase 3 to show contrast along the track.
 validation stream has a stretch where the velocity is tilted off the track. There the
 strength stayed near its starting value, `kappa_init` (10 by default), and over the
 aligned stretches it rose. The ratio of the mean strength off the tilted stretch to the
-mean strength on it was about 1.07 after 300 epochs with a batch size of 100, about 15
-after 1000 epochs with a batch size of 100, and about 84 after 1000 epochs with a batch
-size of 32. A few epochs, as in the example above, leave the strength near its starting
+mean strength on it was close to 1 after 300 epochs with a batch size of 100, and above 10 after 1000
+epochs (about 84 with a batch size of 32, which the integration test checks is above 10). A few epochs, as in the example above, leave the strength near its starting
 value everywhere.
 
 ## Use a faster, training-free track
