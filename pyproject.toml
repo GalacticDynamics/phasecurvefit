@@ -104,6 +104,7 @@ test = [
   "pytest-mpl>=0.17.0",
   "pytest-randomly>=3.16.0",
   "pytest-timeout>=2.3.1",
+  "pytest-xdist>=3.6.1",
   "sybil[pytest]>=8.0.0",
   "unxt>=2.0",
   "jaxkd>=0.0.5",

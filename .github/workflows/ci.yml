@@ -113,6 +113,13 @@ jobs:
       matrix:
         python-version: ["3.12", "3.13"]
         runs-on: [ubuntu-latest, macos-latest, windows-latest]
+        # Run the full suite on every OS only for the newest Python; 3.12 is
+        # covered on ubuntu (and by test_oldest). Cuts 6 matrix cells to 4.
+        exclude:
+          - python-version: "3.12"
+            runs-on: macos-latest
+          - python-version: "3.12"
+            runs-on: windows-latest
 
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v5.5.0
@@ -128,7 +135,7 @@ jobs:
 
       - name: Test package
         run: |
-          uv run --frozen nox -s pytest -- --cov --cov-report=xml --cov-report=term --durations=20
+          uv run --frozen nox -s pytest -- -n auto --cov --cov-report=xml --cov-report=term --durations=20
 
       - name: Upload coverage report
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
@@ -154,7 +161,7 @@ jobs:
 
       - name: Test package
         run: |
-          uv run --frozen --group test --resolution lowest-direct pytest --cov --cov-report=xml --cov-report=term --durations=20
+          uv run --frozen --group test --resolution lowest-direct pytest -n auto --cov --cov-report=xml --cov-report=term --durations=20
 
       - name: Upload coverage report
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
