@@ -331,40 +331,82 @@ def _track_range(
         msg = f"track_ends must be 'half_max' or 'mask', got {ends!r}."
         raise ValueError(msg)
     g = jnp.asarray(gamma)
-    dtype = g.dtype if jnp.issubdtype(g.dtype, jnp.floating) else float
-    g = g.astype(dtype)
     keep = jnp.asarray(member, dtype=bool)
-    w = jnp.ones_like(g) if weights is None else jnp.asarray(weights, dtype=dtype)
-    wk = jnp.where(keep, w, 0.0)
+    w = jnp.ones_like(g) if weights is None else jnp.asarray(weights, dtype=g.dtype)
 
-    any_member = jnp.any(keep)
-    all_lo, all_hi = jnp.min(g), jnp.max(g)
-    lo = jnp.where(any_member, jnp.min(jnp.where(keep, g, jnp.inf)), all_lo)
-    hi = jnp.where(any_member, jnp.max(jnp.where(keep, g, -jnp.inf)), all_hi)
-    cannot_trim = ~jnp.any(wk > 0) | (hi <= lo)  # nothing to trim by
+    all_span = jnp.stack(_masked_span(g, jnp.ones_like(keep)))
+    span = jnp.where(jnp.any(keep), jnp.stack(_masked_span(g, keep)), all_span)
+    lo, hi = span
+    cannot_trim = ~jnp.any(keep & (w > 0)) | (hi <= lo)  # nothing to trim by
 
-    grid = jnp.linspace(lo, hi, _GRID)
     keys = list(q)
+    grid, track, s, tangent, n_fin = _decode_track(model, keys, lo, hi)
+    along, across = _project(_magnitudes(q, keys), track, s, tangent, n_fin)
+    if ends == "mask":
+        s_ends = _mask_ends(along, across, s[-1], keep)
+    else:
+        s_ends = _trim_ends(along, w, keep)
+
+    # Interpolate gamma at these lengths. Repeated vertices (a running mean's
+    # plateaus) give equal lengths, and all their gamma decode to one point, so
+    # interpolate between the first vertex of each distinct length.
+    first = jnp.concatenate([jnp.ones(1, bool), jnp.diff(s) != 0])
+    at, _ = _compact(first & (jnp.arange(_GRID) < n_fin))
+    trimmed = jnp.interp(jnp.clip(jnp.stack(s_ends), 0.0, s[-1]), s[at], grid[at])
+
+    out = jnp.where(cannot_trim | (n_fin < 2), span, trimmed)
+    out = jnp.where(jnp.any(keep), out, all_span)
+    return out[0], out[1]
+
+
+def _masked_span(x: Array, keep: Array, /) -> tuple[Array, Array]:
+    """Smallest and largest of ``x`` where ``keep``; ``(inf, -inf)`` where none."""
+    return jnp.min(jnp.where(keep, x, jnp.inf)), jnp.max(jnp.where(keep, x, -jnp.inf))
+
+
+def _compact(mask: Array, /) -> tuple[Array, Array]:
+    """Find the indices that bring the ``True`` entries of ``mask`` to the front.
+
+    Returns the indices, with the last of the ``True`` ones repeated to fill the
+    rest (so a quantity gathered with them stays put there and adds no length),
+    and the number of ``True`` entries.
+    """
+    n = jnp.sum(mask)
+    order = jnp.argsort(~mask, stable=True)
+    return order[jnp.minimum(jnp.arange(mask.shape[0]), jnp.maximum(n - 1, 0))], n
+
+
+def _decode_track(
+    model: AbstractAutoencoder, keys: list[str], lo: Array, hi: Array, /
+) -> tuple[Array, Array, Array, Array, Array]:
+    """Decode the track over ``[lo, hi]`` of gamma.
+
+    Returns the grid of gamma, the decoded points, their length along the track
+    ``s``, the unit tangent there, and how many of the points are finite. A
+    running mean can leave gaps, so the finite points come first and the last of
+    them is repeated after: padding that adds no length.
+    """
+    grid = jnp.linspace(lo, hi, _GRID)
     track = _magnitudes(model.decode(grid), keys)
-    # A running mean can leave gaps: move the finite points to the front and
-    # repeat the last one after them, which adds no length.
-    finite = jnp.isfinite(track).all(axis=1)
-    n_fin = jnp.sum(finite)
-    perm = jnp.argsort(~finite, stable=True)
-    pad = jnp.minimum(jnp.arange(_GRID), jnp.maximum(n_fin - 1, 0))
-    grid, track = grid[perm][pad], track[perm][pad]
-    s = jnp.concatenate(
-        [
-            jnp.zeros(1, dtype),
-            jnp.cumsum(jnp.linalg.norm(jnp.diff(track, axis=0), axis=1)),
-        ]
-    )
-    length = s[-1]
+    keep, n_fin = _compact(jnp.isfinite(track).all(axis=1))
+    grid, track = grid[keep], track[keep]
+    steps = jnp.linalg.norm(jnp.diff(track, axis=0), axis=1)
+    s = jnp.concatenate([jnp.zeros(1, track.dtype), jnp.cumsum(steps)])
     tangent = jnp.asarray(jnp.gradient(track, axis=0))
     norm = jnp.linalg.norm(tangent, axis=1, keepdims=True)
     tangent = jnp.where(norm > 0, tangent / jnp.where(norm > 0, norm, 1.0), 0.0)
+    return grid, track, s, tangent, n_fin
 
-    pts = _magnitudes(q, keys)
+
+def _project(
+    pts: Array, track: Array, s: Array, tangent: Array, n_fin: Array, /
+) -> tuple[Array, Array]:
+    """Project ``pts`` onto the track, extending along the tangent past its ends.
+
+    Returns each point's distance ``along`` the track and ``across`` it. The
+    nearest of the first ``n_fin`` track points is found in batches, so memory
+    does not grow with the number of points.
+    """
     valid = jnp.arange(_GRID) < n_fin
 
     def nearest(pt: Array, /) -> Array:
@@ -373,39 +415,8 @@ def _track_range(
     near = jax.lax.map(nearest, pts, batch_size=_BATCH)
     offset = pts - track[near]
     step = jnp.sum(offset * tangent[near], axis=1)
-    along = s[near] + step
-
-    if ends == "mask":
-        across = jnp.linalg.norm(offset - step[:, None] * tangent[near], axis=1)
-        s_lo, s_hi = _mask_ends(along, across, length, keep)
-    else:
-        s_lo, s_hi = _trim_ends(along, w, keep)
-    s_lo, s_hi = jnp.clip(s_lo, 0.0, length), jnp.clip(s_hi, 0.0, length)
-
-    # Interpolate gamma at these lengths. Repeated vertices (a running mean's
-    # plateaus) give equal lengths, and all their gamma decode to one point, so
-    # interpolate between the first vertex of each distinct length.
-    is_first = jnp.concatenate([jnp.ones(1, bool), jnp.diff(s) != 0]) & valid
-    n_u = jnp.sum(is_first)
-    u = jnp.argsort(~is_first, stable=True)
-    u = u[jnp.minimum(jnp.arange(_GRID), jnp.maximum(n_u - 1, 0))]
-    s_u, g_u = s[u], grid[u]
-
-    def interp(x: Array, /) -> Array:
-        k = jnp.clip(jnp.searchsorted(s_u, x, side="right") - 1, 0, _GRID - 2)
-        k = jnp.minimum(k, jnp.maximum(n_u - 2, 0))
-        span = s_u[k + 1] - s_u[k]
-        frac = jnp.where(span > 0, (x - s_u[k]) / jnp.where(span > 0, span, 1.0), 0.0)
-        return jnp.where(
-            n_u < 2, g_u[0], g_u[k] + jnp.clip(frac, 0.0, 1.0) * (g_u[k + 1] - g_u[k])
-        )
-
-    trimmed = jnp.stack([interp(s_lo), interp(s_hi)])
-    span_all = jnp.stack([all_lo, all_hi])
-    span_members = jnp.stack([lo, hi])
-    out = jnp.where(cannot_trim | (n_fin < 2), span_members, trimmed)
-    out = jnp.where(any_member, out, span_all)
-    return out[0], out[1]
+    across = jnp.linalg.norm(offset - step[:, None] * tangent[near], axis=1)
+    return s[near] + step, across
 
 
 def _magnitudes(comps: VectorComponents, keys: list[str], /) -> Array:
@@ -444,7 +455,7 @@ def _mask_ends(
     a = jnp.asarray(along)
     r = jnp.asarray(across)
     k = jnp.ones(a.shape, bool) if keep is None else jnp.asarray(keep, dtype=bool)
-    a_min, a_max = jnp.min(jnp.where(k, a, jnp.inf)), jnp.max(jnp.where(k, a, -jnp.inf))
+    a_min, a_max = _masked_span(a, k)
 
     def half_width(inner: Array, /) -> Array:
         # Widest reach across the track among samples that project onto the
@@ -492,7 +503,7 @@ def _trim_ends(
     k = jnp.ones(a.shape, bool) if keep is None else jnp.asarray(keep, dtype=bool)
     w = jnp.where(k, jnp.asarray(weights, dtype=a.dtype), 0.0)
     nb = jnp.clip(jnp.sum(k) // 10, 1, _MAX_BINS)
-    a_min, a_max = jnp.min(jnp.where(k, a, jnp.inf)), jnp.max(jnp.where(k, a, -jnp.inf))
+    a_min, a_max = _masked_span(a, k)
     width = a_max - a_min
     pos = jnp.where(width > 0, (a - a_min) / jnp.where(width > 0, width, 1.0), 1.0)
     bin_ = jnp.clip(jnp.floor(pos * nb).astype(int), 0, nb - 1)  # last edge inclusive
