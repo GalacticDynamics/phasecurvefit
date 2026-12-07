@@ -338,7 +338,8 @@ class TestIndices:
     """`_encode_to_result` lists the members by gamma, then pads with -1."""
 
     @pytest.fixture(scope="class")
-    def encoded(self):
+    @classmethod
+    def encoded(cls):
         """Build an untrained model and tracers to encode with it."""
         pos = {
             "x": jnp.linspace(0.0, 1.0, 30),
