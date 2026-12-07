@@ -157,7 +157,8 @@ The default decoder returns a position for each $\gamma$. A phase-space decoder 
 a velocity too, so `result.phase_space` gives the track in position and velocity, and
 `result.misalignment` gives the angle between the track's velocity and its tangent.
 The position-only decoder stays the default, and code that does not ask for a
-phase-space decoder runs as before.
+phase-space decoder runs as before. For a worked example, see the
+[phase-space track tutorial](../tutorials/phase_space_track.md).
 
 A {class}`~phasecurvefit.nn.PhaseSpaceTrackNet` joins two track networks, one for the
 position and one for the velocity, and takes an optional coupling that ties the
