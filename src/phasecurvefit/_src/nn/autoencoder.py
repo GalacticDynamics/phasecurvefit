@@ -578,9 +578,9 @@ class _PhysicalFrame(eqx.Module):
     where the offset $q_{\rm loc}$ drops out, so only ``q_scale`` is stored.
 
     The fields are plain arrays, so the frame can cross the ``jit`` boundary of
-    the training loop. The normalizer object is stripped from the model there,
-    because it compares by identity, so a new one for each call would miss the jit
-    cache.
+    the training loop. The normalizer object is stripped from the model there:
+    its statistics are not trainable, and a normalizer that is not a pytree
+    compares by identity, so a new one for each call would miss the jit cache.
 
     `from_normalizer` assumes that the normalizer is affine in each component, and
     checks it on a third probe row. A normalizer that is not affine raises a
