@@ -353,7 +353,8 @@ class TestResolvePositionErrors:
         ws = jnp.zeros((5, 4))
         mask = jnp.ones(5, bool)
         r = ae_mod._resolve_position_errors(None, ws, mask, mixture=True)
-        assert bool(jnp.all(r == 0)) and r.shape == (5, 2)
+        assert r.shape == (5, 2)
+        assert bool(jnp.all(r == 0))
         r = ae_mod._resolve_position_errors(None, ws, mask, mixture=False)
         assert bool(jnp.all(r == 1))
 
