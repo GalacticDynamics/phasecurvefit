@@ -535,6 +535,9 @@ on their own and chained (<a class="reference internal" href="som.html"><span cl
 <li><p>Calling any result to interpolate along it, <code class="docutils literal notranslate"><span class="pre">result(gamma)</span></code>, traces whichever
 orderer produced it (<a class="reference internal" href="interpolate.html"><span class="std std-doc">Interpolate positions along an ordering</span></a>).</p></li>
 </ul>
+<p><a class="reference internal" href="../reference/api.html#phasecurvefit.orderers.RidgeOrderer" title="phasecurvefit.orderers.RidgeOrderer"><code class="xref py py-class docutils literal notranslate"><span class="pre">RidgeOrderer</span></code></a> runs on the host with SciPy, so it
+raises a <code class="docutils literal notranslate"><span class="pre">TypeError</span></code> under <code class="docutils literal notranslate"><span class="pre">jit</span></code>, <code class="docutils literal notranslate"><span class="pre">vmap</span></code> or <code class="docutils literal notranslate"><span class="pre">grad</span></code>. Call it outside the transform,
+or use <code class="docutils literal notranslate"><span class="pre">MSTOrderer</span></code>, which traces.</p>
 <p>The examples below use the local-flow walk.</p>
 </section>
 <section id="compile-with-jit">

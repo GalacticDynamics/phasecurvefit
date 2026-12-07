@@ -20,6 +20,10 @@ This guide shows how to use the orderers under `jit`, `vmap` and `grad`.
 - Calling any result to interpolate along it, `result(gamma)`, traces whichever
   orderer produced it ([](interpolate.md)).
 
+{class}`~phasecurvefit.orderers.RidgeOrderer` runs on the host with SciPy, so it
+raises a `TypeError` under `jit`, `vmap` or `grad`. Call it outside the transform,
+or use `MSTOrderer`, which traces.
+
 The examples below use the local-flow walk.
 
 ## Compile with `jit`
