@@ -1509,7 +1509,9 @@ def train_autoencoder(
     Returns
     -------
     result : AutoencoderResult
-        Result containing the fully trained autoencoder and ordering data.
+        Result containing the fully trained autoencoder and ordering data. Its
+        ``indices`` hold the members by increasing gamma, padded with ``-1`` to
+        one entry per tracer.
     opt_states : dict[str, optax.OptState]
         Dictionary with 'encoder', 'decoder' and 'both' optimizer states.
     losses : Array, shape (n_epochs_encoder + n_epochs_decoder + n_epochs_both,)

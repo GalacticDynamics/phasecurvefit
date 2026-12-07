@@ -1,5 +1,7 @@
 """Tests for the autoencoder normalizers."""
 
+import equinox as eqx
+import jax
 import jax.numpy as jnp
 import pytest
 
@@ -36,3 +38,37 @@ def test_standard_scaler_calls_base_init_once(monkeypatch, make_data):
     qs, ps = make_data()
     normalizer = pcf.nn.StandardScalerNormalizer(qs, ps)
     assert calls == [normalizer]
+
+
+def test_standard_scaler_is_a_pytree():
+    """The statistics are the leaves, so a normalizer can cross a ``jit`` boundary."""
+    qs, ps = _plain()
+    norm = pcf.nn.StandardScalerNormalizer(qs, ps)
+    leaves, treedef = jax.tree.flatten(norm)
+    assert len(leaves) == 4
+    back = jax.tree.unflatten(treedef, leaves)
+    assert type(back) is type(norm)
+    assert back.q_comps == norm.q_comps
+    assert back.p_comps == norm.p_comps
+    assert back.n_spatial_dims == norm.n_spatial_dims
+    for got, want in zip(
+        (back.q_mean, back.q_std, back.p_mean, back.p_std),
+        (norm.q_mean, norm.q_std, norm.p_mean, norm.p_std),
+        strict=True,
+    ):
+        assert jnp.array_equal(got, want)
+    # Mapping over it keeps the structure.
+    scaled = jax.tree.map(lambda x: 2 * x, norm)
+    assert jnp.array_equal(scaled.q_mean, 2 * norm.q_mean)
+    assert scaled.q_comps == norm.q_comps
+
+
+def test_standard_scaler_can_be_returned_from_jit():
+    """A normalizer built under ``jit`` comes out with arrays, not tracers."""
+    qs, ps = _plain()
+    out = eqx.filter_jit(lambda q, p: pcf.nn.StandardScalerNormalizer(q, p))(qs, ps)
+    expected = pcf.nn.StandardScalerNormalizer(qs, ps)
+    assert jnp.allclose(out.q_mean, expected.q_mean)
+    assert jnp.allclose(out.p_std, expected.p_std)
+    t_q, _ = out.transform(qs, ps)
+    assert jnp.isfinite(t_q).all()

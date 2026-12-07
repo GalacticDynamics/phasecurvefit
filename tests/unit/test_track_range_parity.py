@@ -13,7 +13,10 @@ from scipy.spatial import cKDTree
 
 import phasecurvefit as pcf
 from phasecurvefit._src.nn.result import (
+    _compact,
+    _decode_track,
     _encode_to_result,
+    _fill_zero_rows,
     _mask_ends,
     _track_range,
     _trim_ends,
@@ -212,7 +215,7 @@ def _samples(seed: int, n: int):
     return jnp.asarray(along), jnp.asarray(weights)
 
 
-@pytest.mark.parametrize("n", [5, 14, 60, 400, 1500])
+@pytest.mark.parametrize("n", [5, 14, 25, 60, 400, 1500])
 @pytest.mark.parametrize("seed", range(4))
 def test_trim_ends_matches_numpy(n, seed):
     along, weights = _samples(seed, n)
@@ -301,12 +304,27 @@ def _arc_tracers(seed: int, n: int = 300, scale: float = 1.0):
 
 
 @pytest.mark.parametrize("ends", ["half_max", "mask"])
-def test_repeated_track_points_match_numpy(ends):
-    """Plateaus in the decoded track (a clipped or running-mean decoder)."""
-    pos, gamma, member, weights = _arc_tracers(0)
-    want = track_range(_ClippedArc(), pos, gamma, member, weights, ends=ends)
-    got = _track_range(_ClippedArc(), pos, gamma, member, weights, ends=ends)  # type: ignore[arg-type]  # a stand-in with only ``decode``
-    np.testing.assert_allclose([float(x) for x in got], want, atol=2e-3)
+@pytest.mark.parametrize("seed", range(6))
+def test_repeated_track_points_extend_the_track(ends, seed):
+    """Plateaus in the decoded track (a clipped or running-mean decoder).
+
+    This is deliberately not parity with the NumPy version. There, a tracer
+    projected onto a repeated point had a zero tangent or a nonzero one
+    depending on which of the equal points the KD-tree returned. Here such a
+    point takes the tangent of the nearest point that has one, so tracers past
+    the end of the track extend it, as they do for any other track. The range
+    can therefore reach further than the old one, never less far, and stays in
+    the span of the members' gamma.
+    """
+    pos, gamma, member, weights = _arc_tracers(seed)
+    old = track_range(_ClippedArc(), pos, gamma, member, weights, ends=ends)
+    lo, hi = (
+        float(x)
+        for x in _track_range(_ClippedArc(), pos, gamma, member, weights, ends=ends)  # type: ignore[arg-type]  # a stand-in with only ``decode``
+    )
+    assert lo <= old[0] + 2e-3
+    assert hi >= old[1] - 2e-3
+    assert float(gamma.min()) - 1e-6 <= lo < hi <= float(gamma.max()) + 1e-6
 
 
 @pytest.mark.parametrize("ends", ["half_max", "mask"])
@@ -362,6 +380,8 @@ class TestIndices:
         idx = np.asarray(res.indices)
         n_member = int(np.sum(np.asarray(res.membership_prob) >= threshold))
         assert idx.shape == (30,)
+        members = set(np.flatnonzero(np.asarray(res.membership_prob) >= threshold))
+        assert set(idx[:n_member].tolist()) == members
         assert np.all(idx[:n_member] >= 0)
         assert np.all(idx[n_member:] == -1)
         gam = np.asarray(res.gamma)[idx[:n_member]]
@@ -389,3 +409,60 @@ def test_a_track_too_long_for_the_dtype_falls_back_to_the_members_span():
     pos = {"x": (gamma - 1.0) * 3e38, "y": jnp.zeros(40)}
     lo, hi = _track_range(Huge(), pos, gamma, jnp.ones(40, bool), None)  # type: ignore[arg-type]  # a stand-in with only ``decode``
     assert (float(lo), float(hi)) == pytest.approx((0.011, 2.0))
+
+
+@pytest.mark.parametrize("ends", ["half_max", "mask"])
+@pytest.mark.parametrize("decoder", [_Arc, _ClippedArc])
+def test_track_range_traces_like_eager(ends, decoder):
+    """`_track_range` is one code path: jit and eager agree."""
+    pos, gamma, member, weights = _arc_tracers(3)
+    model = decoder()
+
+    def run(pos, gamma, member, weights):
+        return _track_range(model, pos, gamma, member, weights, ends=ends)
+
+    eager = run(pos, gamma, member, weights)
+    traced = jax.jit(run)(pos, gamma, member, weights)
+    np.testing.assert_allclose(
+        [float(x) for x in traced], [float(x) for x in eager], atol=1e-5
+    )
+
+
+def test_compact_moves_the_selected_to_the_front():
+    """The wanted entries come first in order, then the last one repeats."""
+    mask = jnp.asarray([False, True, False, True, True, False])
+    idx, n = _compact(mask)
+    assert int(n) == 3
+    assert idx.tolist() == [1, 3, 4, 4, 4, 4]
+    assert jax.jit(_compact)(mask)[0].tolist() == idx.tolist()
+
+
+def test_fill_zero_rows_takes_the_nearest_earlier_row():
+    """Zero rows copy the row before them, or the first one after at the start."""
+    v = jnp.asarray([[0.0, 0.0], [0.0, 0.0], [1.0, 0.0], [0.0, 0.0], [0.0, 1.0]])
+    out = _fill_zero_rows(v)
+    assert out.tolist() == [[1, 0], [1, 0], [1, 0], [1, 0], [0, 1]]
+    assert _fill_zero_rows(jnp.zeros((3, 2))).tolist() == [[0, 0]] * 3
+
+
+def test_length_along_a_plateau_is_exactly_constant():
+    """Repeated points add exactly 0, which ``jnp.cumsum`` does not guarantee."""
+    pos, gamma, *_ = _arc_tracers(0)
+    track = _decode_track(_ClippedArc(), ["x", "y"], jnp.asarray(0.4), jnp.asarray(1.4))  # type: ignore[arg-type]  # a stand-in with only ``decode``
+    on_plateau = np.asarray(track.grid) >= 1.1
+    s = np.asarray(track.s)
+    assert on_plateau.sum() > 50
+    assert np.unique(s[on_plateau]).size <= 2  # the first point of it, then constant
+    assert np.all(np.diff(s) >= 0)
+
+
+@pytest.mark.parametrize("ends", ["half_max", "mask"])
+def test_track_range_gradient_is_finite_without_members(ends):
+    """With no members the trimmed ends are unused, but must not be NaN."""
+    pos, gamma, _, weights = _arc_tracers(4)
+    none = jnp.zeros(gamma.shape, bool)
+
+    def total(g):
+        return sum(_track_range(_Arc(), pos, g, none, weights, ends=ends))  # type: ignore[arg-type]  # a stand-in with only ``decode``
+
+    assert jnp.isfinite(jax.grad(total)(gamma)).all()

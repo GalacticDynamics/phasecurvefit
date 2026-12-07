@@ -8,9 +8,10 @@ kernelspec:
 
 # Compile, batch and differentiate with JAX
 
-This guide shows how to use the orderers under `jit`, `vmap` and `grad`.
+This guide shows how to use the orderers, and the track fit, under `jit`, `vmap` and
+`grad`.
 
-## Which orderers trace
+## What traces
 
 - {class}`~phasecurvefit.orderers.LocalFlowOrderer`,
   {class}`~phasecurvefit.orderers.MSTOrderer` and

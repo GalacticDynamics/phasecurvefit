@@ -222,7 +222,9 @@ def fill_ordering_gaps(
     Returns
     -------
     result : AutoencoderResult
-        Complete ordering including previously skipped tracers.
+        Complete ordering including previously skipped tracers. Its ``indices``
+        hold the members by increasing gamma, padded with ``-1`` to one entry per
+        tracer.
 
     Examples
     --------
@@ -357,11 +359,15 @@ def _track_range(
     pts = (_magnitudes(q, keys) - track.center) / track.scale
     along, across = _project(pts, track)
     s, n_fin = track.s, track.n_fin
-    # The ends, as lengths along the track (clipped to it below).
+    # The ends, as lengths along the track (clipped to it below). With no
+    # members the result is discarded, but it is still computed: use every
+    # tracer then, so that nothing in it is NaN or inf, which would make the
+    # gradient NaN even though the value is not used.
+    use = jnp.where(jnp.any(keep), keep, jnp.ones_like(keep))
     if ends == "mask":
-        s_ends = _mask_ends(along, across, s[-1], keep)
+        s_ends = _mask_ends(along, across, s[-1], use)
     else:
-        s_ends = _trim_ends(along, w, keep)
+        s_ends = _trim_ends(along, w, use)
 
     # Interpolate gamma at these lengths. Repeated vertices (a running mean's
     # plateaus) give equal lengths, and all their gamma decode to one point, so
@@ -394,6 +400,21 @@ def _compact(mask: Array, /) -> tuple[Array, Array]:
     return order[jnp.minimum(jnp.arange(mask.shape[0]), jnp.maximum(n - 1, 0))], n
 
 
+def _running_sum(x: Array, /) -> Array:
+    """Add up ``x`` from the left, one at a time.
+
+    Unlike ``jnp.cumsum``, which XLA may evaluate as a parallel scan that
+    regroups the additions, a zero entry adds exactly 0 here, so the sum is
+    constant across a run of zeros and never decreases.
+    """
+
+    def step(total: Array, value: Array, /) -> tuple[Array, Array]:
+        total = total + value
+        return total, total
+
+    return jax.lax.scan(step, jnp.zeros((), x.dtype), x)[1]
+
+
 class _Track(NamedTuple):
     """A decoded track, in units of its own extent.
 
@@ -401,9 +422,11 @@ class _Track(NamedTuple):
     ``scale``, so that every length, square and norm after this is of order one
     whatever units the tracers are in; a float32 norm of values near 1e21 or
     1e-25 overflows or underflows. Only ratios of lengths are used afterwards,
-    so nothing depends on the choice. ``s`` is the length along the track and
-    ``tangent`` its unit tangent, both in those units. ``n_fin`` counts the
-    finite points; the rest are padding.
+    so nothing depends on the choice. ``grid`` is the gamma each point was
+    decoded at, ``s`` the length along the track in those units, and ``tangent``
+    its unit tangent (dimensionless). ``n_fin`` counts the points to use: the
+    finite ones, or none if the track is too long to measure. The rest are
+    padding. ``center`` and ``scale`` are the frame, for bringing tracers into it.
     """
 
     grid: Array
@@ -464,9 +487,11 @@ def _decode_track(
     n_fin = jnp.where(jnp.isfinite(extent), n_fin, 0)
     points = (raw - center) / scale
     # Length along the track: the running sum of the steps between points. The
-    # padding repeats the last point, so its steps are 0 and ``s`` stops growing.
+    # padding repeats the last point, and a plateau repeats its point, so those
+    # steps are exactly 0 and ``s`` stays exactly constant across them (which
+    # `_running_sum` is for: ``jnp.cumsum`` can regroup the additions).
     steps = _norm(jnp.diff(points, axis=0), axis=1)
-    s = jnp.concat([jnp.zeros(1, points.dtype), jnp.cumsum(steps)])
+    s = jnp.concat([jnp.zeros(1, points.dtype), _running_sum(steps)])
     # Unit tangent by finite differences. It is 0 across repeated points (a
     # running mean's plateaus, or a decoder that clips gamma), which would
     # leave a tracer projected onto one with no direction to extend along; give
