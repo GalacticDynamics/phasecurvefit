@@ -160,9 +160,15 @@ class TestTransformVelocityErrors:
         """The base method refuses, naming the class and the method to write."""
 
         class _Bare(pcf.nn.AbstractNormalizer):
-            def __init__(self, qs, ps, **kwargs): ...
-            def transform(self, qs, ps): ...
-            def inverse_transform(self, qs, ps): ...
+            def __init__(self, qs, ps):
+                super().__init__(qs, ps)  # type: ignore[safe-super]
+
+            def transform(self, qs, ps):
+                raise NotImplementedError
+
+            def inverse_transform(self, qs, ps):
+                raise NotImplementedError
+
             @property
             def n_spatial_dims(self):
                 return 2
