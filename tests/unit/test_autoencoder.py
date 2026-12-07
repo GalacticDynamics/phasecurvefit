@@ -438,25 +438,48 @@ class TestTrainAutoencoder:
                 key=rng_key,
             )
 
-    def test_training_runs(self, simple_wlf_result, rng_key: PRNGKeyArray):
-        """Test that training completes without errors."""
+    def test_training(self, simple_wlf_result, rng_key: PRNGKeyArray):
+        """Training completes, reduces the loss, and sets the normalizer stats.
+
+        One run (50 encoder + 50 joint epochs, plus the default 100 decoder
+        epochs) stands in for three separate runs that each built the same model
+        on the same fixture (and each paid a JAX compile).
+        """
         normalizer = pcf.nn.StandardScalerNormalizer(
             simple_wlf_result.positions, simple_wlf_result.velocities
         )
         key1, key2 = jr.split(rng_key)
         ae = pcf.nn.PathAutoencoder.make(normalizer, gamma_range=(0.0, 1.0), key=key1)
 
-        # Use minimal epochs for fast testing
         config = pcf.nn.TrainingConfig(
-            n_epochs_encoder=5, n_epochs_both=5, show_pbar=False
+            n_epochs_encoder=50, n_epochs_both=50, show_pbar=False
         )
 
-        result, _, losses = pcf.nn.train_autoencoder(
+        trained, _, losses = pcf.nn.train_autoencoder(
             ae, simple_wlf_result, config=config, key=key2
         )
 
-        assert result is not None
-        assert len(losses) == 110
+        # completes: one loss per epoch across all phases, all finite
+        assert trained is not None
+        assert len(losses) == config.n_epochs
+        assert jnp.all(jnp.isfinite(losses))
+
+        # Phase 1 loss should decrease (epochs 0-49)
+        encoder_early = jnp.mean(losses[:10])
+        encoder_late = jnp.mean(losses[40:50])
+        # Phase 1 should converge or at least not increase drastically
+        assert encoder_late <= encoder_early * 2.0  # Allow some tolerance
+
+        # Phase 2 starts fresh with a different loss function
+        # So we just check it doesn't explode
+        autoencoder_losses = losses[50:]
+        assert jnp.all(jnp.isfinite(autoencoder_losses))
+
+        # Check that normalizer has the expected attributes
+        assert hasattr(trained.model.normalizer, "q_mean")
+        assert hasattr(trained.model.normalizer, "q_std")
+        assert hasattr(trained.model.normalizer, "p_mean")
+        assert hasattr(trained.model.normalizer, "p_std")
 
     def test_repeat_training_does_not_recompile(self, rng_key: PRNGKeyArray):
         """A second training call with the same shapes reuses the compiled scans.
@@ -536,58 +559,6 @@ class TestTrainAutoencoder:
         )
 
         assert jnp.all(jnp.isfinite(losses))
-
-    def test_training_reduces_loss(self, simple_wlf_result, rng_key: PRNGKeyArray):
-        """Test that training reduces the loss within each phase."""
-        normalizer = pcf.nn.StandardScalerNormalizer(
-            simple_wlf_result.positions, simple_wlf_result.velocities
-        )
-        key1, key2 = jr.split(rng_key)
-        ae = pcf.nn.PathAutoencoder.make(normalizer, gamma_range=(0.0, 1.0), key=key1)
-
-        # Use more epochs for phase 1 to see loss reduction
-        config = pcf.nn.TrainingConfig(
-            n_epochs_encoder=50, n_epochs_both=50, show_pbar=False
-        )
-
-        _, _, losses = pcf.nn.train_autoencoder(
-            ae, simple_wlf_result, config=config, key=key2
-        )
-
-        # Phase 1 loss should decrease (epochs 0-49)
-        encoder_early = jnp.mean(losses[:10])
-        encoder_late = jnp.mean(losses[40:50])
-        # Phase 1 should converge or at least not increase drastically
-        assert encoder_late <= encoder_early * 2.0  # Allow some tolerance
-
-        # Phase 2 starts fresh with a different loss function
-        # So we just check it doesn't explode
-        autoencoder_losses = losses[50:]
-        assert jnp.all(jnp.isfinite(autoencoder_losses))
-
-    def test_standardization_parameters_set(
-        self, simple_wlf_result, rng_key: PRNGKeyArray
-    ):
-        """Test that standardization parameters are set after training."""
-        normalizer = pcf.nn.StandardScalerNormalizer(
-            simple_wlf_result.positions, simple_wlf_result.velocities
-        )
-        key1, key2 = jr.split(rng_key)
-        ae = pcf.nn.PathAutoencoder.make(normalizer, gamma_range=(0.0, 1.0), key=key1)
-
-        config = pcf.nn.TrainingConfig(
-            n_epochs_encoder=2, n_epochs_both=3, show_pbar=False
-        )
-
-        trained, _, _ = pcf.nn.train_autoencoder(
-            ae, simple_wlf_result, config=config, key=key2
-        )
-
-        # Check that normalizer has the expected attributes
-        assert hasattr(trained.model.normalizer, "q_mean")
-        assert hasattr(trained.model.normalizer, "q_std")
-        assert hasattr(trained.model.normalizer, "p_mean")
-        assert hasattr(trained.model.normalizer, "p_std")
 
 
 class TestFillOrderingGaps:
