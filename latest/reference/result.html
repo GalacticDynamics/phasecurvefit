@@ -554,10 +554,13 @@ local-flow walk returns <code class="docutils literal notranslate"><span class="
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">chord</span></code></p></td>
 <td><p>arc length along the curve for each sample, in input order, with <code class="docutils literal notranslate"><span class="pre">nan</span></code> for unvisited samples; all built-in orderers set it, and <code class="docutils literal notranslate"><span class="pre">None</span></code> means an orderer did not</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">weights</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">position_errors</span></code></p></td>
+<td><p>the per-tracer 1σ position errors passed to <code class="docutils literal notranslate"><span class="pre">order()</span></code>, a dict with the positions’ keys in the caller’s units, or <code class="docutils literal notranslate"><span class="pre">None</span></code> when none were passed; no orderer uses them yet, and <a class="reference internal" href="api.html#phasecurvefit.nn.train_autoencoder" title="phasecurvefit.nn.train_autoencoder"><code class="xref py py-func docutils literal notranslate"><span class="pre">train_autoencoder()</span></code></a> reads them from here</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">weights</span></code></p></td>
 <td><p>the per-sample weights passed to <code class="docutils literal notranslate"><span class="pre">order()</span></code>, in input order, or <code class="docutils literal notranslate"><span class="pre">None</span></code> when none were passed; <a class="reference internal" href="api.html#phasecurvefit.nn.train_autoencoder" title="phasecurvefit.nn.train_autoencoder"><code class="xref py py-func docutils literal notranslate"><span class="pre">train_autoencoder()</span></code></a> reads them from here</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">velocity_aware</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">velocity_aware</span></code></p></td>
 <td><p>whether the orderer’s metric uses velocity</p></td>
 </tr>
 </tbody>

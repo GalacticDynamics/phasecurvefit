@@ -510,6 +510,7 @@ document.write(`
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#methods-considered">Methods considered</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#measured-calibration">Measured calibration</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-bootstrap-misses">What the bootstrap misses</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#measurement-errors">Measurement errors</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#why-repeated-samples-are-passed-as-rows">Why repeated samples are passed as rows</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#references">References</a></li>
 </ul>
@@ -694,6 +695,32 @@ interlopers are drawn and clipped changes from member to member. That run change
 things at once, so it doesn’t separate the two effects, and it has not been repeated
 with the <a class="reference internal" href="../reference/api.html#phasecurvefit.som.SOMMixture" title="phasecurvefit.som.SOMMixture"><code class="xref py py-class docutils literal notranslate"><span class="pre">SOMMixture</span></code></a> default.</p>
 </section>
+<section id="measurement-errors">
+<h2>Measurement errors<a class="headerlink" href="#measurement-errors" title="Link to this heading">#</a></h2>
+<p>The default joint loss has no noise model, so by itself every tracer counts as equally
+well measured. <code class="docutils literal notranslate"><span class="pre">position_errors</span></code> gives each tracer a 1σ error per axis, and the fit
+uses it in one of two ways.</p>
+<p>With the mixture model of <a class="reference internal" href="outliers.html"><span class="std std-doc">Outlier rejection with a mixture model</span></a>, each axis has variance
+<span class="math notranslate nohighlight">\(\sigma^2(\gamma) + \sigma_{\mathrm{obs},n,d}^2\)</span>, the foreground’s width plus that
+tracer’s own error. The fitted <span class="math notranslate nohighlight">\(\sigma(\gamma)\)</span> is then the width left once the errors are
+accounted for. It is one width shared by every axis, so it estimates the intrinsic
+width of the track only when the axes along the track are not much more precisely
+measured than the ones across it. A tracer with a large error is neither pulled hard onto the track nor
+called background for lying off it. This is a likelihood, so the errors are absolute.</p>
+<p>Without the mixture there is no width to separate from the error, so each position
+residual is divided by its error. Two parallel lines measured to 0.1 and 0.4 give a
+track at <span class="math notranslate nohighlight">\(0.4^{-2} / (0.1^{-2} + 0.4^{-2})\)</span> of the way across, close to the more
+precise line. The weights are rescaled to a mean of 1, so the loss keeps its scale,
+and the result is a relative weighting and not a likelihood. Very unequal errors
+dominate it: one tracer with a tiny error gets nearly all the weight. The errors are
+scaled by each axis’s spread, so a uniform error still weights the axes differently
+when their spreads differ.</p>
+<p>The errors enter only the final, joint phase of training. The MST and SOM orderers
+accept them, check them and carry them on the result, but do not use them yet, and
+neither does the velocity-alignment term, so errors on the velocities are not used.
+The errors are taken as independent and Gaussian on each
+axis. A correlated error would need a covariance for each tracer.</p>
+</section>
 <section id="why-repeated-samples-are-passed-as-rows">
 <h2>Why repeated samples are passed as rows<a class="headerlink" href="#why-repeated-samples-are-passed-as-rows" title="Link to this heading">#</a></h2>
 <p>A bootstrap resample can be written as integer weights.
@@ -778,6 +805,7 @@ for Bayesian Uncertainty in Deep Learning.” NeurIPS.
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#methods-considered">Methods considered</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#measured-calibration">Measured calibration</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-bootstrap-misses">What the bootstrap misses</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#measurement-errors">Measurement errors</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#why-repeated-samples-are-passed-as-rows">Why repeated samples are passed as rows</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#references">References</a></li>
 </ul>

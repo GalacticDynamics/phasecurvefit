@@ -509,6 +509,7 @@ document.write(`
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#fit-the-ensemble">Fit the ensemble</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#draw-the-band">Draw the band</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#use-the-offsets-directly">Use the offsets directly</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#with-measurement-errors">With measurement errors</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#with-weights">With weights</a></li>
 </ul>
             </nav>
@@ -608,7 +609,7 @@ the track, and not at equal <span class="math notranslate nohighlight">\(\gamma\
 </div>
 </div>
 <div class="cell_output docutils container">
-<img alt="../_images/f1735dd7723c739265026480078394ea50bac17f3a893ed3827821b98a5800a0.png" src="../_images/f1735dd7723c739265026480078394ea50bac17f3a893ed3827821b98a5800a0.png" />
+<img alt="../_images/be8055a75aab94c6d61fc0684099b2792f41f3eb3530665af8f3ebd44e86fda8.png" src="../_images/be8055a75aab94c6d61fc0684099b2792f41f3eb3530665af8f3ebd44e86fda8.png" />
 </div>
 </div>
 <p>The radius is NaN where fewer than the requested fraction of members reach that far,
@@ -632,6 +633,47 @@ of a different shape, such as a separate width in each direction across a 3-D tr
 </div>
 </div>
 </div>
+</section>
+<section id="with-measurement-errors">
+<h2>With measurement errors<a class="headerlink" href="#with-measurement-errors" title="Link to this heading">#</a></h2>
+<p>If you know each tracer’s position error, pass it as <code class="docutils literal notranslate"><span class="pre">position_errors</span></code>, a dict with
+the same keys as the positions, holding the 1σ error of each tracer, in the units of
+the positions or, for Quantities, any unit that converts to them. Both <a class="reference internal" href="../reference/api.html#phasecurvefit.fit_track" title="phasecurvefit.fit_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">fit_track()</span></code></a> and
+<a class="reference internal" href="../reference/api.html#phasecurvefit.bootstrap_track" title="phasecurvefit.bootstrap_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">bootstrap_track()</span></code></a> take it, and a resampled tracer keeps its
+error. With a <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.MixtureMembershipConfig" title="phasecurvefit.nn.MixtureMembershipConfig"><code class="xref py py-class docutils literal notranslate"><span class="pre">MixtureMembershipConfig</span></code></a> the errors enter the
+likelihood, so the fitted width <code class="docutils literal notranslate"><span class="pre">model.width</span></code> is the width of the track itself, with
+the measurement error taken out. Without one, each position residual is weighted by
+its inverse variance. <code class="docutils literal notranslate"><span class="pre">pcf.order</span></code> takes <code class="docutils literal notranslate"><span class="pre">position_errors</span></code> too and puts them on its
+result, so <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.train_autoencoder" title="phasecurvefit.nn.train_autoencoder"><code class="xref py py-func docutils literal notranslate"><span class="pre">train_autoencoder()</span></code></a> finds them there; the orderers
+do not use them yet.</p>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">err</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">full</span><span class="p">(</span><span class="mi">200</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">),</span> <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">full</span><span class="p">(</span><span class="mi">200</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">)}</span>
+<span class="n">config</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrainingConfig</span><span class="p">(</span>
+    <span class="n">n_epochs_encoder</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
+    <span class="n">n_epochs_decoder</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span>
+    <span class="n">n_epochs_both</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span>
+    <span class="n">membership</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">MixtureMembershipConfig</span><span class="p">(),</span>
+    <span class="n">show_pbar</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">_</span><span class="p">,</span> <span class="n">fitted</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">fit_track</span><span class="p">(</span>
+    <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">position_errors</span><span class="o">=</span><span class="n">err</span><span class="p">,</span> <span class="n">training_config</span><span class="o">=</span><span class="n">config</span>
+<span class="p">)</span>
+<span class="n">fitted</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">width</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="mf">0.0</span><span class="p">))</span>
+</pre></div>
+</div>
+</div>
+<div class="cell_output docutils container">
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Array(0.04639569, dtype=float32)
+</pre></div>
+</div>
+</div>
+</div>
+<p>The width is in the normalized units of the networks, like <code class="docutils literal notranslate"><span class="pre">sigma_init</span></code>. The errors
+are used only in the last, joint phase of training. The MST and SOM ordering ignores
+them, and so do velocities, whose errors are not used at all. The band from
+<code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code> is still the spread over resamples, and the measurement error is not
+added to it a second time.</p>
 </section>
 <section id="with-weights">
 <h2>With weights<a class="headerlink" href="#with-weights" title="Link to this heading">#</a></h2>
@@ -690,6 +732,7 @@ independent draws (<a class="reference internal" href="../explanation/density-fi
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#fit-the-ensemble">Fit the ensemble</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#draw-the-band">Draw the band</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#use-the-offsets-directly">Use the offsets directly</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#with-measurement-errors">With measurement errors</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#with-weights">With weights</a></li>
 </ul>
   </nav></div>

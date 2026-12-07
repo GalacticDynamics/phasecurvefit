@@ -804,15 +804,19 @@ or background mixture (<a class="reference internal" href="../how-to/som.html"><
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
 <td><p>per-sample weights, passed to the default pipeline and on to training</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">n_prototypes</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">position_errors</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>1σ position error of each sample, a dict with the positions’ keys; used in the joint phase of training (see <a class="reference internal" href="../how-to/track-uncertainty.html"><span class="std std-doc">Put an uncertainty band on the track</span></a>)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">n_prototypes</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">15</span></code></p></td>
 <td><p>SOM lattice points; with fewer samples the SOM stage is skipped</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">outlier_mixture</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">outlier_mixture</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">SOMMixture()</span></code></p></td>
 <td><p>a <code class="docutils literal notranslate"><span class="pre">SOMMixture</span></code> for the SOM stage, to leave out of the ordering samples it calls background; <code class="docutils literal notranslate"><span class="pre">None</span></code> keeps every sample (<a class="reference internal" href="../explanation/autoencoder.html"><span class="std std-doc">The autoencoder</span></a>)</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">training_config</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training_config</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
 <td><p>a <code class="docutils literal notranslate"><span class="pre">TrainingConfig</span></code>; <code class="docutils literal notranslate"><span class="pre">None</span></code> uses its defaults</p></td>
 </tr>
@@ -844,6 +848,10 @@ track’s uncertainty (<a class="reference internal" href="../how-to/track-uncer
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">weights</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
 <td><p>per-sample weights, resampled with the samples</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">position_errors</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>per-sample position errors, resampled with their samples</p></td>
 </tr>
 </tbody>
 </table>
