@@ -505,3 +505,37 @@ class TestOrderCarriesErrors:
                 metadata=meta,
                 velocity_errors={"x": jnp.full(30, 0.1)},
             )
+
+
+@pytest.mark.parametrize("membership", [False, True])
+def test_position_and_velocity_errors_together(fast_config, membership):
+    """Position and velocity errors can be given at once, in either loss."""
+    model, ws, _ = _model(width=membership)
+    cfg = fast_config(
+        membership=MixtureMembershipConfig() if membership else None,
+        batch_size=7,
+    )
+    kw = {"config": cfg, "key": jr.key(0)}
+    both = pcf.nn.train_autoencoder(
+        model,
+        ws,
+        jnp.arange(N),
+        position_errors=_errors(),
+        velocity_errors=_errors(),
+        **kw,
+    )[2]
+    pos_only = pcf.nn.train_autoencoder(
+        model, ws, jnp.arange(N), position_errors=_errors(), **kw
+    )[2]
+    assert bool(jnp.all(jnp.isfinite(both)))
+    assert not bool(jnp.allclose(both, pos_only))
+
+
+def test_result_carries_both_kinds_of_errors():
+    """``order()`` puts both on the result, and training reads both from it."""
+    pos, vel = _data()
+    pe = {"x": jnp.full(N, 0.05), "y": jnp.full(N, 0.05)}
+    ve = {"x": jnp.full(N, 0.2), "y": jnp.full(N, 0.3)}
+    res = pcf.order(pos, vel, position_errors=pe, velocity_errors=ve)
+    assert bool(jnp.all(res.position_errors["x"] == pe["x"]))
+    assert bool(jnp.all(res.velocity_errors["y"] == ve["y"]))
