@@ -1,8 +1,10 @@
 """Tests for per-tracer velocity errors in a phase-space track fit.
 
-Velocity errors only mean something to a decoder that predicts a velocity. They
-divide the velocity residual, after a rescale to mean precision 1, so they
-reweight the velocity term of the joint loss and leave its scale to ``lambda_v``.
+Velocity errors only mean something to a decoder that predicts a velocity. The
+velocity weight ``lambda_v`` stands for an intrinsic velocity width
+``sigma_v**2 = 1 / (2 * lambda_v)``, and an error adds to it in quadrature, so a
+squared residual is divided by ``1 + 2 * lambda_v * error**2``. Zero error is the
+loss without errors.
 """
 
 import equinox as eqx
@@ -182,19 +184,34 @@ class TestTransformVelocityErrors:
 # Losses
 
 
-def test_sample_term_divides_the_residual_by_the_error():
-    """Each velocity component's residual is divided by its error."""
+def test_sample_term_adds_the_error_to_the_intrinsic_width():
+    """Each squared residual is divided by ``1 + 2 * lambda_v * error**2``."""
     model, ws, _ = _model()
     gamma = jnp.linspace(0.0, 1.0, N)
     err = _errors()
-    bare, _ = _phase_space_sample_terms(model.decoder, ws, gamma, None, jr.key(0))
+    lam = 3.0
     got, _ = _phase_space_sample_terms(
-        model.decoder, ws, gamma, None, jr.key(0), velocity_errors=err
+        model.decoder, ws, gamma, None, jr.key(0), velocity_errors=err, lambda_v=lam
     )
     v_pred = jax.vmap(model.decoder.velocity)(gamma)
-    want = jnp.sum(jnp.square((ws[:, 2:] - v_pred) / err), axis=1)
+    want = jnp.sum(jnp.square(ws[:, 2:] - v_pred) / (1 + 2 * lam * err**2), axis=1)
     np.testing.assert_allclose(got, want, rtol=1e-5)
-    assert not jnp.allclose(got, bare)
+
+
+def test_tiny_errors_change_nothing():
+    """An error far below the intrinsic width leaves the residual alone."""
+    model, ws, _ = _model()
+    gamma = jnp.linspace(0.0, 1.0, N)
+    bare, _ = _phase_space_sample_terms(model.decoder, ws, gamma, None, jr.key(0))
+    tiny, _ = _phase_space_sample_terms(
+        model.decoder,
+        ws,
+        gamma,
+        None,
+        jr.key(0),
+        velocity_errors=jnp.full((N, 2), 1e-6),
+    )
+    np.testing.assert_allclose(tiny, bare, rtol=1e-6)
 
 
 def _loss(model, ws, scales, /, *, velocity_errors=None, **kw):
@@ -234,7 +251,7 @@ def test_legacy_velocity_term_is_the_error_weighted_mean():
     _, skey1, skey2 = jr.split(jr.key(7), 3)
     gamma, _ = jax.vmap(model.encoder, (0, None))(ws, skey1)
     v_pred = jax.vmap(model.decoder.velocity, (0, None))(gamma, skey2)
-    want = jnp.mean(jnp.sum(jnp.square((ws[:, 2:] - v_pred) / err), axis=1))
+    want = jnp.mean(jnp.sum(jnp.square(ws[:, 2:] - v_pred) / (1 + 2 * err**2), axis=1))
     np.testing.assert_allclose(got, want, rtol=1e-4)
 
 
@@ -259,7 +276,7 @@ def test_mixture_velocity_term_is_the_error_weighted_mean():
     _, skey1, skey2 = jr.split(jr.key(7), 3)
     gamma, _ = jax.vmap(model.encoder, (0, None))(ws, skey1)
     v_pred = jax.vmap(model.decoder.velocity, (0, None))(gamma, skey2)
-    want = jnp.mean(jnp.sum(jnp.square((ws[:, 2:] - v_pred) / err), axis=1))
+    want = jnp.mean(jnp.sum(jnp.square(ws[:, 2:] - v_pred) / (1 + 2 * err**2), axis=1))
     np.testing.assert_allclose(got, want, rtol=1e-3)
 
 
@@ -282,36 +299,6 @@ def test_errors_reach_the_velocity_network_gradient():
 
 # ---------------------------------------------------------------------------
 # The joint trainer
-
-
-class TestResolveVelocityErrors:
-    """The joint loss's view of the errors."""
-
-    def test_rescaled_to_mean_precision_one(self):
-        """Masked rows do not enter the mean precision."""
-        ws = jnp.zeros((4, 4))
-        mask = jnp.array([True, True, True, False])
-        e = jnp.array([[0.5, 0.5], [1.0, 1.0], [2.0, 2.0], [1e-6, 1e-6]])
-        r = ae_mod._resolve_velocity_errors(e, ws, mask)
-        prec = jnp.mean(1.0 / jnp.square(r), axis=1)
-        np.testing.assert_allclose(jnp.mean(prec[:3]), 1.0, rtol=1e-5)
-
-    def test_a_common_factor_changes_nothing(self):
-        """Scaling every error by one factor leaves the weights alone."""
-        ws = jnp.zeros((5, 4))
-        mask = jnp.ones(5, bool)
-        e = _errors(5)
-        a = ae_mod._resolve_velocity_errors(e, ws, mask)
-        b = ae_mod._resolve_velocity_errors(7.0 * e, ws, mask)
-        np.testing.assert_allclose(a, b, rtol=1e-5)
-
-    def test_all_masked_out_is_finite(self):
-        """An empty mask leaves the errors as given, not NaN."""
-        ws = jnp.zeros((3, 4))
-        r = ae_mod._resolve_velocity_errors(
-            jnp.full((3, 2), 0.3), ws, jnp.zeros(3, bool)
-        )
-        assert bool(jnp.all(jnp.isfinite(r)))
 
 
 def test_q_only_decoder_rejects_velocity_errors(fast_config):

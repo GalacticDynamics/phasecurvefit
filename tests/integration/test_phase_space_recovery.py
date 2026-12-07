@@ -273,8 +273,8 @@ def test_velocity_errors_downweight_corrupted_velocities():
     A fifth of the stars get a velocity offset of 3 (the speed is about 1.5)
     and a large error. Fitted blind, the decoded velocity of the other stars is
     pulled off the truth; given the errors it is not. Measured: the mean absolute
-    error of the clean stars, in standardized units, is 0.027 blind and 0.010
-    with the errors.
+    error of the clean stars, in standardized units, is 0.027 blind and 0.011
+    with the errors (0.05 on the clean stars, 5 on the others).
     """
     q, v, _ = _drifting_arc(0.0)
     bad = np.arange(N) % 5 == 0
@@ -285,7 +285,7 @@ def test_velocity_errors_downweight_corrupted_velocities():
     qs, ps = norm.transform(pos, vel)
     ws = jnp.concat([qs, ps], axis=1)
     _, truth = norm.transform(*_dicts(q, v))
-    sigma = jnp.where(jnp.asarray(bad), 5.0, 0.1)
+    sigma = jnp.where(jnp.asarray(bad), 5.0, 0.05)
     errors = norm.transform_velocity_errors({"x": sigma, "y": sigma})
 
     def clean_error(velocity_errors):
@@ -314,5 +314,5 @@ def test_velocity_errors_downweight_corrupted_velocities():
 
     blind = clean_error(None)
     informed = clean_error(errors)
-    assert informed < 0.6 * blind  # measured 0.38
-    assert informed < 0.02  # measured 0.010
+    assert informed < 0.6 * blind  # measured 0.40
+    assert informed < 0.02  # measured 0.011

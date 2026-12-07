@@ -255,13 +255,14 @@ within a factor of two of its starting value everywhere.
 
 If you know each tracer's velocity error, pass it as `velocity_errors`, a dict with the
 velocity keys holding the 1σ error of each tracer in the units of the velocities (for
-Quantities, any unit that converts to them). Each component of the velocity residual is
-divided by its error, so a poorly measured velocity pulls less on the velocity track.
-The errors are rescaled to a mean precision of 1, so `lambda_v` keeps its meaning, and
-they are a relative weighting and not a likelihood, with or without `membership=`.
-`pcf.order` takes `velocity_errors` too and puts them on its result, so
-{func}`~phasecurvefit.nn.train_autoencoder` finds them there. A decoder without a
-velocity raises an error if given them.
+Quantities, any unit that converts to them). `lambda_v` stands for an intrinsic
+velocity width, $\sigma_v^2 = 1 / (2 \lambda_v)$, and the errors add to it in
+quadrature: each squared velocity residual is divided by $1 + 2 \lambda_v e^2$, with
+$e$ in normalized units. So a zero error changes nothing, and a poorly measured
+velocity pulls less on the velocity track, with or without `membership=`. They combine
+with `position_errors`. `pcf.order` takes `velocity_errors` too and puts them on its
+result, so {func}`~phasecurvefit.nn.train_autoencoder` finds them there. A decoder
+without a velocity raises an error if given them.
 
 ```{code-cell} python
 vel_err = {k: jnp.full_like(v, 0.1) for k, v in vel.items()}

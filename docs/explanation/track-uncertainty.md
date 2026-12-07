@@ -136,15 +136,17 @@ axis. A correlated error would need a covariance for each tracer.
 ### Velocity errors
 
 A phase-space fit (see [](autoencoder.md)) also takes `velocity_errors`, a 1σ error
-per axis for each tracer's velocity. They divide the velocity residual, so a tracer
-whose velocity is poorly measured counts for less in the velocity term. As without the
-mixture, the weights are rescaled to a mean precision of 1, so `lambda_v` keeps its
-meaning, and the result is a relative weighting and not a likelihood. That holds with
-the mixture model too: its likelihood covers the position only, and the velocity term
-is a weighted squared error with no fitted intrinsic velocity width, so the errors do
-not join a likelihood there. A fitted velocity width $\sigma_v(\gamma)$ would let them
-do so. The velocity-alignment term of a position-only decoder uses only the direction
-of the velocity, and does not use velocity errors, so they need a phase-space decoder.
+per axis for each tracer's velocity. The velocity weight `lambda_v` stands for an
+intrinsic velocity width: the term $\lambda_v \lVert\Delta v\rVert^2$ is a Gaussian
+with variance $\sigma_v^2 = 1 / (2 \lambda_v)$ on each component. A measurement error
+adds to that variance, $\sigma_v^2 + e^2$, so each squared residual is divided by
+$1 + 2 \lambda_v e^2$, in normalized units. A zero error leaves the loss as it was, an
+error well below $\sigma_v$ changes little, and an error well above it drops the
+tracer's velocity from the fit. It works the same with and without the mixture model.
+The width $\sigma_v$ is one constant for every axis and every $\gamma$, set by
+`lambda_v`; fitting it as a function of $\gamma$ is a planned extension. The
+velocity-alignment term of a position-only decoder uses only the direction of the
+velocity and does not use velocity errors, so they need a phase-space decoder.
 
 ## Why repeated samples are passed as rows
 

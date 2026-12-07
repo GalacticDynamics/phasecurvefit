@@ -18,6 +18,7 @@ from .normalize import AbstractNormalizer
 from .phase_space_track_net import AbstractPhaseSpaceTrackNet
 from .physical import PhysicalScales, physical_scales, physical_unit_vectors
 from .track_net import AbstractTrackNet
+from phasecurvefit._src.custom_types import FLikeSz0
 from phasecurvefit._src.orderers.base import _NOT_CALLER
 
 
@@ -30,6 +31,7 @@ def _phase_space_sample_terms(
     /,
     *,
     velocity_errors: Float[Array, "B D"] | None = None,
+    lambda_v: FLikeSz0 = 1.0,
 ) -> tuple[Float[Array, " B"], Float[Array, " B"] | None]:
     r"""Squared velocity residual and coupling negative log prior, per sample.
 
@@ -41,10 +43,15 @@ def _phase_space_sample_terms(
     which could otherwise slide samples to where the prior is flattered. It is
     ``None`` for a decoder without a coupling.
 
-    With ``velocity_errors`` (per-axis, normalized units) each component of the
-    residual is divided by its error, so a sample with a large velocity error
-    counts for less. The caller rescales them to mean precision 1, which keeps
-    the loss scale (see `_resolve_velocity_errors`).
+    The velocity weight $\lambda_v$ stands for an intrinsic velocity width,
+    $\sigma_v^2 = 1 / (2 \lambda_v)$: the loss $\lambda_v \lVert\Delta v\rVert^2$
+    is a Gaussian with that variance on each component. With ``velocity_errors``
+    (per-axis, normalized units) the variance of a component becomes
+    $\sigma_v^2 + e^2$, so its squared residual is divided by
+    $1 + 2 \lambda_v e^2$ and the loss is still multiplied by ``lambda_v``
+    outside. Zero error leaves the residual alone, and an error well above
+    $\sigma_v$ discounts the sample. $\sigma_v$ is fixed, so the log of the
+    variance is a constant and drops out.
 
     Raises
     ------
@@ -56,7 +63,7 @@ def _phase_space_sample_terms(
     vs_pred = jax.vmap(decoder.velocity, (0, None))(gamma, key)
     resid_v = ws[:, D:] - vs_pred
     if velocity_errors is not None:
-        resid_v = resid_v / velocity_errors
+        resid_v = resid_v / jnp.sqrt(1.0 + 2.0 * lambda_v * jnp.square(velocity_errors))
     sq_v = jnp.sum(jnp.square(resid_v), axis=1)
 
     coupling = decoder.coupling
