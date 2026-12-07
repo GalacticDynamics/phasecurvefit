@@ -466,3 +466,22 @@ def test_track_range_gradient_is_finite_without_members(ends):
         return sum(_track_range(_Arc(), pos, g, none, weights, ends=ends))  # type: ignore[arg-type]  # a stand-in with only ``decode``
 
     assert jnp.isfinite(jax.grad(total)(gamma)).all()
+
+
+class _AllNaN:
+    """A decoder whose track has no finite point."""
+
+    def decode(self, gamma, **_):
+        return {"x": jnp.full_like(gamma, jnp.nan), "y": jnp.full_like(gamma, jnp.nan)}
+
+
+@pytest.mark.parametrize("ends", ["half_max", "mask"])
+def test_track_range_gradient_is_finite_without_a_finite_track(ends):
+    """A track with no finite point falls back to the members' span, with a finite gradient."""
+    pos, gamma, member, weights = _arc_tracers(4)
+
+    def total(g):
+        return sum(_track_range(_AllNaN(), pos, g, member, weights, ends=ends))  # type: ignore[arg-type]  # a stand-in with only ``decode``
+
+    assert jnp.isfinite(total(gamma))
+    assert jnp.isfinite(jax.grad(total)(gamma)).all()

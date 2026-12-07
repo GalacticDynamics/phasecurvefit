@@ -304,6 +304,7 @@ _MAX_BINS: Final = 40  # most bins `_trim_ends` counts in
 _BATCH: Final = 1024  # tracers whose distances to the track are computed at once
 
 
+@eqx.filter_jit
 def _track_range(
     model: AbstractAutoencoder,
     q: VectorComponents,
@@ -400,6 +401,11 @@ def _compact(mask: Array, /) -> tuple[Array, Array]:
     return order[jnp.minimum(jnp.arange(mask.shape[0]), jnp.maximum(n - 1, 0))], n
 
 
+def _add_step(total: Array, value: Array, /) -> tuple[Array, Array]:
+    total = total + value
+    return total, total
+
+
 def _running_sum(x: Array, /) -> Array:
     """Add up ``x`` from the left, one at a time.
 
@@ -407,12 +413,7 @@ def _running_sum(x: Array, /) -> Array:
     regroups the additions, a zero entry adds exactly 0 here, so the sum is
     constant across a run of zeros and never decreases.
     """
-
-    def step(total: Array, value: Array, /) -> tuple[Array, Array]:
-        total = total + value
-        return total, total
-
-    return jax.lax.scan(step, jnp.zeros((), x.dtype), x)[1]
+    return jax.lax.scan(_add_step, jnp.zeros((), x.dtype), x)[1]
 
 
 class _Track(NamedTuple):
@@ -477,6 +478,9 @@ def _decode_track(
     raw = _magnitudes(model.decode(grid), keys)
     keep, n_fin = _compact(jnp.isfinite(raw).all(axis=1))
     grid, raw = grid[keep], raw[keep]
+    # With no finite point `raw` is all NaN: zero it so no NaN reaches the
+    # gradient through the branch that is not selected.
+    raw = jnp.where(n_fin > 0, raw, 0.0)
     # The frame: the corner of the track's bounding box, and its longest side
     # (1 for a track that is a single point).
     center = jnp.min(raw, axis=0)

@@ -40,7 +40,8 @@ By default `fit_track` leaves out of the ordering the samples its outlier mixtur
 calls background, so the track does not bend out to interlopers at its ends
 ([](../explanation/autoencoder.md) explains how). Left-out samples have `-1` in
 `ordering.indices`, and so does the fitted `result.indices`, whose members come first
-in order of $\gamma$ and which always has one entry per sample. Pass `outlier_mixture=None` to keep every sample in the ordering:
+in order of $\gamma$ and which always has one entry per sample. Pass `outlier_mixture=None` to keep every
+sample in the ordering:
 
 ```{code-cell} python
 ordering, result, losses = pcf.fit_track(
