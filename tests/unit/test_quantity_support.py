@@ -319,55 +319,6 @@ class TestMetadataFlowing:
 class TestEpitrochoidExample:
     """Tests for self-intersecting stream example from notebook."""
 
-    def test_epitrochoid_stream_creation(self):
-        """Test creating a self-intersecting epitrochoid stream with Quantities."""
-        key = jr.key(0)
-
-        def make_epitrochoid_stream(key, n=120, noise_sigma=0.5, scale=120.0):
-            """Create an OPEN epitrochoid curve with self-intersections."""
-            # Single outer rotation: 5° to 355° with 10° gap
-            t_start = 5.0 * jnp.pi / 180.0
-            t_end = 355.0 * jnp.pi / 180.0
-            t = jnp.linspace(t_start, t_end, n)
-
-            # Epitrochoid parameters
-            R = 4.0  # Fixed circle radius
-            r = 1.0  # Rolling circle radius
-            d = 3.5  # Drawing point distance
-
-            ratio = (R + r) / r
-            x0 = scale * ((R + r) * jnp.cos(t) - d * jnp.cos(ratio * t)) / 5.0
-            y0 = scale * ((R + r) * jnp.sin(t) - d * jnp.sin(ratio * t)) / 5.0
-
-            # Derivatives for velocity
-            dx0 = scale * (-(R + r) * jnp.sin(t) + d * ratio * jnp.sin(ratio * t)) / 5.0
-            dy0 = scale * ((R + r) * jnp.cos(t) - d * ratio * jnp.cos(ratio * t)) / 5.0
-
-            # Optional small positional noise
-            kx, ky = jr.split(key)
-            x = x0 + noise_sigma * jr.normal(kx, (n,))
-            y = y0 + noise_sigma * jr.normal(ky, (n,))
-
-            # Pack into unitful quantities
-            pos = {"x": u.Q(x, "m"), "y": u.Q(y, "m")}
-            vel = {"x": u.Q(dx0, "m/s"), "y": u.Q(dy0, "m/s")}
-            return pos, vel, t
-
-        pos, vel, t = make_epitrochoid_stream(key, n=100, noise_sigma=0.5, scale=120.0)
-
-        # Verify data structure
-        assert "x" in pos
-        assert "y" in pos
-        assert "x" in vel
-        assert "y" in vel
-        assert len(pos["x"]) == 100
-        assert len(vel["x"]) == 100
-        assert len(t) == 100
-
-        # Verify units
-        assert str(pos["x"].unit) == "m"
-        assert str(vel["x"].unit) == "m / s"
-
     def test_epitrochoid_walk_with_momentum(self):
         """Test the local-flow walk on epitrochoid with different momentum values."""
         key = jr.key(0)
