@@ -350,7 +350,7 @@ def _track_range(
     # Interpolate gamma at these lengths. Repeated vertices (a running mean's
     # plateaus) give equal lengths, and all their gamma decode to one point, so
     # interpolate between the first vertex of each distinct length.
-    first = jnp.concatenate([jnp.ones(1, bool), jnp.diff(s) != 0])
+    first = jnp.concat([jnp.ones(1, bool), jnp.diff(s) != 0])
     at, _ = _compact(first & (jnp.arange(_GRID) < n_fin))
     trimmed = jnp.interp(jnp.clip(jnp.stack(s_ends), 0.0, s[-1]), s[at], grid[at])
 
@@ -391,7 +391,7 @@ def _decode_track(
     keep, n_fin = _compact(jnp.isfinite(track).all(axis=1))
     grid, track = grid[keep], track[keep]
     steps = jnp.linalg.norm(jnp.diff(track, axis=0), axis=1)
-    s = jnp.concatenate([jnp.zeros(1, track.dtype), jnp.cumsum(steps)])
+    s = jnp.concat([jnp.zeros(1, track.dtype), jnp.cumsum(steps)])
     tangent = jnp.asarray(jnp.gradient(track, axis=0))
     norm = jnp.linalg.norm(tangent, axis=1, keepdims=True)
     tangent = jnp.where(norm > 0, tangent / jnp.where(norm > 0, norm, 1.0), 0.0)
