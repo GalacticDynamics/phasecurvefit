@@ -80,8 +80,8 @@ scaled by its own standard deviation. An angle between two vectors in that space
 the angle between the same vectors in physical space, because each axis is stretched
 differently. The coupling therefore maps $\mathrm{d}q/\mathrm{d}\gamma$ and $v$ back
 through the normalizer's affine map before it takes directions. This is why the
-components must be Cartesian, with each velocity component matching the position
-component it moves. The coupling supports two or three components, the cases in which
+components must be Cartesian and share one unit, with each velocity component matching
+the position component it moves. The coupling supports two or three components, the cases in which
 $Z_D$ has a closed form: in terms of the Bessel function $I_0$ for $D = 2$, and of
 exponentials for $D = 3$. The map is read off the normalizer once before training, so
 only affine normalizers work, which includes the one the library provides.

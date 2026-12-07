@@ -89,7 +89,8 @@ class AbstractAutoencoder(ReprMixin, eqx.Module):
         r"""Decode $\gamma$ to the reconstructed position *and* velocity.
 
         Like :meth:`decode`, but also returns the velocity, in physical units
-        (un-centered and un-scaled by the normalizer).
+        (un-centered and un-scaled by the normalizer). A running mean built
+        without velocities has no velocity to decode and raises `ValueError`.
 
         Parameters
         ----------
@@ -143,8 +144,7 @@ class AbstractAutoencoder(ReprMixin, eqx.Module):
         Both directions are taken in physical Cartesian space, not in the
         standardized coordinates the networks see. Zero-length vectors count as
         a right angle. A position-only decoder or a running mean has no tangent,
-        so it raises. The angle is signed by the ordering: values near $\pi$ mean
-        $\gamma$ runs against the velocity.
+        so it raises. Values near $\pi$ mean $\gamma$ runs against the velocity.
 
         Parameters
         ----------

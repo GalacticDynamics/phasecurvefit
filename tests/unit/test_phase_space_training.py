@@ -646,3 +646,23 @@ def test_mixture_velocity_residual_gives_the_encoder_a_gradient():
         )
 
     assert _norm(eqx.filter_grad(velocity_term)(model).encoder) > 1e-6
+
+
+def test_lambda_velocity_does_not_switch_the_phase_space_terms_off():
+    """lambda_velocity=0 keeps the velocity and coupling terms of a phase-space fit."""
+    model, ws, scales = _model(SoftTangentCoupling(5.0))
+    model = _with_width(model)
+
+    def loss(lambda_v, ramp, lam_vel):
+        membership = pcf.nn.MixtureMembershipConfig(
+            width_size=8, depth=1, lambda_velocity=lam_vel
+        )
+        return _loss(
+            model, ws, scales, membership=membership, log_bg_density=-2.0,
+            lambda_v=lambda_v, coupling_rampup=ramp,
+        )  # fmt: skip
+
+    for lam_vel in (0.0, 1.0):
+        assert jnp.abs(loss(1.0, 1.0, lam_vel) - loss(0.0, 1.0, lam_vel)) > 1e-3
+        assert jnp.abs(loss(1.0, 1.0, lam_vel) - loss(1.0, 0.0, lam_vel)) > 1e-3
+    assert jnp.allclose(loss(1.0, 1.0, 0.0), loss(1.0, 1.0, 1.0), rtol=1e-5)

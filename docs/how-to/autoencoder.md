@@ -199,7 +199,8 @@ kappa = result.coupling_kappa(gamma)  # fitted strength along the track
 `track_pos` and `track_vel` are dicts of components in physical units, with the keys of
 the data you trained on. `track_pos` equals `result(gamma)`.
 
-The velocity components must be Cartesian and must follow the position components in
+The velocity components must be Cartesian, and all the position components must share
+one unit. They must follow the position components in
 order, so the first velocity component is the rate of change of the first position
 component. When the velocity keys are the position keys, or the position keys with a
 leading `v`, in a different order, training and `result.misalignment` raise an error.
@@ -247,7 +248,7 @@ aligned stretches it rose. The ratio of the mean strength off the tilted stretch
 mean strength on it was close to 1 after 300 epochs with a batch size of 100, and
 above 10 after 1000 epochs (about 84 with a batch size of 32; the integration test
 checks it is above 10). A few epochs, as in the example above, leave the strength
-within a few units of its starting value everywhere.
+within a factor of two of its starting value everywhere.
 
 ## Use a faster, training-free track
 
