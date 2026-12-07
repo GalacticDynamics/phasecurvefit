@@ -651,6 +651,9 @@ def mixture_membership_loss(
             + (1 - \pi_n) \, \rho_{\mathrm{bg}}
         \right]
 
+    With ``position_errors`` the covariance $\sigma_n^2 \mathbb{I}$ becomes the
+    diagonal $\mathrm{diag}(\sigma_n^2 + \sigma_{\mathrm{obs},n,d}^2)$.
+
     Minimising this simultaneously fits the track ($x_{\theta}$), the width
     ($\sigma$), and the membership ($\pi$) -- and the last of these is now driven
     by the residual, which is the entire point.

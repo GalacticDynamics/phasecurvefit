@@ -134,9 +134,11 @@ def check_position_errors(
     ``errors`` must have the positions' keys, one entry per tracer, and be
     finite and strictly positive. The values may be arrays or Quantities and are
     returned as given (in the caller's units), so every consumer converts them in
-    its own frame. Positions that are Quantities need Quantity errors. Under
-    ``jit`` the positivity check is a run-time check on the returned values, so
-    use what this returns.
+    its own frame. Quantity positions need Quantity errors, and plain positions
+    plain errors. An error must be finite, so a tracer whose position is NaN
+    (for ``nan_policy="omit"``) still needs a placeholder error. Under ``jit`` the
+    positivity check is a run-time check on the returned values, so use what this
+    returns.
     """
     if errors is None:
         return None
@@ -148,13 +150,20 @@ def check_position_errors(
         raise ValueError(msg)
     checked: dict[str, Any] = {}
     for key, err in errors.items():
-        if hasattr(positions[key], "unit") and not hasattr(err, "unit"):
+        if hasattr(positions[key], "unit") != hasattr(err, "unit"):
             msg = (
-                f"position_errors[{key!r}] must be a Quantity, like the "
-                "positions, so its units are known."
+                f"position_errors[{key!r}] must be a Quantity exactly when the "
+                "positions are, so that its units are known."
             )
             raise ValueError(msg)
-        (leaf,) = jax.tree.leaves(err)
+        leaves = jax.tree.leaves(err)
+        if len(leaves) != 1:
+            msg = (
+                f"position_errors[{key!r}] must be one array (or Quantity) with "
+                "an error per tracer."
+            )
+            raise ValueError(msg)
+        (leaf,) = leaves
         n = jnp.shape(jax.tree.leaves(positions[key])[0])
         if jnp.shape(leaf) != n:
             msg = (

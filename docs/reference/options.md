@@ -101,6 +101,7 @@ or background mixture ([](../how-to/som.md)).
 | `key` | required | random key, split for the model and for training |
 | `metadata` | `None` | passed to the default pipeline |
 | `weights` | `None` | per-sample weights, passed to the default pipeline and on to training |
+| `position_errors` | `None` | 1σ position error of each sample, a dict with the positions' keys; used in the joint phase of training (see [](../how-to/track-uncertainty.md)) |
 | `n_prototypes` | `15` | SOM lattice points; with fewer samples the SOM stage is skipped |
 | `outlier_mixture` | `SOMMixture()` | a `SOMMixture` for the SOM stage, to leave out of the ordering samples it calls background; `None` keeps every sample ([](../explanation/autoencoder.md)) |
 | `training_config` | `None` | a `TrainingConfig`; `None` uses its defaults |
@@ -116,6 +117,7 @@ track's uncertainty ([](../how-to/track-uncertainty.md)). It takes every option 
 | `key` | required | random key, split for the reference fit and for each member |
 | `n_samples` | `20` | number of resamples; each costs one `fit_track` |
 | `weights` | `None` | per-sample weights, resampled with the samples |
+| `position_errors` | `None` | per-sample position errors, resampled with their samples |
 
 {class}`~phasecurvefit.TrackEnsemble`, which it returns:
 

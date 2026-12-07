@@ -272,7 +272,7 @@ class TestTrainAutoencoderErrors:
         )
         assert bool(jnp.all(jnp.isfinite(losses)))
         y = ae(jnp.linspace(-0.8, 0.8, 9))["y"]
-        np.testing.assert_allclose(y, 0.4**-2 / (0.1**-2 + 0.4**-2), atol=0.12)
+        np.testing.assert_allclose(y, 0.4**-2 / (0.1**-2 + 0.4**-2), atol=0.02)
 
     def test_equal_normalized_errors_reweight_nothing(self):
         """Errors that are equal in the normalized frame equal no errors."""
@@ -318,6 +318,8 @@ class TestTrainAutoencoderErrors:
             g = jnp.linspace(-0.5, 0.5, 11)
             widths.append(float(jnp.mean(jax.vmap(ae.model.width)(g))))
         without, with_errors = widths
+        # The shared isotropic width is a fit to every axis, so with a tiny
+        # along-track error it is not the intrinsic 0.1; it only falls.
         assert with_errors < 0.7 * without
 
     @pytest.mark.parametrize(
@@ -341,6 +343,36 @@ class TestTrainAutoencoderErrors:
                 position_errors=errors,
                 key=jr.key(1),
             )
+
+
+class TestResolvePositionErrors:
+    """The joint loss's view of the errors."""
+
+    def test_defaults(self):
+        """No errors: zero in the mixture, unit precision otherwise."""
+        ws = jnp.zeros((5, 4))
+        mask = jnp.ones(5, bool)
+        r = ae_mod._resolve_position_errors(None, ws, mask, mixture=True)
+        assert bool(jnp.all(r == 0)) and r.shape == (5, 2)
+        r = ae_mod._resolve_position_errors(None, ws, mask, mixture=False)
+        assert bool(jnp.all(r == 1))
+
+    def test_weighted_rescaled_to_mean_precision_one(self):
+        """Masked rows do not enter the mean precision."""
+        ws = jnp.zeros((4, 4))
+        mask = jnp.array([True, True, True, False])
+        e = jnp.array([[0.5, 0.5], [1.0, 1.0], [2.0, 2.0], [1e-6, 1e-6]])
+        r = ae_mod._resolve_position_errors(e, ws, mask, mixture=False)
+        prec = jnp.mean(1.0 / jnp.square(r), axis=1)
+        np.testing.assert_allclose(jnp.mean(prec[:3]), 1.0, rtol=1e-5)
+
+    def test_mixture_keeps_errors(self):
+        """The mixture uses the errors as given."""
+        e = jnp.full((3, 2), 0.3)
+        r = ae_mod._resolve_position_errors(
+            e, jnp.zeros((3, 4)), jnp.ones(3, bool), mixture=True
+        )
+        np.testing.assert_allclose(r, e)
 
 
 class TestPosteriorMembership:
@@ -584,6 +616,19 @@ class TestCheckPositionErrors:
         pos = {"x": u.Q(jnp.arange(3.0), "kpc")}
         with pytest.raises(ValueError, match="must be a Quantity"):
             check_position_errors({"x": jnp.full(3, 0.1)}, pos)
+
+    def test_quantity_errors_with_plain_positions_raise(self):
+        """Quantity errors need Quantity positions."""
+        u = pytest.importorskip("unxt")
+        pos = {"x": jnp.arange(3.0)}
+        with pytest.raises(ValueError, match="exactly when the positions are"):
+            check_position_errors({"x": u.Q(jnp.full(3, 0.1), "kpc")}, pos)
+
+    def test_list_errors_raise(self):
+        """An error per key must be one array, not a list."""
+        pos = {"x": jnp.arange(3.0)}
+        with pytest.raises(ValueError, match="one array"):
+            check_position_errors({"x": [jnp.ones(3), jnp.ones(3)]}, pos)
 
     def test_shuffled_input_keeps_errors_in_input_order(self, arc):
         """Errors stay aligned with the input tracers, not the ordering."""
