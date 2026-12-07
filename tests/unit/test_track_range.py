@@ -79,7 +79,8 @@ class TestTrackRangeFallbacks:
     """``_track_range`` falls back to the members' span when it can't trim."""
 
     @pytest.fixture(scope="class")
-    def model(self):
+    @classmethod
+    def model(cls):
         """Build an untrained model: the fallbacks return before decoding."""
         pos = {"x": jnp.linspace(0.0, 1.0, 20), "y": jnp.zeros(20)}
         vel = jax.tree.map(jnp.ones_like, pos)
@@ -249,7 +250,8 @@ class TestTrackRangeFit:
     """A trained track ends at the ends of a blurred segment."""
 
     @pytest.fixture(scope="class")
-    def fitted(self):
+    @classmethod
+    def fitted(cls):
         """Fit the blurred segment once for the class."""
         pos, vel, w = _blurred_segment()
         cfg = pcf.nn.TrainingConfig(
