@@ -113,6 +113,13 @@ jobs:
       matrix:
         python-version: ["3.12", "3.13"]
         runs-on: [ubuntu-latest, macos-latest, windows-latest]
+        # Run the full suite on every OS only for the newest Python; 3.12 is
+        # covered on ubuntu (and by test_oldest). Cuts 6 matrix cells to 4.
+        exclude:
+          - python-version: "3.12"
+            runs-on: macos-latest
+          - python-version: "3.12"
+            runs-on: windows-latest
 
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v5.5.0
@@ -126,7 +133,22 @@ jobs:
         run: |
           uv sync --no-default-groups --group nox --group test --locked
 
+      # Most test time is JAX/XLA compilation, not computation. Persist the
+      # compilation cache across runs (keyed on the lockfile, since a JAX or
+      # jaxlib bump invalidates it) so warm runs skip most of it.
+      - name: Cache JAX compilations
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/jax-cache
+          key:
+            jax-${{ runner.os }}-py${{ matrix.python-version }}-${{
+            hashFiles('uv.lock') }}
+          restore-keys: |
+            jax-${{ runner.os }}-py${{ matrix.python-version }}-
+
       - name: Test package
+        env:
+          JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
         run: |
           uv run --frozen nox -s pytest -- --cov --cov-report=xml --cov-report=term --durations=20
 
