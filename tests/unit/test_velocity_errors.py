@@ -539,3 +539,29 @@ def test_result_carries_both_kinds_of_errors():
     res = pcf.order(pos, vel, position_errors=pe, velocity_errors=ve)
     assert bool(jnp.all(res.position_errors["x"] == pe["x"]))
     assert bool(jnp.all(res.velocity_errors["y"] == ve["y"]))
+
+
+def test_explicit_errors_override_the_results(fast_config, monkeypatch):
+    """Errors passed to ``train_autoencoder`` replace the ones on the result."""
+    pos, vel = _data()
+    on_result = {"x": jnp.full(N, 0.2), "y": jnp.full(N, 0.2)}
+    explicit = {"x": jnp.full(N, 0.1), "y": jnp.full(N, 0.4)}
+    result = pcf.order(pos, vel, velocity_errors=on_result)
+    model, _, _ = _model()
+    seen = {}
+    real = ae_mod.train_ordering_and_track_net
+
+    def spy(*args, **kwargs):
+        seen.update(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(ae_mod, "train_ordering_and_track_net", spy)
+    pcf.nn.train_autoencoder(
+        model, result, config=fast_config(), velocity_errors=explicit, key=jr.key(0)
+    )
+    got = seen["velocity_errors"]
+    want = model.normalizer.transform_velocity_errors(explicit)
+    # The trainer rescales by one factor, so the ratio of the axes survives.
+    np.testing.assert_allclose(
+        got[:, 1] / got[:, 0], want[:, 1] / want[:, 0], rtol=1e-5
+    )
