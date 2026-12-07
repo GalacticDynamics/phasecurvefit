@@ -34,7 +34,6 @@ class AbstractPhaseSpaceTrackNet(AbstractTrackNet):
         self, gamma: RSz0, /, key: PRNGKeyArray | None = None
     ) -> Float[Array, " {self.out_size}"]:
         """Reconstruct the velocity at ordering parameter ``gamma``."""
-        ...
 
     def phase_space(
         self, gamma: RSz0, /, key: PRNGKeyArray | None = None
