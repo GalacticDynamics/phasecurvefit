@@ -250,9 +250,9 @@ print(f"mean kappa outside the tilt: {kappa[outside].mean():8.1f}")
 
 ```{code-cell} ipython3
 # The recovered tilt and strength match the truth within a wide margin.
-assert abs(np.median(theta[inside]) - tilt_max) < 0.15
-assert np.median(theta[outside]) < 0.05
-assert kappa[outside].mean() > 10 * kappa[inside].mean()
+assert abs(np.median(theta[inside]) - tilt_max) < 0.15  # noqa: S101
+assert np.median(theta[outside]) < 0.05  # noqa: S101
+assert kappa[outside].mean() > 10 * kappa[inside].mean()  # noqa: S101
 ```
 
 The strength is learned with a small, smooth network, so it pools information across
@@ -292,7 +292,10 @@ gamma_b = jnp.clip(bent.gamma, *bent.gamma_range)
 theta_b = np.asarray(bent.misalignment(gamma_b))
 kappa_b = np.asarray(bent.coupling_kappa(gamma_b))
 print(f"median misalignment inside the tilt: {np.median(theta_b[inside]):.2f} rad")
-print(f"mean kappa inside / outside: {kappa_b[inside].mean():.0f} / {kappa_b[outside].mean():.0f}")
+print(
+    "mean kappa inside / outside:",
+    f"{kappa_b[inside].mean():.0f} / {kappa_b[outside].mean():.0f}",
+)
 ```
 
 At the defaults the fitted misalignment inside the tilted third is near zero, even
@@ -301,7 +304,7 @@ reporting the tilt. The strength is just as high inside the tilt as outside, so 
 longer tells the two apart.
 
 ```{code-cell} ipython3
-assert np.median(theta_b[inside]) < 0.5 * np.median(theta[inside])
+assert np.median(theta_b[inside]) < 0.5 * np.median(theta[inside])  # noqa: S101
 ```
 
 ## Which way does $\gamma$ run?
