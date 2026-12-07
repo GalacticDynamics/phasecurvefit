@@ -95,6 +95,10 @@ class RunningMeanDecoder(AbstractExternalDecoder):
     weights_train : Array | None
         Per-sample weights in the running mean. ``None`` (default) weighs
         every member equally.
+    velocities_train : Array | None
+        Training velocities (normalized), averaged over the same window as the
+        positions by `phase_space`. ``None`` (default) means the decoder has no
+        velocity targets; `make` and `update` always set it.
 
     """
 
@@ -104,28 +108,16 @@ class RunningMeanDecoder(AbstractExternalDecoder):
     member_train: Bool[Array, " N"] | None = None
     weights_train: Float[Array, " N"] | None = None
     empty_window: Literal["nan", "nearest"] = eqx.field(default="nan", static=True)
+    velocities_train: Float[Array, " N D"] | None = None
 
-    def __call__(self, gamma: RSz0, /, key: PRNGKeyArray | None = None) -> FSz0:
-        """Decode a single gamma value to position using running mean.
+    def _window_weights(
+        self, gamma: RSz0, /
+    ) -> tuple[Float[Array, " N"], Float[Array, " N D"]]:
+        """Weights of each training sample in the running mean at ``gamma``.
 
-        Parameters
-        ----------
-        gamma : Array, shape ()
-            Single gamma value to decode.
-        key : PRNGKeyArray, optional
-            Random key for any stochastic operations (not used here, but
-            included for consistency).
-
-        Returns
-        -------
-        position : Array, shape (D,)
-            Reconstructed position (normalized). If no member star lies within
-            ``window_size / 2`` of ``gamma``, this is NaN when
-            ``empty_window="nan"``, or the mean of the nearest member(s) in
-            gamma when ``empty_window="nearest"``.
-
+        Returns the weights (member mask, window, per-sample weights and the
+        ``empty_window`` fallback applied) and the training positions.
         """
-        del key  # Not used, but included for signature consistency
         (gamma_train, q_train, member_train) = eqx.error_if(
             (self.gamma_train, self.positions_train, self.member_train),
             self.gamma_train is None
@@ -162,12 +154,66 @@ class RunningMeanDecoder(AbstractExternalDecoder):
             weights = jnp.where(
                 jnp.any(weights > 0), weights, nearest.astype(q_train.dtype)
             )
+        return weights, q_train
 
-        # Weighted mean position; NaN where there is no weight at all.
+    @staticmethod
+    def _weighted_mean(
+        x: Float[Array, " N D"], weights: Float[Array, " N"], /
+    ) -> Float[Array, " D"]:
+        """Weighted mean of ``x``; NaN where there is no weight at all."""
         total_weight = jnp.sum(weights)
-        weighted_pos = jnp.sum(q_train * weights[:, None], axis=0)
+        weighted = jnp.sum(x * weights[:, None], axis=0)
         safe_total = jnp.where(total_weight > 0, total_weight, 1.0)
-        return jnp.where(total_weight > 0, weighted_pos / safe_total, jnp.nan)
+        return jnp.where(total_weight > 0, weighted / safe_total, jnp.nan)
+
+    def __call__(self, gamma: RSz0, /, key: PRNGKeyArray | None = None) -> FSz0:
+        """Decode a single gamma value to position using running mean.
+
+        Parameters
+        ----------
+        gamma : Array, shape ()
+            Single gamma value to decode.
+        key : PRNGKeyArray, optional
+            Random key for any stochastic operations (not used here, but
+            included for consistency).
+
+        Returns
+        -------
+        position : Array, shape (D,)
+            Reconstructed position (normalized). If no member star lies within
+            ``window_size / 2`` of ``gamma``, this is NaN when
+            ``empty_window="nan"``, or the mean of the nearest member(s) in
+            gamma when ``empty_window="nearest"``.
+
+        """
+        del key  # Not used, but included for signature consistency
+        weights, q_train = self._window_weights(gamma)
+        return self._weighted_mean(q_train, weights)
+
+    def phase_space(
+        self, gamma: RSz0, /, key: PRNGKeyArray | None = None
+    ) -> tuple[FSz0, FSz0]:
+        """Decode a single gamma value to ``(position, velocity)``.
+
+        The window, weights, member mask and ``empty_window`` behaviour are
+        those of ``__call__``; the velocity is the same weighted mean applied
+        to ``velocities_train``.
+
+        Raises
+        ------
+        ValueError
+            If the decoder has no ``velocities_train``.
+
+        """
+        del key  # Not used, but included for signature consistency
+        if self.velocities_train is None:
+            msg = "Decoder has no velocities_train; build it with velocities."
+            raise ValueError(msg)
+        weights, q_train = self._window_weights(gamma)
+        return (
+            self._weighted_mean(q_train, weights),
+            self._weighted_mean(self.velocities_train, weights),
+        )
 
     @classmethod
     def make(
@@ -320,6 +366,7 @@ class RunningMeanDecoder(AbstractExternalDecoder):
         return cls(
             gamma_train=gamma,
             positions_train=qs_norm,
+            velocities_train=ps_norm,
             member_train=is_member,
             weights_train=(
                 None
