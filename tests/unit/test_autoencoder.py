@@ -441,8 +441,9 @@ class TestTrainAutoencoder:
     def test_training(self, simple_wlf_result, rng_key: PRNGKeyArray):
         """Training completes, reduces the loss, and sets the normalizer stats.
 
-        One 50/50-epoch run stands in for three separate runs that each built
-        the same model on the same fixture (and each paid a JAX compile).
+        One run (50 encoder + 50 joint epochs, plus the default 100 decoder
+        epochs) stands in for three separate runs that each built the same model
+        on the same fixture (and each paid a JAX compile).
         """
         normalizer = pcf.nn.StandardScalerNormalizer(
             simple_wlf_result.positions, simple_wlf_result.velocities
