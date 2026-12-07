@@ -52,8 +52,17 @@ def test_fit_track_traces_and_matches_eager():
     key = jax.random.key(0)
     _, eager, _ = _fit(POS, VEL, key)
     _, traced, _ = eqx.filter_jit(_fit)(POS, VEL, key)
-    assert jnp.array_equal(traced.indices, eager.indices)
     assert jnp.allclose(traced.membership_prob, eager.membership_prob, atol=1e-4)
+    # The members are the samples past the 0.5 threshold; rounding may flip one
+    # that sits on it, so compare the rest.
+    clear = jnp.abs(eager.membership_prob - 0.5) > 1e-3
+    for res in (traced, eager):
+        picked = (
+            jnp.zeros(clear.shape, bool)
+            .at[jnp.where(res.indices >= 0, res.indices, 0)]
+            .max(res.indices >= 0)
+        )
+        assert jnp.array_equal(picked[clear], (eager.membership_prob >= 0.5)[clear])
     assert jnp.allclose(traced.gamma, eager.gamma, atol=1e-4)
     for a, b in zip(traced.track_range, eager.track_range, strict=True):
         assert jnp.isfinite(a)
