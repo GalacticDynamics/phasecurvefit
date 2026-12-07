@@ -152,7 +152,7 @@ jobs:
           JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0"
           JAX_PERSISTENT_CACHE_MIN_ENTRY_SIZE_BYTES: "-1"
         run: |
-          uv run --frozen nox -s pytest -- -n auto --cov --cov-report=xml --cov-report=term --durations=20
+          uv run --frozen nox -s pytest -- -n auto --dist loadfile --cov --cov-report=xml --cov-report=term --durations=20
 
       - name: Upload coverage report
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
@@ -178,7 +178,7 @@ jobs:
 
       - name: Test package
         run: |
-          uv run --frozen --group test --resolution lowest-direct pytest -n auto --cov --cov-report=xml --cov-report=term --durations=20
+          uv run --frozen --group test --resolution lowest-direct pytest -n auto --dist loadfile --cov --cov-report=xml --cov-report=term --durations=20
 
       - name: Upload coverage report
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
