@@ -617,7 +617,8 @@ class TestFillOrderingGaps:
         assert hasattr(result, "indices")
 
         # Should have more points than original phase-flow walk result
-        assert len(result.indices) >= len(phasecurvefit_with_gaps.indices)
+        n_members = jnp.sum(result.indices >= 0)
+        assert n_members >= jnp.sum(phasecurvefit_with_gaps.indices >= 0)
 
     def test_result_structure(self, phasecurvefit_with_gaps, rng_key: PRNGKeyArray):
         """Test that result has correct structure."""
@@ -664,7 +665,7 @@ class TestFillOrderingGaps:
         )
 
         # Higher threshold should give fewer or equal points
-        assert len(result_high.indices) <= len(result_low.indices)
+        assert jnp.sum(result_high.indices >= 0) <= jnp.sum(result_low.indices >= 0)
 
 
 class TestJAXIntegration:
@@ -892,7 +893,7 @@ class TestEdgeCases:
 
         # When all points are ordered (no gaps), train_autoencoder should
         # preserve all of them without filtering by prob_threshold
-        assert len(result.indices) == n_points
+        assert jnp.sum(result.indices >= 0) == n_points
         assert len(losses) == config.n_epochs
 
 

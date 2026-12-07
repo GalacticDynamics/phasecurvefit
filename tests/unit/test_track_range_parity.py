@@ -11,7 +11,13 @@ import numpy as np
 import pytest
 from scipy.spatial import cKDTree
 
-from phasecurvefit._src.nn.result import _mask_ends, _track_range, _trim_ends
+import phasecurvefit as pcf
+from phasecurvefit._src.nn.result import (
+    _encode_to_result,
+    _mask_ends,
+    _track_range,
+    _trim_ends,
+)
 
 # --- the NumPy implementation the JAX one replaced ---------------------------
 
@@ -247,8 +253,11 @@ def test_helpers_trace():
 class _Arc:
     """A decoder that draws a circular arc: gamma in [0, 1.5] to (cos, sin)."""
 
+    def __init__(self, scale: float = 1.0):
+        self.scale = scale
+
     def decode(self, gamma, **_):
-        return {"x": jnp.cos(gamma), "y": jnp.sin(gamma)}
+        return {"x": self.scale * jnp.cos(gamma), "y": self.scale * jnp.sin(gamma)}
 
 
 @pytest.mark.parametrize("ends", ["half_max", "mask"])
@@ -269,3 +278,100 @@ def test_track_range_matches_numpy(ends, seed):
     want = track_range(_Arc(), pos, gamma, member, weights, ends=ends)
     got = _track_range(_Arc(), pos, gamma, member, weights, ends=ends)  # type: ignore[arg-type]  # a stand-in with only ``decode``
     np.testing.assert_allclose([float(x) for x in got], want, atol=2e-3)
+
+
+class _ClippedArc:
+    """An arc whose decoder clips gamma, so the ends are runs of repeated points."""
+
+    def __init__(self, scale: float = 1.0):
+        self.scale = scale
+
+    def decode(self, gamma, **_):
+        g = jnp.clip(gamma, 0.4, 1.1)
+        return {"x": self.scale * jnp.cos(g), "y": self.scale * jnp.sin(g)}
+
+
+def _arc_tracers(seed: int, n: int = 300, scale: float = 1.0):
+    rng = np.random.default_rng(seed)
+    gamma = jnp.asarray(np.sort(rng.uniform(0.0, 1.5, n)))
+    r = scale * (1.0 + 0.03 * rng.standard_normal(n))
+    ang = np.asarray(gamma)
+    pos = {"x": jnp.asarray(r * np.cos(ang)), "y": jnp.asarray(r * np.sin(ang))}
+    return pos, gamma, jnp.ones(n, bool), jnp.asarray(rng.uniform(0.2, 1.0, n))
+
+
+@pytest.mark.parametrize("ends", ["half_max", "mask"])
+def test_repeated_track_points_match_numpy(ends):
+    """Plateaus in the decoded track (a clipped or running-mean decoder)."""
+    pos, gamma, member, weights = _arc_tracers(0)
+    want = track_range(_ClippedArc(), pos, gamma, member, weights, ends=ends)
+    got = _track_range(_ClippedArc(), pos, gamma, member, weights, ends=ends)  # type: ignore[arg-type]  # a stand-in with only ``decode``
+    np.testing.assert_allclose([float(x) for x in got], want, atol=2e-3)
+
+
+@pytest.mark.parametrize("ends", ["half_max", "mask"])
+@pytest.mark.parametrize("scale", [1e21, 1e-25])
+def test_track_range_does_not_depend_on_units(ends, scale):
+    """Positions in units where float32 squares would overflow or underflow."""
+    ref = _arc_tracers(1)
+    pos, gamma, member, weights = _arc_tracers(1, scale=scale)
+    want = _track_range(_Arc(), ref[0], gamma, member, weights, ends=ends)  # type: ignore[arg-type]  # a stand-in with only ``decode``
+    got = _track_range(_Arc(scale), pos, gamma, member, weights, ends=ends)  # type: ignore[arg-type]  # a stand-in with only ``decode``
+    np.testing.assert_allclose(
+        [float(x) for x in got], [float(x) for x in want], atol=2e-3
+    )
+
+
+@pytest.mark.parametrize("ends", ["half_max", "mask"])
+def test_track_range_gradient_is_finite_at_repeated_points(ends):
+    """Repeated points and padding are zero-length steps: no gradient to the norm."""
+    pos, gamma, member, weights = _arc_tracers(2)
+
+    def total(scale):
+        out = _track_range(_ClippedArc(scale), pos, gamma, member, weights, ends=ends)  # type: ignore[arg-type]  # a stand-in with only ``decode``
+        return sum(out)
+
+    assert jnp.isfinite(jax.grad(total)(1.0))
+
+
+class TestIndices:
+    """`_encode_to_result` lists the members by gamma, then pads with -1."""
+
+    @pytest.fixture(scope="class")
+    def encoded(self):
+        """An untrained model and tracers to encode with it."""
+        pos = {
+            "x": jnp.linspace(0.0, 1.0, 30),
+            "y": jnp.sin(jnp.linspace(0.0, 3.0, 30)),
+        }
+        vel = {k: jnp.ones_like(v) for k, v in pos.items()}
+        normalizer = pcf.nn.StandardScalerNormalizer(pos, vel)
+        model = pcf.nn.PathAutoencoder.make(
+            normalizer=normalizer, gamma_range=(-1.0, 1.0), key=jax.random.key(0)
+        )
+        return model, pos, vel
+
+    @pytest.mark.parametrize("threshold", [0.0, 0.5, 1.5])
+    def test_members_by_gamma_then_padding(self, encoded, threshold):
+        """Members first in increasing gamma, each once, then only -1."""
+        model, pos, vel = encoded
+        res = _encode_to_result(
+            model, pos, vel, prob_threshold=threshold, gamma_range=(-1.0, 1.0)
+        )
+        idx = np.asarray(res.indices)
+        n_member = int(np.sum(np.asarray(res.membership_prob) >= threshold))
+        assert idx.shape == (30,)
+        assert np.all(idx[:n_member] >= 0)
+        assert np.all(idx[n_member:] == -1)
+        gam = np.asarray(res.gamma)[idx[:n_member]]
+        assert np.all(np.diff(gam) >= 0)
+        assert len(set(idx[:n_member].tolist())) == n_member
+
+    def test_threshold_sets_the_count(self, encoded):
+        """A threshold of 0 keeps every tracer, above 1 keeps none."""
+        model, pos, vel = encoded
+        rng = (-1.0, 1.0)
+        every = _encode_to_result(model, pos, vel, prob_threshold=0.0, gamma_range=rng)
+        none = _encode_to_result(model, pos, vel, prob_threshold=1.5, gamma_range=rng)
+        assert np.sum(np.asarray(every.indices) >= 0) == 30
+        assert np.sum(np.asarray(none.indices) >= 0) == 0

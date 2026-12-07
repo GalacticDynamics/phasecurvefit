@@ -3,7 +3,7 @@
 __all__: tuple[str, ...] = ("AutoencoderResult", "fill_ordering_gaps")
 
 from dataclasses import KW_ONLY
-from typing import Final, Literal
+from typing import Final, Literal, NamedTuple
 
 import equinox as eqx
 import jax
@@ -317,11 +317,11 @@ def _track_range(
     as below. ``ends="mask"`` instead reads the ends from the shape of a mask's
     caps (`_mask_ends`), for images made by thickening a curve.
 
-    Works in physical length: decode the track over the members' span of
+    Works in length along the track: decode the track over the members' span of
     gamma, project every member onto it
     (extending past each end along the tangent there), and cut each end where
     the weighted number of members per unit length falls below half its local
-    value (`_trim_ends`). Physical length, because near an end the encoder
+    value (`_trim_ends`). Length along the track, because near an end the encoder
     squeezes many samples into little gamma, so counting per unit gamma makes a
     faint tail look dense. Local, because a non-uniform track's line density
     varies along it: a narrow or faint stretch near an end is not an end.
@@ -352,8 +352,10 @@ def _track_range(
 
     # Decode the track over that span and measure each tracer along it.
     keys = list(q)
-    grid, track, s, tangent, n_fin = _decode_track(model, keys, lo, hi)
-    along, across = _project(_magnitudes(q, keys), track, s, tangent, n_fin)
+    track = _decode_track(model, keys, lo, hi)
+    pts = (_magnitudes(q, keys) - track.center) / track.scale
+    along, across = _project(pts, track)
+    s, n_fin = track.s, track.n_fin
     # The ends, as lengths along the track (clipped to it below).
     if ends == "mask":
         s_ends = _mask_ends(along, across, s[-1], keep)
@@ -365,7 +367,7 @@ def _track_range(
     # interpolate between the first vertex of each distinct length.
     first = jnp.concat([jnp.ones(1, bool), jnp.diff(s) != 0])
     at, _ = _compact(first & (jnp.arange(_GRID) < n_fin))
-    trimmed = jnp.interp(jnp.clip(jnp.stack(s_ends), 0.0, s[-1]), s[at], grid[at])
+    trimmed = jnp.interp(jnp.clip(jnp.stack(s_ends), 0.0, s[-1]), s[at], track.grid[at])
 
     # Every branch above ran, on garbage if need be (an empty selection gives
     # ``inf``): choose here, from the most specific fallback to the least.
@@ -391,54 +393,108 @@ def _compact(mask: Array, /) -> tuple[Array, Array]:
     return order[jnp.minimum(jnp.arange(mask.shape[0]), jnp.maximum(n - 1, 0))], n
 
 
+class _Track(NamedTuple):
+    """A decoded track, in units of its own extent.
+
+    ``points`` are the decoded points with ``center`` subtracted and divided by
+    ``scale``, so that every length, square and norm after this is of order one
+    whatever units the tracers are in; a float32 norm of values near 1e21 or
+    1e-25 overflows or underflows. Only ratios of lengths are used afterwards,
+    so nothing depends on the choice. ``s`` is the length along the track and
+    ``tangent`` its unit tangent, both in those units. ``n_fin`` counts the
+    finite points; the rest are padding.
+    """
+
+    grid: Array
+    points: Array
+    s: Array
+    tangent: Array
+    n_fin: Array
+    center: Array
+    scale: Array
+
+
+def _norm(x: Array, /, *, axis: int, keepdims: bool = False) -> Array:
+    """Euclidean norm, with gradient 0 rather than NaN where it is 0.
+
+    ``jnp.linalg.norm`` differentiates to NaN at the zero vector, and the zero
+    vector is ordinary here: repeated points of a track, and its padding.
+    """
+    sq = jnp.sum(x * x, axis=axis, keepdims=keepdims)
+    pos = sq > 0
+    return jnp.where(pos, jnp.sqrt(jnp.where(pos, sq, 1.0)), 0.0)
+
+
+def _fill_zero_rows(v: Array, /) -> Array:
+    """Replace each all-zero row of ``v`` by the nearest nonzero row before it.
+
+    A row is left zero if there is none before it and none after. Rows after it
+    are used only at the start: a run of repeated points at the start of the
+    track gets the direction in which the track leaves it.
+    """
+    n = v.shape[0]
+    idx = jnp.arange(n)
+    nonzero = jnp.any(v != 0, axis=1)
+    before = jax.lax.cummax(jnp.where(nonzero, idx, -1))
+    after = jax.lax.cummin(jnp.where(nonzero, idx, n), reverse=True)
+    pick = jnp.where(before >= 0, before, after)
+    return jnp.where((pick < n)[:, None], v[jnp.minimum(pick, n - 1)], 0.0)
+
+
 def _decode_track(
     model: AbstractAutoencoder, keys: list[str], lo: Array, hi: Array, /
-) -> tuple[Array, Array, Array, Array, Array]:
+) -> _Track:
     """Decode the track over ``[lo, hi]`` of gamma.
 
-    Returns the grid of gamma, the decoded points, their length along the track
-    ``s``, the unit tangent there, and how many of the points are finite. A
-    running mean can leave gaps, so the finite points come first and the last of
-    them is repeated after: padding that adds no length.
+    A running mean can leave gaps, so the finite points come first and the last
+    of them is repeated after: padding that adds no length.
     """
     grid = jnp.linspace(lo, hi, _GRID)
-    track = _magnitudes(model.decode(grid), keys)
-    keep, n_fin = _compact(jnp.isfinite(track).all(axis=1))
-    grid, track = grid[keep], track[keep]
+    raw = _magnitudes(model.decode(grid), keys)
+    keep, n_fin = _compact(jnp.isfinite(raw).all(axis=1))
+    grid, raw = grid[keep], raw[keep]
+    # The frame: the corner of the track's bounding box, and its longest side
+    # (1 for a track that is a single point, or not finite at all).
+    center = jnp.min(raw, axis=0)
+    extent = jnp.max(jnp.max(raw, axis=0) - center)
+    scale = jnp.where(jnp.isfinite(extent) & (extent > 0), extent, 1.0)
+    points = (raw - center) / scale
     # Length along the track: the running sum of the steps between points. The
     # padding repeats the last point, so its steps are 0 and ``s`` stops growing.
-    steps = jnp.linalg.norm(jnp.diff(track, axis=0), axis=1)
-    s = jnp.concat([jnp.zeros(1, track.dtype), jnp.cumsum(steps)])
-    # Unit tangent by finite differences. Where it is 0 (repeated points) it
-    # stays 0 rather than dividing by 0; the inner ``where`` keeps the unused
-    # branch finite, which gradients through this need.
-    tangent = jnp.asarray(jnp.gradient(track, axis=0))
-    norm = jnp.linalg.norm(tangent, axis=1, keepdims=True)
-    tangent = jnp.where(norm > 0, tangent / jnp.where(norm > 0, norm, 1.0), 0.0)
-    return grid, track, s, tangent, n_fin
+    steps = _norm(jnp.diff(points, axis=0), axis=1)
+    s = jnp.concat([jnp.zeros(1, points.dtype), jnp.cumsum(steps)])
+    # Unit tangent by finite differences. It is 0 across repeated points (a
+    # running mean's plateaus, or a decoder that clips gamma), which would
+    # leave a tracer projected onto one with no direction to extend along; give
+    # those the tangent of the nearest point that has one.
+    tangent = jnp.asarray(jnp.gradient(points, axis=0))
+    norm = _norm(tangent, axis=1, keepdims=True)
+    tangent = _fill_zero_rows(
+        jnp.where(norm > 0, tangent / jnp.where(norm > 0, norm, 1.0), 0.0)
+    )
+    return _Track(grid, points, s, tangent, n_fin, center, scale)
 
 
-def _project(
-    pts: Array, track: Array, s: Array, tangent: Array, n_fin: Array, /
-) -> tuple[Array, Array]:
-    """Project ``pts`` onto the track, extending along the tangent past its ends.
+def _project(pts: Array, track: _Track, /) -> tuple[Array, Array]:
+    """Project ``pts`` (in the track's frame) onto it, extending past its ends.
 
     Returns each point's distance ``along`` the track and ``across`` it. The
     nearest of the first ``n_fin`` track points is found in batches, so memory
     does not grow with the number of points.
     """
-    valid = jnp.arange(_GRID) < n_fin  # the padding is not part of the track
+    valid = jnp.arange(_GRID) < track.n_fin  # the padding is not part of the track
 
     def nearest(pt: Array, /) -> Array:
-        return jnp.argmin(jnp.where(valid, jnp.sum((track - pt) ** 2, axis=1), jnp.inf))
+        d2 = jnp.sum((track.points - pt) ** 2, axis=1)
+        return jnp.argmin(jnp.where(valid, d2, jnp.inf))
 
     near = jax.lax.map(nearest, pts, batch_size=_BATCH)
-    offset = pts - track[near]
+    offset = pts - track.points[near]
     # Split the offset from the nearest point into a part along the tangent
     # there, which also extends the track past its ends, and the part across.
-    step = jnp.sum(offset * tangent[near], axis=1)
-    across = jnp.linalg.norm(offset - step[:, None] * tangent[near], axis=1)
-    return s[near] + step, across
+    step = jnp.sum(offset * track.tangent[near], axis=1)
+    across = _norm(offset - step[:, None] * track.tangent[near], axis=1)
+    return track.s[near] + step, across
 
 
 def _magnitudes(comps: VectorComponents, keys: list[str], /) -> Array:
