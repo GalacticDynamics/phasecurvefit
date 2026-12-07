@@ -437,7 +437,7 @@ class TrackTrainingConfig(PhaseConfig):
 
 
 def train_track_net(
-    model: TrackNet,
+    model: "TrackNet | AbstractPhaseSpaceTrackNet",
     gamma: Float[Array, " N"],
     qs_mean: Real[Array, " N D"],
     mask: Bool[Array, " N"],
@@ -446,7 +446,11 @@ def train_track_net(
     weights: Float[Array, " N"] | None = None,
     ps_mean: Real[Array, " N D"] | None = None,
     key: PRNGKeyArray,
-) -> tuple[TrackNet, optax.OptState, Float[Array, " n_epochs"]]:
+) -> tuple[
+    "TrackNet | AbstractPhaseSpaceTrackNet",
+    optax.OptState,
+    Float[Array, " n_epochs"],
+]:
     """Train the TrackNet decoder using the provided data.
 
     ``weights`` are optional per-tracer weights, in the same order as

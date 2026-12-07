@@ -6,6 +6,7 @@ from dataclasses import KW_ONLY
 from typing import Literal
 
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 import numpy as np
 from jaxtyping import Array, PRNGKeyArray
@@ -194,7 +195,8 @@ class AutoencoderResult(AbstractResult):
                 "without one."
             )
             raise ValueError(msg)
-        return jnp.vectorize(coupling.kappa)(self._in_range(gamma))
+        gamma = self._in_range(gamma)
+        return jax.vmap(coupling.kappa)(jnp.atleast_1d(gamma)).reshape(gamma.shape)
 
 
 def fill_ordering_gaps(
