@@ -214,8 +214,9 @@ The coupling works for two or three components.
 | learned | `coupling=LearnedTangentCoupling(key=key)` | you want to see where along the track the velocity follows the track and where it does not |
 
 Without a coupling, `result.coupling_kappa` raises, and `result.misalignment` still
-works. `RunningMeanDecoder` and `EncoderExternalDecoder` also decode a velocity with
-`decode_phase_space`, with no coupling and no `misalignment`.
+works. An autoencoder with an `EncoderExternalDecoder` decodes a velocity with
+`decode_phase_space`, and a `RunningMeanDecoder` has `phase_space`. Neither has a
+coupling or a `misalignment`.
 [](../explanation/autoencoder.md) explains the three couplings.
 
 ### Set the loss weights
@@ -243,9 +244,10 @@ The learned strength also needs a long phase 3 to show contrast along the track.
 validation stream has a stretch where the velocity is tilted off the track. There the
 strength stayed near its starting value, `kappa_init` (10 by default), and over the
 aligned stretches it rose. The ratio of the mean strength off the tilted stretch to the
-mean strength on it was close to 1 after 300 epochs with a batch size of 100, and above 10 after 1000
-epochs (about 84 with a batch size of 32, which the integration test checks is above 10). A few epochs, as in the example above, leave the strength near its starting
-value everywhere.
+mean strength on it was close to 1 after 300 epochs with a batch size of 100, and
+above 10 after 1000 epochs (about 84 with a batch size of 32; the integration test
+checks it is above 10). A few epochs, as in the example above, leave the strength
+within a few units of its starting value everywhere.
 
 ## Use a faster, training-free track
 

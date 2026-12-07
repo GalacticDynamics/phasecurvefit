@@ -50,7 +50,7 @@ from .phase_space_loss import (
     _warn_default_weights_with_coupling,
 )
 from .phase_space_track_net import AbstractPhaseSpaceTrackNet
-from .physical import PhysicalScales
+from .physical import PhysicalScales, physical_scales
 from .result import AutoencoderResult, _encode_to_result
 from .track_net import (
     AbstractTrackNet,
@@ -1435,6 +1435,10 @@ def train_autoencoder(
     if config is None:
         config = TrainingConfig()
     _warn_default_weights_with_coupling(model.decoder, config.lambda_q, config.lambda_v)
+    if isinstance(model.decoder, AbstractPhaseSpaceTrackNet):
+        # Fail now, not after the first two phases, if the velocity keys are
+        # in a different order from the position keys.
+        physical_scales(model.normalizer, all_ws.shape[1] // 2)
 
     if position_errors is not None:
         position_errors = _check_error_array(

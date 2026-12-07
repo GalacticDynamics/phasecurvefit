@@ -260,3 +260,27 @@ class TestComputePhaseSpaceLoss:
             0.0, weights=jnp.ones_like(w)
         )
         assert not jnp.allclose(unweighted, loss(2.0) - loss(0.0), rtol=1e-3)
+
+
+def test_train_track_net_uses_weights_for_a_phase_space_decoder():
+    """Different sample weights give a different Phase 2 result."""
+    n = 24
+    gamma = jnp.linspace(-0.5, 0.5, n)
+    qs = jr.normal(jr.key(2), (n, 2))
+    ps = jr.normal(jr.key(3), (n, 2))
+    mask = jnp.ones(n, dtype=bool)
+
+    def fit(weights):
+        decoder = pcf.nn.PhaseSpaceTrackNet(
+            pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=jr.key(0)),
+            pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=jr.key(1)),
+        )
+        cfg = TrackTrainingConfig(n_epochs=20, batch_size=24, show_pbar=False)
+        out, _, _ = train_track_net(
+            decoder, gamma, qs, mask, config=cfg, weights=weights, ps_mean=ps,
+            key=jr.key(4),
+        )  # fmt: skip
+        return jax.vmap(out.velocity)(gamma)
+
+    w = jnp.where(jnp.arange(n) < n // 2, 5.0, 0.1)
+    assert not jnp.allclose(fit(w), fit(jnp.ones(n)), atol=1e-4)

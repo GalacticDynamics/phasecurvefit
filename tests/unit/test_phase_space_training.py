@@ -12,6 +12,7 @@ from jaxtyping import Array, Float
 from jaxmore.nn import masked_mean
 
 import phasecurvefit as pcf
+from phasecurvefit._src.nn import autoencoder as ae_mod
 from phasecurvefit._src.nn.autoencoder import (
     EncoderDecoderTrainingConfig,
     PathAutoencoderTrainer,
@@ -21,6 +22,7 @@ from phasecurvefit._src.nn.autoencoder import (
 from phasecurvefit._src.nn.membership import mixture_membership_loss
 from phasecurvefit._src.nn.phase_space_loss import (
     _phase_space_sample_terms,
+    _phase_space_train_kw,
     _warn_default_weights_with_coupling,
 )
 from phasecurvefit._src.nn.physical import PhysicalScales, physical_scales
@@ -556,3 +558,91 @@ def test_mixture_velocity_term_does_not_move_the_width():
     grads = eqx.filter_grad(velocity_term)(model)
     assert _norm(grads.width) < 1e-8
     assert _norm(grads.decoder) > 1e-6
+
+
+# ---- the wiring around the losses ----
+
+
+def test_phase_space_train_kw_carries_the_warmup_and_scales():
+    """A coupled decoder hands its warm-up fraction and the scales to the trainer."""
+    model, _, scales = _model(SoftTangentCoupling(5.0, warmup_frac=0.25))
+    step_kw, trainer_kw = _phase_space_train_kw(model.decoder, model.normalizer, 2, 7.0)
+    assert trainer_kw == {"coupling_warmup_frac": 0.25}
+    assert step_kw["lambda_v"] == 7.0
+    assert jnp.allclose(step_kw["scales"].q_scale, scales.q_scale)
+
+    uncoupled, _, _ = _model(None)
+    _, trainer_kw = _phase_space_train_kw(
+        uncoupled.decoder, uncoupled.normalizer, 2, 1.0
+    )
+    assert trainer_kw == {}
+
+    q_only = TrackNet(out_size=2, width_size=8, depth=1, key=jr.key(0))
+    assert _phase_space_train_kw(q_only, model.normalizer, 2, 1.0) == ({}, {})
+
+
+def test_velocity_residual_is_a_sum_over_components():
+    """The per-sample velocity residual is the squared norm in normalized units."""
+    model, ws, scales = _model(None)
+    gamma = jnp.linspace(0.0, 1.0, ws.shape[0])
+    sq_v, nlp = _phase_space_sample_terms(model.decoder, ws, gamma, scales, jr.key(0))
+    v_pred = jax.vmap(model.decoder.velocity)(gamma)
+    assert nlp is None
+    assert jnp.allclose(sq_v, jnp.sum(jnp.square(ws[:, 2:] - v_pred), axis=1))
+
+
+def test_phase2_fits_the_velocity_not_the_position():
+    """After Phase 2 the decoded velocity is close to the data velocity."""
+    model, ws, _ = _model(None)
+    cfg = pcf.nn.TrainingConfig(
+        n_epochs_encoder=300,
+        n_epochs_decoder=400,
+        n_epochs_both=1,
+        batch_size=16,
+        show_pbar=False,
+    )
+    result, _, _ = pcf.nn.train_autoencoder(
+        model, ws, jnp.arange(ws.shape[0]), config=cfg, key=jr.key(1)
+    )
+    v_dec = jax.vmap(result.model.decoder.velocity)(result.gamma)
+    err_to_v = jnp.mean(jnp.sum(jnp.square(v_dec - ws[:, 2:]), axis=1))
+    err_to_q = jnp.mean(jnp.sum(jnp.square(v_dec - ws[:, :2]), axis=1))
+    assert err_to_v < 0.5 * err_to_q
+
+
+def test_velocity_key_order_fails_before_training(monkeypatch):
+    """Mis-ordered velocity keys raise at the start, not after two phases."""
+    pos, vel = _arc()
+    norm = StandardScalerNormalizer(pos, {"y": vel["y"], "x": vel["x"]})
+    decoder = PhaseSpaceTrackNet(
+        TrackNet(out_size=2, width_size=8, depth=1, key=jr.key(0)),
+        TrackNet(out_size=2, width_size=8, depth=1, key=jr.key(1)),
+    )
+    model = PathAutoencoder.make(
+        norm, gamma_range=(0.0, 1.0), decoder=decoder, key=jr.key(2)
+    )
+    ws = jnp.zeros((N, 4))
+
+    def no_training(*_args, **_kw):
+        msg = "Phase 1 ran before the key order was checked"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(ae_mod, "train_ordering_net", no_training)
+    with pytest.raises(ValueError, match="order"):
+        pcf.nn.train_autoencoder(
+            model, ws, jnp.arange(N), config=_small_config(), key=jr.key(3)
+        )
+
+
+def test_mixture_velocity_residual_gives_the_encoder_a_gradient():
+    """In mixture mode the velocity term also reaches the encoder through gamma."""
+    model, ws, scales = _model(None)
+    model = _with_width(model)
+    kw = {"membership": _mixture(), "log_bg_density": -2.0}
+
+    def velocity_term(m):
+        return _loss(m, ws, scales, lambda_v=1.0, **kw) - _loss(
+            m, ws, scales, lambda_v=0.0, **kw
+        )
+
+    assert _norm(eqx.filter_grad(velocity_term)(model).encoder) > 1e-6
