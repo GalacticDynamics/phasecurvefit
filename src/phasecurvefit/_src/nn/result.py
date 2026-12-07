@@ -3,7 +3,7 @@
 __all__: tuple[str, ...] = ("AutoencoderResult", "fill_ordering_gaps")
 
 from dataclasses import KW_ONLY
-from typing import Literal
+from typing import Final, Literal
 
 import equinox as eqx
 import jax
@@ -296,9 +296,9 @@ def _encode_to_result(
 # select (``x[mask]``) or loop a data-dependent number of times, this one keeps
 # every element and carries a mask, or moves the wanted ones to the front
 # (`_compact`) and pads the rest with something that changes nothing.
-_GRID = 400  # points the track is decoded at
-_MAX_BINS = 40  # most bins `_trim_ends` counts in
-_BATCH = 1024  # tracers whose distances to the track are computed at once
+_GRID: Final = 400  # points the track is decoded at
+_MAX_BINS: Final = 40  # most bins `_trim_ends` counts in
+_BATCH: Final = 1024  # tracers whose distances to the track are computed at once
 
 
 def _track_range(
