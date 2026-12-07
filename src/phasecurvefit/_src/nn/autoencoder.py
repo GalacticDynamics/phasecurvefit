@@ -424,7 +424,8 @@ def posterior_membership(
                           + (1 - \pi_n) \, \rho_{\mathrm{bg}}}
 
     Here $\sigma(\gamma_n)$ is the fitted width, capped at the ceiling training
-    ended with (the ``stop`` of ``sigma_ceiling``), so the posterior uses the
+    ended with (``sigma_ceiling`` at the last epoch: its ``stop``, or its
+    ``start`` for a single epoch), so the posterior uses the
     same width as the last epoch of training.
 
     Requires a model trained with `MixtureMembershipConfig` (so that

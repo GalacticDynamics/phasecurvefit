@@ -1,4 +1,4 @@
-"""Public entry points under ``jit``: the orderers trace, RidgeOrderer cannot."""
+"""Public entry points under `jit`: `fit_track`, `bootstrap_track`, the orderers."""
 
 import equinox as eqx
 import jax
@@ -95,7 +95,7 @@ def test_bootstrap_track_traces():
 
 
 def test_fit_track_traces_with_quantities():
-    """Quantity tracers keep their units through a traced fit."""
+    """Quantity tracers go through a traced fit and give the eager track range."""
     u = pytest.importorskip("unxt")
     q = {"x": u.Quantity(POS["x"], "kpc"), "y": u.Quantity(POS["y"], "kpc")}
     p = {"x": u.Quantity(VEL["x"], "km/s"), "y": u.Quantity(VEL["y"], "km/s")}
@@ -112,12 +112,16 @@ def test_fit_track_traces_with_quantities():
     )
 
 
-def test_fit_track_traces_with_a_mixture_membership():
-    """The membership option, with its derived background density, traces too."""
+@pytest.mark.parametrize("epochs", [1, 10])
+def test_fit_track_traces_with_a_mixture_membership(epochs):
+    """The membership option, with its derived background density, traces too.
+
+    One epoch per stage takes the width ceiling's other branch (``start``).
+    """
     cfg = pcf.nn.TrainingConfig(
-        n_epochs_encoder=10,
-        n_epochs_decoder=10,
-        n_epochs_both=10,
+        n_epochs_encoder=epochs,
+        n_epochs_decoder=epochs,
+        n_epochs_both=epochs,
         membership=pcf.nn.MixtureMembershipConfig(),
         show_pbar=False,
     )

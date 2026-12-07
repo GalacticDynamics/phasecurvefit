@@ -118,7 +118,9 @@ def train_autoencoder(
     Returns
     -------
     result : AutoencoderResult
-        Result containing the trained autoencoder and ordering data.
+        Result containing the trained autoencoder and ordering data. Its
+        ``indices`` are ``ordering_indices`` as given (walk order, ``-1`` for
+        skipped tracers), not the members-by-gamma list that `fit_track` stores.
     opt_state : dict[str, PyTree]
         Optimizer state from encoder training (wrapped in dict for consistency).
     losses : Array, shape (n_epochs,)
