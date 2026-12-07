@@ -29,30 +29,42 @@ def test_fit_track_exists():
     assert callable(pcf.fit_track)
 
 
-def test_runs_all_three_steps(fast_config, arc):
-    """Ordering, model build, and training all actually ran."""
+def test_default_fit(fast_config, arc):
+    """The default call: all three steps ran, nothing silently differs, and it is
+    queryable and reproducible.
+
+    These share one ``fit_track`` call on the same inputs (each used to retrain
+    the same model), plus a second call to check the ``key`` argument.
+    """
     pos, vel, _ = arc(n=30)
     cfg = fast_config()
+    key = jax.random.key(0)
     ordering, fitted, losses = pcf.fit_track(
-        pos, vel, key=jax.random.key(0), n_prototypes=8, training_config=cfg
+        pos, vel, key=key, n_prototypes=8, training_config=cfg
     )
+
+    # Ordering, model build, and training all actually ran.
     assert isinstance(ordering, pcf.orderers.OrderingResult)
     assert isinstance(fitted, pcf.nn.AutoencoderResult)
     assert losses.shape == (cfg.n_epochs,)
     assert jnp.all(jnp.isfinite(losses))
 
-
-def test_ordering_result_matches_default_pipeline_alone(fast_config, arc):
-    """The ordering step is not silently different from calling it directly."""
-    pos, vel, _ = arc(n=30)
+    # The ordering step is not silently different from calling it directly.
     direct = pcf.orderers.default_pipeline(
         pos, vel, n_prototypes=8, outlier_mixture=pcf.som.SOMMixture()
     )
-    ordering, _fitted, _losses = pcf.fit_track(
-        pos, vel, key=jax.random.key(0), n_prototypes=8, training_config=fast_config()
-    )
     assert jnp.array_equal(ordering.indices, direct.indices)
     assert ordering.gamma_range == direct.gamma_range
+
+    # The returned result's whole point: interpolate along the fitted track.
+    out = fitted(jnp.array(0.0))
+    assert set(out) == set(pos)
+
+    # The one top-level ``key`` argument must fully determine the result.
+    _o2, fitted2, _l2 = pcf.fit_track(
+        pos, vel, key=key, n_prototypes=8, training_config=cfg
+    )
+    assert jnp.array_equal(out["x"], fitted2(jnp.array(0.0))["x"])
 
 
 @pytest.mark.parametrize("mix", [None, pcf.som.SOMMixture(background_inflate=2.0)])
@@ -115,32 +127,6 @@ def test_falls_back_below_n_prototypes_and_still_trains(fast_config, arc):
     assert ordering.backbone_size is not None  # the MST stage alone ran
     assert jnp.all(jnp.isfinite(losses))
     assert fitted.model.normalizer.n_spatial_dims == len(pos)
-
-
-def test_model_is_queryable(fast_config, arc):
-    """The returned result's whole point: interpolate along the fitted track."""
-    pos, vel, _ = arc(n=30)
-    _ordering, fitted, _losses = pcf.fit_track(
-        pos, vel, key=jax.random.key(0), n_prototypes=8, training_config=fast_config()
-    )
-    out = fitted(jnp.array(0.0))
-    assert set(out) == set(pos)
-
-
-def test_same_key_reproduces_the_fit(fast_config, arc):
-    """The one top-level ``key`` argument must fully determine the result."""
-    pos, vel, _ = arc(n=30)
-    cfg = fast_config()
-    key = jax.random.key(0)
-    _o1, fitted1, _l1 = pcf.fit_track(
-        pos, vel, key=key, n_prototypes=8, training_config=cfg
-    )
-    _o2, fitted2, _l2 = pcf.fit_track(
-        pos, vel, key=key, n_prototypes=8, training_config=cfg
-    )
-    out1 = fitted1(jnp.array(0.0))["x"]
-    out2 = fitted2(jnp.array(0.0))["x"]
-    assert jnp.array_equal(out1, out2)
 
 
 def test_interlopers_are_left_out_with_weights(fast_config):
