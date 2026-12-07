@@ -1,7 +1,7 @@
 r"""Couplings between a track's velocity direction and its tangent.
 
 A phase-space track has a position curve $q(\gamma)$ and a velocity curve
-$v(\gamma)$. For a stream the velocity points along the track, so the angle
+$v(\gamma)$. Where the velocity follows the track (as for a stream on a near-circular orbit), the angle
 $\theta$ between the unit velocity $\hat v$ and the unit tangent
 $\hat t = \mathrm{unit}(\mathrm{d}q/\mathrm{d}\gamma)$ should be small. A coupling
 expresses this as a *prior* on $\theta$: a von Mises-Fisher (vMF) density on the

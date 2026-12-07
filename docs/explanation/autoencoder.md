@@ -23,7 +23,7 @@ autoencoder, from Appendix A.2 of Nibauer et al. (2022), fills both gaps.
    pipeline) to the samples it ordered.
 2. In the first training phase, the encoder learns to predict $\gamma$ from
    phase-space coordinates, and a membership probability $p$ that separates the
-   stream from a background.
+   track from a background.
 3. In the second, with the encoder frozen, the decoder is fitted to a running mean of
    the ordered member samples' positions, as a warm start for the track.
 4. In the third, both networks train together on reconstructing positions plus

@@ -211,7 +211,7 @@ The coupling works for two or three components.
 |---|---|---|
 | none | `PhaseSpaceTrackNet(q, v)` | you want the velocity track and no assumption about how it relates to the position track |
 | fixed | `coupling=SoftTangentCoupling(kappa)` | the velocity should follow the track about equally everywhere, and you know how closely |
-| learned | `coupling=LearnedTangentCoupling(key=key)` | you want to see where along the stream the velocity follows the track and where it does not |
+| learned | `coupling=LearnedTangentCoupling(key=key)` | you want to see where along the track the velocity follows the track and where it does not |
 
 Without a coupling, `result.coupling_kappa` raises, and `result.misalignment` still
 works. `RunningMeanDecoder` and `EncoderExternalDecoder` also decode a velocity with

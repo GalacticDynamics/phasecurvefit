@@ -92,7 +92,10 @@ def _loss(model, ws, scales, *, mask=None, **kw):
         "key": jr.key(7),
     } | kw
     mask = jnp.ones(ws.shape[0], dtype=bool) if mask is None else mask
-    return compute_decoder_loss(model, ws, jnp.ones(ws.shape[0]), mask, **kw)
+    n, two_f = ws.shape
+    fill = jnp.zeros if kw.get("membership") is not None else jnp.ones
+    errors = fill((n, two_f // 2))
+    return compute_decoder_loss(model, ws, jnp.ones(n), errors, mask, **kw)
 
 
 def _grads(model, ws, scales, **kw):
