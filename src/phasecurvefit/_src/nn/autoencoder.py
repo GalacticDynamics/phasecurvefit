@@ -1367,15 +1367,30 @@ def train_autoencoder(
     # coordinate.
     gmin, gmax = model.encoder.gamma_range
     visited = ordering_indices >= 0
-    ordering = ordering_indices[visited]  # point indices, in visit order
+    n_vis = jnp.sum(visited)
+    n_obs = ordering_indices.shape[0]
+    # Visited tracers go to the front, in visit order; the tail is padding that
+    # `in_order` hides. Nothing is boolean-indexed, so shapes are static and this
+    # is the same code eager or traced (as in `train_ordering_net`).
+    front = jnp.argsort(~visited, stable=True)
+    sel = ordering_indices[front]  # point indices in visit order; -1 on padding
+    in_order = jnp.arange(n_obs) < n_vis
     gamma_ord = jnp.full(ordering_indices.shape, gmin, dtype=prob.dtype)
     if weights is None:
-        gamma_seq = jnp.linspace(gmin, gmax, ordering.shape[0], dtype=prob.dtype)
+        # == linspace(gmin, gmax, n_vis) on the visited rows, clamped on padding.
+        frac = jnp.minimum(
+            jnp.arange(n_obs, dtype=prob.dtype) / jnp.maximum(n_vis - 1, 1), 1.0
+        )
+        gamma_seq = gmin + (gmax - gmin) * frac
     else:
         # In the data's dtype, so float64 weights don't upcast float32 training.
         weights = check_weights(weights, all_ws.shape[0], all_ws.dtype)
-        gamma_seq = _cumulative_weight_gamma(weights[ordering], (gmin, gmax))
-    gamma_ord = gamma_ord.at[ordering].set(gamma_seq.astype(prob.dtype))
+        w_seq = jnp.where(in_order, weights[sel], 0.0)
+        gamma_seq = _cumulative_weight_gamma(w_seq, (gmin, gmax), n_vis)
+    # Padding rows are sent out of range and dropped.
+    gamma_ord = gamma_ord.at[jnp.where(in_order, sel, n_obs)].set(
+        gamma_seq.astype(prob.dtype), mode="drop"
+    )
     # Only ordered members train the decoder; unvisited tracers are gaps to fill.
     decoder_mask = is_member & visited
 
