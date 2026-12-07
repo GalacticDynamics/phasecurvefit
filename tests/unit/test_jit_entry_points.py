@@ -52,7 +52,9 @@ def test_fit_track_traces_and_matches_eager():
     key = jax.random.key(0)
     _, eager, _ = _fit(POS, VEL, key)
     _, traced, _ = eqx.filter_jit(_fit)(POS, VEL, key)
-    assert traced.indices.shape == eager.indices.shape
+    assert jnp.array_equal(traced.indices, eager.indices)
+    assert jnp.allclose(traced.membership_prob, eager.membership_prob, atol=1e-4)
+    assert jnp.allclose(traced.gamma, eager.gamma, atol=1e-4)
     for a, b in zip(traced.track_range, eager.track_range, strict=True):
         assert jnp.isfinite(a)
         assert jnp.allclose(a, b, atol=1e-2)
@@ -68,10 +70,19 @@ def test_bootstrap_track_traces():
     def run(q, p, k):
         return pcf.bootstrap_track(q, p, key=k, n_samples=2, training_config=CFG)
 
+    eager = run(POS, VEL, key)
     out = eqx.filter_jit(run)(POS, VEL, key)
     floats = jax.tree.leaves(eqx.filter(out, eqx.is_inexact_array))
     assert floats
     assert all(jnp.isfinite(x).all() for x in floats)
+    # The same ensemble as the eager call: the reference track, and how far the
+    # members spread from it.
+    for got, want in zip(
+        jax.tree.leaves(eqx.filter(out, eqx.is_inexact_array)),
+        jax.tree.leaves(eqx.filter(eager, eqx.is_inexact_array)),
+        strict=True,
+    ):
+        assert jnp.allclose(got, want, atol=1e-3, rtol=1e-3)
 
 
 def test_fit_track_traces_with_quantities():

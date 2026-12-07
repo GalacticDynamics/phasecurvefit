@@ -40,15 +40,16 @@ class AutoencoderResult(AbstractResult):
     gamma_range : tuple[float, float]
         Valid range for the ordering parameter: calling the result accepts any
         $\gamma$ in it, including every tracer's own.
-    track_range : tuple[float, float] | None
+    track_range : tuple[float | Array, float | Array] | None
         The range of $\gamma$ the track covers, for drawing it:
         ``result(jnp.linspace(*result.track_range, n))``. Each end is where
         the weighted number of member tracers per unit length along the track
         falls below half its value just inside, so faint tracers past the end
         of a track -- the blurred tail of a density field -- don't carry the
         track past the end, while a track that narrows or fades keeps its
-        ends. Within ``gamma_range``. ``None`` for a result built by hand;
-        training sets it.
+        ends. Within ``gamma_range``. Scalars of the same dtype as gamma, so
+        they trace under ``jit``. ``None`` for a result built by hand; training
+        sets it.
     gamma : FSzN
         Ordering parameters for all tracers.
     membership_prob : Array

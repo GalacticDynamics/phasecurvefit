@@ -22,7 +22,11 @@ This guide shows how to use the orderers under `jit`, `vmap` and `grad`.
 - {func}`~phasecurvefit.fit_track` and {func}`~phasecurvefit.bootstrap_track` trace
   too, training included. They return a trained network, which holds functions as
   well as arrays, so compile them with `equinox.filter_jit` rather than `jax.jit`:
-  `equinox.filter_jit(lambda q, p, key: pcf.fit_track(q, p, key=key))`.
+  `equinox.filter_jit(lambda q, p, key: pcf.fit_track(q, p, key=key))`. Close over
+  options such as `training_config` rather than passing them as arguments:
+  a `TrainingConfig` is not hashable, so `filter_jit` cannot take it as a static
+  argument. A custom normalizer must be a JAX pytree to leave `jit` in the
+  trained network; {class}`~phasecurvefit.nn.StandardScalerNormalizer` is one.
 
 {class}`~phasecurvefit.orderers.RidgeOrderer` runs on the host with SciPy, so it
 raises a `TypeError` under `jit`, `vmap` or `grad`. Call it outside the transform,
