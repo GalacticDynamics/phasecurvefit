@@ -133,7 +133,22 @@ jobs:
         run: |
           uv sync --no-default-groups --group nox --group test --locked
 
+      # Most test time is JAX/XLA compilation, not computation. Persist the
+      # compilation cache across runs (keyed on the lockfile, since a JAX or
+      # jaxlib bump invalidates it) so warm runs skip most of it.
+      - name: Cache JAX compilations
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/jax-cache
+          key: jax-${{ runner.os }}-py${{ matrix.python-version }}-${{ hashFiles('uv.lock') }}
+          restore-keys: |
+            jax-${{ runner.os }}-py${{ matrix.python-version }}-
+
       - name: Test package
+        env:
+          JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
+          JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0"
+          JAX_PERSISTENT_CACHE_MIN_ENTRY_SIZE_BYTES: "-1"
         run: |
           uv run --frozen nox -s pytest -- -n auto --cov --cov-report=xml --cov-report=term --durations=20
 
