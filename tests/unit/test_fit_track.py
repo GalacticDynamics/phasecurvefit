@@ -30,8 +30,7 @@ def test_fit_track_exists():
 
 
 def test_default_fit(fast_config, arc):
-    """The default call: all three steps ran, nothing silently differs, and it is
-    queryable and reproducible.
+    """The default call runs, matches the pipeline, is queryable and reproducible.
 
     These share one ``fit_track`` call on the same inputs (each used to retrain
     the same model), plus a second call to check the ``key`` argument.
