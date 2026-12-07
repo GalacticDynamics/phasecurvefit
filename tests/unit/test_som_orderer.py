@@ -535,8 +535,10 @@ def test_som_disagreement_warning_points_at_the_caller(entry, arc):
             init=None,
             weights=None,
             position_errors=None,
+            velocity_errors=None,
         ):
-            del positions, velocities, metadata, init, weights, position_errors
+            del positions, velocities, metadata, init, weights
+            del position_errors, velocity_errors
             return prior
 
     som = pcf.orderers.SOMOrderer(n_prototypes=10)

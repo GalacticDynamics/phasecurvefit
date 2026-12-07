@@ -251,6 +251,26 @@ above 10 after 1000 epochs (about 84 with a batch size of 32; the integration te
 checks it is above 10). A few epochs, as in the example above, leave the strength
 within a factor of two of its starting value everywhere.
 
+### Weight by the velocity errors
+
+If you know each tracer's velocity error, pass it as `velocity_errors`, a dict with the
+velocity keys holding the 1σ error of each tracer in the units of the velocities (for
+Quantities, any unit that converts to them). Each component of the velocity residual is
+divided by its error, so a poorly measured velocity pulls less on the velocity track.
+The errors are rescaled to a mean precision of 1, so `lambda_v` keeps its meaning, and
+they are a relative weighting and not a likelihood, with or without `membership=`.
+`pcf.order` takes `velocity_errors` too and puts them on its result, so
+{func}`~phasecurvefit.nn.train_autoencoder` finds them there. A decoder without a
+velocity raises an error if given them.
+
+```{code-cell} python
+vel_err = {k: jnp.full_like(v, 0.1) for k, v in vel.items()}
+ordering_err = pcf.order(pos, vel, velocity_errors=vel_err)
+result_err, _, _ = pcf.nn.train_autoencoder(
+    autoencoder, ordering_err, config=config, key=jax.random.key(1)
+)
+```
+
 ## Use a faster, training-free track
 
 If speed matters more than accuracy, for example inside a likelihood evaluated at

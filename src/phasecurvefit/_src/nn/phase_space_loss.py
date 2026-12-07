@@ -28,6 +28,8 @@ def _phase_space_sample_terms(
     scales: PhysicalScales | None,
     key: PRNGKeyArray,
     /,
+    *,
+    velocity_errors: Float[Array, "B D"] | None = None,
 ) -> tuple[Float[Array, " B"], Float[Array, " B"] | None]:
     r"""Squared velocity residual and coupling negative log prior, per sample.
 
@@ -39,6 +41,11 @@ def _phase_space_sample_terms(
     which could otherwise slide samples to where the prior is flattered. It is
     ``None`` for a decoder without a coupling.
 
+    With ``velocity_errors`` (per-axis, normalized units) each component of the
+    residual is divided by its error, so a sample with a large velocity error
+    counts for less. The caller rescales them to mean precision 1, which keeps
+    the loss scale (see `_resolve_velocity_errors`).
+
     Raises
     ------
     ValueError
@@ -47,7 +54,10 @@ def _phase_space_sample_terms(
     """
     D = ws.shape[1] // 2
     vs_pred = jax.vmap(decoder.velocity, (0, None))(gamma, key)
-    sq_v = jnp.sum(jnp.square(ws[:, D:] - vs_pred), axis=1)
+    resid_v = ws[:, D:] - vs_pred
+    if velocity_errors is not None:
+        resid_v = resid_v / velocity_errors
+    sq_v = jnp.sum(jnp.square(resid_v), axis=1)
 
     coupling = decoder.coupling
     if coupling is None:

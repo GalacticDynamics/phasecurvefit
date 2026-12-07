@@ -29,6 +29,7 @@ def default_pipeline(
     metadata: StateMetadata | None = None,
     weights: Float[Array, " n_obs"] | None = None,
     position_errors: VectorComponents | None = None,
+    velocity_errors: VectorComponents | None = None,
     n_prototypes: int = 15,
     **som_kwargs: object,
 ) -> AbstractResult:
@@ -80,6 +81,8 @@ def default_pipeline(
         Per-tracer 1-sigma position errors, a dict with the positions' keys.
         Neither stage uses them yet; both carry them on the result, where
         :func:`~phasecurvefit.nn.train_autoencoder` reads them.
+    velocity_errors
+        The same for the velocities; only a phase-space decoder uses them.
     weights
         Per-tracer weights, passed through to both stages: the SOM fits with
         them and the MST carries them on its result.
@@ -133,6 +136,7 @@ def default_pipeline(
         metadata=metadata,
         weights=weights,
         position_errors=position_errors,
+        velocity_errors=velocity_errors,
     )
     try:
         n_visited = int(mst_result.n_visited)
@@ -154,4 +158,5 @@ def default_pipeline(
         init=mst_result,
         weights=weights,
         position_errors=position_errors,
+        velocity_errors=velocity_errors,
     )

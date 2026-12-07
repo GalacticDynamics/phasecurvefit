@@ -77,17 +77,21 @@ class ChainOrderer(AbstractOrderer):
         init: AbstractResult | None = None,
         weights: Float[Array, " n_obs"] | None = None,
         position_errors: VectorComponents | None = None,
+        velocity_errors: VectorComponents | None = None,
     ) -> AbstractResult:
         """Run each stage in turn, feeding its result to the next as ``init``.
 
-        ``weights`` and ``position_errors`` go to every stage.
+        ``weights``, ``position_errors`` and ``velocity_errors`` go to every stage.
         """
         result = init
         for stage in self.stages:
             # ``init`` is omitted while there is none, so a stage written against
             # v0.3.1's ``order()`` still works as the head of a chain.
             kw = _set_kwargs(
-                init=result, weights=weights, position_errors=position_errors
+                init=result,
+                weights=weights,
+                position_errors=position_errors,
+                velocity_errors=velocity_errors,
             )
             result = stage.order(positions, velocities, metadata=metadata, **kw)
         assert result is not None  # noqa: S101  # __init__ rejects zero stages

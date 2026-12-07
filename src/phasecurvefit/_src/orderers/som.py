@@ -38,6 +38,7 @@ from phasecurvefit._src.checks import (
     check_nan_policy,
     check_position_errors,
     check_velocities,
+    check_velocity_errors,
     check_weights,
     value_error_if,
 )
@@ -522,6 +523,7 @@ class SOMOrderer(AbstractOrderer):
         init: AbstractResult | None = None,
         weights: FSzN | None = None,
         position_errors: VectorComponents | None = None,
+        velocity_errors: VectorComponents | None = None,
     ) -> OrderingResult:
         """Train a SOM and order the tracers by their chord parameter.
 
@@ -540,6 +542,7 @@ class SOMOrderer(AbstractOrderer):
         if weights is not None:
             weights = check_weights(weights, n_obs)
         position_errors = check_position_errors(position_errors, positions)
+        velocity_errors = check_velocity_errors(velocity_errors, velocities)
 
         # Working set: everything, or exactly what a prior stage visited.
         # Points a prior stage rejected as outliers stay rejected.
@@ -712,6 +715,7 @@ class SOMOrderer(AbstractOrderer):
             chord=chord_full,
             weights=weights,
             position_errors=position_errors,
+            velocity_errors=velocity_errors,
             # The *resolved* metric, not ``self.metric``: standalone it is
             # position-only, but chained after a velocity-aware stage it is
             # derived from ``init``. A stage after this one reads the flag off

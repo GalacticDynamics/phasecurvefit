@@ -67,6 +67,7 @@ from phasecurvefit._src.checks import (
     check_nan_policy,
     check_position_errors,
     check_velocities,
+    check_velocity_errors,
     check_weights,
 )
 from phasecurvefit._src.custom_types import VectorComponents
@@ -1093,6 +1094,7 @@ class MSTOrderer(AbstractOrderer):
         init: AbstractResult | None = None,  # noqa: ARG002
         weights: Float[Array, " n_obs"] | None = None,
         position_errors: VectorComponents | None = None,
+        velocity_errors: VectorComponents | None = None,
     ) -> OrderingResult:
         """Order tracers along the MST backbone.
 
@@ -1124,6 +1126,7 @@ class MSTOrderer(AbstractOrderer):
         if weights is not None:
             weights = check_weights(weights, n)
         position_errors = check_position_errors(position_errors, positions)
+        velocity_errors = check_velocity_errors(velocity_errors, velocities)
         traced = _traced(P, V)
         neighbors = self.neighbors
         if neighbors is None:  # host SciPy when concrete; the JAX kd-tree when traced
@@ -1175,6 +1178,7 @@ class MSTOrderer(AbstractOrderer):
             ),
             weights=weights,
             position_errors=position_errors,
+            velocity_errors=velocity_errors,
             # ``orient_by_velocity`` only picks a direction; it does not make
             # the ordering itself velocity-aware.
             velocity_aware=self._splits_directionless,

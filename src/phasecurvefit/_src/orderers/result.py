@@ -80,6 +80,10 @@ class OrderingResult(AbstractResult):
         given. No orderer uses them yet; they are carried so that
         :func:`~phasecurvefit.nn.train_autoencoder` picks them up from the result,
         as it does ``weights``.
+    velocity_errors : dict[str, Array] | None
+        Per-tracer 1-sigma velocity errors: a dict with the velocities' keys, in
+        their units, carried like ``position_errors``. Only a phase-space decoder
+        uses them. ``None`` (default) means none were given.
     weights : Float[Array, " n_obs"] | None
         Per-observation weights, in **input order**, as passed to ``order()``.
         ``None`` (default) means every observation counts equally. Orderers
@@ -195,6 +199,7 @@ class OrderingResult(AbstractResult):
     chord: FSzN | None = None
     weights: FSzN | None = None
     position_errors: VectorComponents | None = None
+    velocity_errors: VectorComponents | None = None
 
     def __check_init__(self) -> None:
         """Reject a degenerate ``gamma_range`` (its width divides in ``__call__``)."""

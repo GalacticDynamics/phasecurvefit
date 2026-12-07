@@ -21,6 +21,7 @@ from phasecurvefit._src.algorithm import (
 from phasecurvefit._src.checks import (
     check_nan_policy,
     check_position_errors,
+    check_velocity_errors,
     check_weights,
 )
 from phasecurvefit._src.custom_types import VectorComponents
@@ -168,6 +169,7 @@ class LocalFlowOrderer(AbstractOrderer):
         init: AbstractResult | None = None,
         weights: Float[Array, " n_obs"] | None = None,
         position_errors: VectorComponents | None = None,
+        velocity_errors: VectorComponents | None = None,
     ) -> WalkLocalFlowResult:
         """Run the local-flow walk and return its result.
 
@@ -175,6 +177,7 @@ class LocalFlowOrderer(AbstractOrderer):
         validated and carried through on the result.
         """
         position_errors = check_position_errors(position_errors, positions)
+        velocity_errors = check_velocity_errors(velocity_errors, velocities)
         if weights is not None:
             weights = check_weights(
                 weights, jnp.shape(next(iter(positions.values())))[0]
@@ -196,4 +199,5 @@ class LocalFlowOrderer(AbstractOrderer):
             _finalize(result, result.positions),
             weights=weights,
             position_errors=position_errors,
+            velocity_errors=velocity_errors,
         )
