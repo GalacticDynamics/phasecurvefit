@@ -41,6 +41,7 @@ def fit_track(
     key: PRNGKeyArray,
     metadata: StateMetadata | None = None,
     weights: Float[Array, " N"] | None = None,
+    position_errors: VectorComponents | None = None,
     n_prototypes: int = 15,
     outlier_mixture: SOMMixture | None = _DEFAULT_MIXTURE,
     training_config: TrainingConfig | None = None,
@@ -69,6 +70,17 @@ def fit_track(
         Per-tracer weights, e.g. the density at each pixel of a density field.
         Passed to :func:`~phasecurvefit.orderers.default_pipeline`, whose result
         carries them on to :func:`~phasecurvefit.nn.train_autoencoder`.
+    position_errors
+        1-sigma measurement error of each tracer's position, as a dict with the
+        same keys as ``positions`` and in their units (a Quantity if they are).
+        Only the final fit uses them: the MST and SOM ordering ignore them. With
+        ``training_config=TrainingConfig(membership=MixtureMembershipConfig())``
+        they join the foreground width in the mixture likelihood, so the fitted
+        width is the intrinsic width of the track and a poorly measured tracer
+        neither pulls hard on the track nor counts as background for sitting
+        off it. Without ``membership`` they weight each position residual by its
+        inverse variance, a relative weighting and not a likelihood. ``None``
+        (default) means no measurement error. Velocity errors are not used.
     n_prototypes
         Passed to :func:`~phasecurvefit.orderers.default_pipeline`.
     outlier_mixture
@@ -124,6 +136,7 @@ def fit_track(
         velocities,
         metadata=metadata,
         weights=weights,
+        position_errors=position_errors,
         n_prototypes=n_prototypes,
         outlier_mixture=outlier_mixture,
     )
@@ -132,7 +145,10 @@ def fit_track(
         normalizer=normalizer, gamma_range=ordering_result.gamma_range, key=key_model
     )
     autoencoder_result, _opt_state, losses = train_autoencoder(
-        model, ordering_result, config=training_config, key=key_train
+        model,
+        ordering_result,
+        config=training_config,
+        key=key_train,
     )
     return ordering_result, autoencoder_result, losses
 
@@ -270,6 +286,7 @@ def bootstrap_track(
     key: PRNGKeyArray,
     n_samples: int = 20,
     weights: Float[Array, " N"] | None = None,
+    position_errors: VectorComponents | None = None,
     **fit_options: Any,
 ) -> TrackEnsemble:
     """Fit a track and its uncertainty, by refitting bootstrap resamples.
@@ -296,6 +313,12 @@ def bootstrap_track(
         its weight. A bootstrap treats each tracer as one independent draw, so
         it gives an honest uncertainty only when the tracers are independent,
         for example stars, and not the pixels of an image.
+    position_errors
+        Per-tracer position errors, as in :func:`fit_track`. A resampled tracer
+        keeps its errors, and the positions are not perturbed, since the
+        resample already carries their noise. The band is still the spread from
+        resampling: it narrows where the tracers are precise, and does not add
+        the measurement error on top.
     **fit_options
         Any other option of :func:`fit_track`, such as ``training_config`` or
         ``outlier_mixture``, passed to every call.
@@ -339,14 +362,17 @@ def bootstrap_track(
         pos: VectorComponents,
         vel: VectorComponents,
         w: Float[Array, " N"] | None,
+        err: VectorComponents | None,
         k: PRNGKeyArray,
         /,
     ) -> AutoencoderResult:
-        return fit_track(pos, vel, key=k, weights=w, **fit_options)[1]
+        return fit_track(
+            pos, vel, key=k, weights=w, position_errors=err, **fit_options
+        )[1]
 
     n = jnp.shape(next(iter(positions.values())))[0]
     key_ref, *keys = jr.split(key, n_samples + 1)
-    reference = fit(positions, velocities, weights, key_ref)
+    reference = fit(positions, velocities, weights, position_errors, key_ref)
     members = []
     # ponytail: a Python loop, since fit_track isn't vmappable (host-side track_range).
     for k in keys:
@@ -354,5 +380,6 @@ def bootstrap_track(
         idx = jr.randint(key_draw, (n,), 0, n)
         pos, vel = _take((positions, velocities), idx)
         w = None if weights is None else jnp.asarray(weights)[idx]
-        members.append(fit(pos, vel, w, key_fit))
+        err = None if position_errors is None else _take(position_errors, idx)
+        members.append(fit(pos, vel, w, err, key_fit))
     return TrackEnsemble(reference=reference, members=tuple(members))

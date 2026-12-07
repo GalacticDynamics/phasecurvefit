@@ -47,6 +47,28 @@ class _OrderKwargs(TypedDict, total=False):
 
     init: AbstractResult
     weights: Float[Array, " n_obs"]
+    position_errors: VectorComponents
+
+
+def _set_kwargs(
+    *,
+    init: AbstractResult | None = None,
+    weights: Float[Array, " n_obs"] | None = None,
+    position_errors: VectorComponents | None = None,
+) -> _OrderKwargs:
+    """Collect the optional ``order`` keywords that are set, omitting the rest.
+
+    An orderer written before a keyword existed still works, as long as that
+    keyword is not given.
+    """
+    kw: _OrderKwargs = {}
+    if init is not None:
+        kw["init"] = init
+    if weights is not None:
+        kw["weights"] = weights
+    if position_errors is not None:
+        kw["position_errors"] = position_errors
+    return kw
 
 
 # Frames a warning should skip to land on the user's line: this package, and the
@@ -137,8 +159,16 @@ class AbstractOrderer(ReprMixin, eqx.Module):
         metadata: StateMetadata | None = None,
         init: AbstractResult | None = None,
         weights: Float[Array, " n_obs"] | None = None,
+        position_errors: VectorComponents | None = None,
     ) -> AbstractResult:
         """Order the tracers and return a result the autoencoder can consume.
+
+        ``position_errors`` are optional per-tracer 1-sigma errors, a dict with
+        the positions' keys. No built-in orderer uses them yet; each validates
+        them and carries them through on the result's ``position_errors``, so
+        :func:`~phasecurvefit.nn.train_autoencoder` sees them too.
+        An orderer that does not take the keyword still works until errors are
+        given; then it raises ``TypeError``, so add the keyword to take part.
 
         ``weights`` are optional per-observation weights, shape ``(n_obs,)``,
         finite and non-negative. An orderer that can use them (``SOMOrderer``)
@@ -179,6 +209,7 @@ def order(
     metadata: StateMetadata | None = None,
     init: AbstractResult | None = None,
     weights: Float[Array, " n_obs"] | None = None,
+    position_errors: VectorComponents | None = None,
 ) -> AbstractResult:
     """Order tracers with ``orderer`` -- the primary ordering entry point.
 
@@ -255,12 +286,11 @@ def order(
             )
             raise ValueError(msg)
         return default_pipeline(
-            positions, velocities, metadata=metadata, weights=weights
+            positions,
+            velocities,
+            metadata=metadata,
+            weights=weights,
+            position_errors=position_errors,
         )
-    # Omit ``init`` and ``weights`` when unset, so orderers predating them work.
-    kw: _OrderKwargs = {}
-    if init is not None:
-        kw["init"] = init
-    if weights is not None:
-        kw["weights"] = weights
+    kw = _set_kwargs(init=init, weights=weights, position_errors=position_errors)
     return orderer.order(positions, velocities, metadata=metadata, **kw)

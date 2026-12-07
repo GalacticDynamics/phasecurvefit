@@ -27,8 +27,10 @@ from jaxmore.nn import masked_mean
 from .abstractautoencoder import AbstractAutoencoder
 from .externaldecoder import RunningMeanDecoder
 from .membership import (
+    _EPS,
     MixtureMembershipConfig,
     WidthNet,
+    _log_foreground_density_obs,
     membership_rampup,
     membership_responsibility,
     mixture_membership_loss,
@@ -51,8 +53,13 @@ from .track_net import (
     train_track_net,
 )
 from .trainer import EqxScanTrainer, PhaseConfig, eqx_step
-from phasecurvefit._src.checks import check_weights, value_error_if
-from phasecurvefit._src.custom_types import FLikeSz0, FSz0, FSzN
+from phasecurvefit._src.checks import (
+    _check_error_array,
+    check_position_errors,
+    check_weights,
+    value_error_if,
+)
+from phasecurvefit._src.custom_types import FLikeSz0, FSz0, FSzN, VectorComponents
 from phasecurvefit._src.orderers.result import OrderingResult
 
 
@@ -381,6 +388,7 @@ def posterior_membership(
     /,
     *,
     background_density: float | None = None,
+    position_errors: Float[Array, "N D"] | None = None,
     key: PRNGKeyArray | None = None,
 ) -> FSzN:
     r"""Posterior probability that each point belongs to the foreground component.
@@ -417,6 +425,11 @@ def posterior_membership(
         **Pass the same value used at training time** if you are scoring a
         different field from the one you trained on -- otherwise the posterior is
         calibrated against the wrong background.
+    position_errors : Array, shape (N, D) | None
+        Position errors in the same normalised frame, as given to training
+        (`StandardScalerNormalizer.transform_position_errors` makes them). Each
+        axis then has variance $\sigma^2(\gamma_n) + \sigma_{\mathrm{obs},n,d}^2$.
+        ``None`` means no measurement error.
     key : PRNGKeyArray | None
         Optional key for the (deterministic) networks.
 
@@ -455,9 +468,15 @@ def posterior_membership(
         if background_density is not None
         else uniform_background_density(qs)
     )
-    return membership_responsibility(
-        prob, r2, sigma, log_bg_density=jnp.log(rho_bg), n_dims=D
+    if position_errors is None:
+        return membership_responsibility(
+            prob, r2, sigma, log_bg_density=jnp.log(rho_bg), n_dims=D
+        )
+    prob = jnp.clip(prob, _EPS, 1.0 - _EPS)
+    log_fg = jnp.log(prob) + _log_foreground_density_obs(
+        qs - qs_pred, sigma, position_errors
     )
+    return jax.nn.sigmoid(log_fg - (jnp.log1p(-prob) + jnp.log(rho_bg)))
 
 
 def _unit_rows(x: Float[Array, "N D"], /) -> Float[Array, "N D"]:
@@ -643,6 +662,7 @@ def _mixture_decoder_loss(
     model: PathAutoencoder,
     ws: Float[Array, " B TwoF"],
     weights: Float[Array, " B"],
+    position_errors: Float[Array, " B D"],
     mask: Bool[Array, " B"],
     /,
     *,
@@ -676,7 +696,8 @@ def _mixture_decoder_loss(
        member.
 
     ``weights`` scale each star's terms, as if it were that many coincident
-    stars, and leave the responsibilities alone.
+    stars, and leave the responsibilities alone. ``position_errors`` are the stars'
+    position errors, so the fitted width is the intrinsic one.
 
     """
     if model.width is None:  # pragma: no cover - guarded by the caller
@@ -702,6 +723,7 @@ def _mixture_decoder_loss(
         log_bg_density=log_bg_density,
         rampup=rampup,
         weights=weights,
+        position_errors=position_errors,
     )
 
     if lambda_velocity == 0:
@@ -727,6 +749,7 @@ def compute_decoder_loss(
     model: PathAutoencoder,
     ws: Float[Array, " B TwoF"],
     weights: Float[Array, " B"],
+    position_errors: Float[Array, " B D"],
     mask: Bool[Array, " B"],
     *,
     lambda_q: FLikeSz0,
@@ -762,6 +785,14 @@ def compute_decoder_loss(
     the alignment term. When omitted it is read off ``model.normalizer``, so a model
     whose normalizer has been stripped, as inside the training loop, needs it passed.
 
+    Position errors
+    ---------------
+    ``position_errors`` are per-axis position errors in the normalised frame. With
+    ``membership`` they enter the mixture likelihood and ``sigma`` is the
+    intrinsic width. Without it they weight the position residual by the inverse
+    variance, as a relative weighting (`train_ordering_and_track_net` rescales
+    them so the loss scale holds); pass ones for none.
+
     Membership
     ----------
     By default membership is handled by `loss_mismember`, which penalises the
@@ -796,6 +827,7 @@ def compute_decoder_loss(
             model,
             ws,
             weights,
+            position_errors,
             mask,
             lambda_p=lambda_p,
             lambda_velocity=membership.lambda_velocity,
@@ -846,6 +878,7 @@ def compute_decoder_loss(
             mask=member_mask,
             lambda_q=lambda_q,
             lambda_p=lambda_p,
+            position_errors=position_errors,
         )
 
     # If the encoder currently claims no member in this batch, there is no track
@@ -957,6 +990,30 @@ class PathAutoencoderTrainer(EqxScanTrainer):
         return kw
 
 
+def _resolve_position_errors(
+    position_errors: Float[Array, "N D"] | None,
+    all_ws: Float[Array, "N TwoF"],
+    mask: Bool[Array, " N"],
+    /,
+    *,
+    mixture: bool,
+) -> Float[Array, "N D"]:
+    """Position errors as the joint loss wants them.
+
+    No errors is zero error in the mixture likelihood, and unit precision in the
+    weighted residual. Given errors, the weighted residual is rescaled to the
+    masked mean precision 1, so it only reweights and the loss scale holds.
+    """
+    if position_errors is None:
+        fill = jnp.zeros if mixture else jnp.ones
+        return fill((all_ws.shape[0], all_ws.shape[1] // 2), dtype=all_ws.dtype)
+    position_errors = jnp.asarray(position_errors).astype(all_ws.dtype)
+    if mixture:
+        return position_errors
+    mean_prec = masked_mean(jnp.mean(1.0 / jnp.square(position_errors), axis=1), mask)
+    return position_errors * jnp.sqrt(jnp.where(mean_prec > 0, mean_prec, 1.0))
+
+
 def train_ordering_and_track_net(
     model: PathAutoencoder,
     all_ws: Float[Array, "N TwoF"],
@@ -965,6 +1022,7 @@ def train_ordering_and_track_net(
     config: EncoderDecoderTrainingConfig,
     *,
     weights: Float[Array, " N"] | None = None,
+    position_errors: Float[Array, "N D"] | None = None,
     key: PRNGKeyArray,
 ) -> tuple[PathAutoencoder, optax.OptState, Float[Array, " {config.n_epochs}"]]:
     r"""Train encoder and decoder jointly: Phase 3 of autoencoder training.
@@ -999,6 +1057,13 @@ def train_ordering_and_track_net(
         per-tracer weights never changes the loss scale. With
         ``config.membership`` they scale each tracer's mixture terms but not
         its responsibility. ``None`` (default) weighs tracers equally.
+    position_errors : Array, shape (N, D), optional
+        1-sigma position errors per axis, in the normalised frame. With
+        ``config.membership`` they join the width in the mixture likelihood, so
+        the fitted width is the intrinsic one. Without it they weight the
+        position residual by inverse variance, rescaled to the masked mean
+        precision 1 so the loss scale holds: a relative weighting, not a
+        likelihood. ``None`` (default) means no measurement error.
     key : PRNGKeyArray
         Random key for shuffling and batching.
 
@@ -1033,6 +1098,10 @@ def train_ordering_and_track_net(
         weights = combined * (
             masked_mean(density_w, mask) / jnp.where(c_mean > 0, c_mean, 1.0)
         )
+
+    position_errors = _resolve_position_errors(
+        position_errors, all_ws, mask, mixture=config.membership is not None
+    )
 
     # Mixture-model membership is opt-in. When enabled the model must carry a
     # `WidthNet`, and the background density is fixed once, from the
@@ -1083,8 +1152,13 @@ def train_ordering_and_track_net(
     optimizer = config.optimizer
 
     # Preserve the original ``pad_value=1``; see `_pad_to_multiple`.
-    padded_mask, (padded_ws, padded_weights) = _pad_to_multiple(
-        mask, all_ws, weights, batch_size=config.batch_size, pad_value=1
+    padded_mask, (padded_ws, padded_weights, padded_position_errors) = _pad_to_multiple(
+        mask,
+        all_ws,
+        weights,
+        position_errors,
+        batch_size=config.batch_size,
+        pad_value=1,
     )
 
     # The normalizer is a plain object that compares by identity, so inside
@@ -1112,7 +1186,11 @@ def train_ordering_and_track_net(
         membership=membership,
     )
     model, opt_state, epoch_losses = trainer.fit(
-        model, (padded_ws, padded_weights), padded_mask, config, key=key
+        model,
+        (padded_ws, padded_weights, padded_position_errors),
+        padded_mask,
+        config,
+        key=key,
     )
     model = eqx.tree_at(
         lambda m: m.normalizer, model, normalizer, is_leaf=lambda x: x is None
@@ -1165,6 +1243,7 @@ def train_autoencoder(
     config: TrainingConfig | None = None,
     chord: Float[Array, " N"] | None = None,
     weights: Float[Array, " N"] | None = None,
+    position_errors: Float[Array, "N D"] | None = None,
     key: PRNGKeyArray,
 ) -> tuple[AutoencoderResult, dict[str, PyTree], Float[Array, " {config.n_epochs}"]]:
     r"""Train the PathAutoencoder in three phases.
@@ -1211,6 +1290,17 @@ def train_autoencoder(
         weighted running mean with a weighted loss, and the joint loss is
         weighted. A tracer of weight 2 then counts like two coincident tracers
         of weight 1. ``None`` (default) weighs every tracer equally.
+    position_errors : Array, shape (N, D) | None, keyword-only
+        1-sigma measurement error of each tracer's position, per axis, in the
+        same normalised frame as ``all_ws`` (see
+        `StandardScalerNormalizer.transform_position_errors`); the ``OrderingResult``
+        overload takes a dict in the data's own units. Only the joint phase
+        uses them, and the ordering ignores them. With
+        ``config.membership`` they join the foreground width in the mixture
+        likelihood, so the fitted width is the intrinsic one. Without it they
+        weight the position residual by inverse variance, as a relative
+        weighting and not a likelihood. ``None`` (default) means no
+        measurement error.
     config : TrainingConfig | None, optional
         Complete training configuration for all three phases.
         If `None` (default), uses default configuration.
@@ -1230,6 +1320,11 @@ def train_autoencoder(
     # Build default config if none provided
     if config is None:
         config = TrainingConfig()
+
+    if position_errors is not None:
+        position_errors = _check_error_array(
+            position_errors, (all_ws.shape[0], all_ws.shape[1] // 2)
+        )
 
     # Split the keys
     keys: Key[Array, " 5"] = jr.split(key, 5)
@@ -1322,6 +1417,7 @@ def train_autoencoder(
         mask=is_member,
         config=config.autoencoder_config(),
         weights=weights,
+        position_errors=position_errors,
         key=keys[4],
     )
 
@@ -1359,14 +1455,27 @@ def train_autoencoder(
     *,
     config: TrainingConfig | None = None,
     weights: Float[Array, " N"] | None = None,
+    position_errors: VectorComponents | None = None,
     key: PRNGKeyArray,
 ) -> tuple[AutoencoderResult, dict[str, PyTree], Float[Array, " {config.n_epochs}"]]:
-    # ``weights`` overrides the result's own; see the array overloads.
+    # ``weights`` and ``position_errors`` override the result's own; see the
+    # array overloads. ``position_errors`` is a dict with the positions' keys,
+    # in their units.
     if weights is None:
         weights = walk_results.weights
+    if position_errors is None:
+        position_errors = walk_results.position_errors
     # Transform walk results using the model's normalizer
     qs, ps = model.normalizer.transform(walk_results.positions, walk_results.velocities)
     ws = jnp.concatenate([qs, ps], axis=1)
+
+    # Omit unset, so models without error support (external decoders) still work.
+    kw: dict[str, Array] = {}
+    if position_errors is not None:
+        check_position_errors(position_errors, walk_results.positions)
+        kw["position_errors"] = model.normalizer.transform_position_errors(
+            position_errors
+        )
 
     # Train the model
     result, opt_states, losses = train_autoencoder(
@@ -1377,6 +1486,7 @@ def train_autoencoder(
         chord=walk_results.chord,
         weights=weights,
         key=key,
+        **kw,
     )
 
     return result, opt_states, losses

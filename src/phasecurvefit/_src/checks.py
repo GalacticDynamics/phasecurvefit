@@ -3,12 +3,14 @@
 __all__: tuple[str, ...] = (
     "check_matching_keys",
     "check_nan_policy",
+    "check_position_errors",
     "check_velocities",
     "check_weights",
     "value_error_if",
 )
 
 from collections.abc import Mapping
+from typing import Any
 
 import equinox as eqx
 import jax
@@ -119,3 +121,83 @@ def check_weights(
         w, ~jnp.any(w > 0), "weights must have at least one positive entry."
     )
     return w if dtype is None else w.astype(dtype)
+
+
+def check_position_errors(
+    errors: Mapping[str, object] | None, positions: Mapping[str, object], /
+) -> dict[str, Any] | None:
+    """Validate raw per-tracer position errors against the positions.
+
+    ``None`` (no errors given) is returned as ``None``, so a caller needs no
+    ``if``.
+
+    ``errors`` must have the positions' keys, one entry per tracer, and be
+    finite and strictly positive. The values may be arrays or Quantities and are
+    returned as given (in the caller's units), so every consumer converts them in
+    its own frame. Quantity positions need Quantity errors, and plain positions
+    plain errors. An error must be finite, so a tracer whose position is NaN
+    (for ``nan_policy="omit"``) still needs a placeholder error. Under ``jit`` the
+    positivity check is a run-time check on the returned values, so use what this
+    returns.
+    """
+    if errors is None:
+        return None
+    if set(errors) != set(positions):
+        msg = (
+            "position_errors needs the same keys as the positions: "
+            f"{sorted(positions)}, got {sorted(errors)}."
+        )
+        raise ValueError(msg)
+    checked: dict[str, Any] = {}
+    for key, err in errors.items():
+        if hasattr(positions[key], "unit") != hasattr(err, "unit"):
+            msg = (
+                f"position_errors[{key!r}] must be a Quantity exactly when the "
+                "positions are, so that its units are known."
+            )
+            raise ValueError(msg)
+        leaves = jax.tree.leaves(err)
+        if len(leaves) != 1:
+            msg = (
+                f"position_errors[{key!r}] must be one array (or Quantity) with "
+                "an error per tracer."
+            )
+            raise ValueError(msg)
+        (leaf,) = leaves
+        n = jnp.shape(jax.tree.leaves(positions[key])[0])
+        if jnp.shape(leaf) != n:
+            msg = (
+                f"position_errors[{key!r}] must have shape {n}, one error per "
+                f"tracer; got {jnp.shape(leaf)}."
+            )
+            raise ValueError(msg)
+        leaf = _require_positive(leaf)
+        checked[key] = jax.tree.map(lambda _, new=leaf: new, err)
+    return checked
+
+
+def _require_positive[T](errors: T, /) -> T:
+    """Raise unless every error is finite and positive (run-time check under jit)."""
+    e = jnp.asarray(errors)
+    return value_error_if(
+        errors,
+        ~jnp.all(jnp.isfinite(e) & (e > 0)),
+        "position_errors must be finite and positive.",
+    )
+
+
+def _check_error_array(errors: object, shape: tuple[int, int], /) -> jax.Array:
+    """Validate per-observation position errors and return them as a float array.
+
+    ``errors`` must have shape ``(n_obs, n_dims)`` and be finite and strictly
+    positive: they are 1-sigma measurement errors, and a zero would make the
+    inverse-variance weighting infinite.
+    """
+    e = jnp.asarray(errors)
+    if e.shape != shape:
+        msg = (
+            f"position_errors must have shape {shape}, one error per observation "
+            f"and position component; got {e.shape}."
+        )
+        raise ValueError(msg)
+    return _require_positive(e.astype(jnp.result_type(e.dtype, float)))

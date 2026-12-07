@@ -537,6 +537,20 @@ def _log_foreground_density(r2: FSzN, sigma: FSzN, n_dims: int, /) -> FSzN:
     )
 
 
+def _log_foreground_density_obs(
+    resid: Float[Array, "N D"], sigma: FSzN, position_errors: Float[Array, "N D"], /
+) -> FSzN:
+    r"""Log foreground density with per-axis measurement errors folded in.
+
+    Each axis has variance $\sigma^2 + \sigma_{\mathrm{obs},n,d}^2$: the intrinsic
+    foreground width plus that tracer's own measurement error, so $\sigma$ stays the
+    intrinsic width. With ``position_errors == 0`` this is `_log_foreground_density`.
+    """
+    var = jnp.square(sigma)[:, None] + jnp.square(position_errors)
+    norm = 0.5 * resid.shape[1] * jnp.log(2 * jnp.pi)
+    return -0.5 * jnp.sum(jnp.square(resid) / var + jnp.log(var), axis=1) - norm
+
+
 def membership_responsibility(
     prob: FSzN,
     r2: FSzN,
@@ -622,6 +636,7 @@ def mixture_membership_loss(
     log_bg_density: float,
     rampup: FSz0 | float = 1.0,
     weights: FSzN | None = None,
+    position_errors: Float[Array, "N D"] | None = None,
 ) -> tuple[FSz0, FSzN]:
     r"""Negative log-likelihood of the foreground/background mixture.
 
@@ -635,6 +650,9 @@ def mixture_membership_loss(
                                         \sigma_n^2 \mathbb{I}\right)
             + (1 - \pi_n) \, \rho_{\mathrm{bg}}
         \right]
+
+    With ``position_errors`` the covariance $\sigma_n^2 \mathbb{I}$ becomes the
+    diagonal $\mathrm{diag}(\sigma_n^2 + \sigma_{\mathrm{obs},n,d}^2)$.
 
     Minimising this simultaneously fits the track ($x_{\theta}$), the width
     ($\sigma$), and the membership ($\pi$) -- and the last of these is now driven
@@ -671,6 +689,13 @@ def mixture_membership_loss(
         stars, so it scales that star's term in the loss. It does not change the
         star's responsibility, which depends only on where the star is. ``None``
         (default) weighs every star equally.
+    position_errors : Array, shape (N, D), optional
+        1-sigma measurement error of each star's position, per axis, in the same
+        (normalised) frame as ``qs_meas``. Each axis then has variance
+        $\sigma_n^2 + \sigma_{\mathrm{obs},n,d}^2$, so ``sigma`` is the foreground's
+        intrinsic width and a poorly measured star is neither pulled hard onto
+        the track nor mistaken for background. ``None`` (default) means no
+        measurement error.
 
     Returns
     -------
@@ -712,14 +737,20 @@ def mixture_membership_loss(
     """
     n_dims = qs_meas.shape[1]
 
-    r2 = jnp.sum(jnp.square(qs_meas - qs_pred), axis=-1)
+    resid = qs_meas - qs_pred
+    r2 = jnp.sum(jnp.square(resid), axis=-1)
 
     # Warm-up: pull the membership towards 1 early on, so the track can fit
     # before the model is allowed to disown anything. See `membership_rampup`.
     prob_eff = 1.0 - jnp.asarray(rampup) * (1.0 - prob)
     prob_eff = jnp.clip(prob_eff, _EPS, 1.0 - _EPS)
 
-    log_fg = jnp.log(prob_eff) + _log_foreground_density(r2, sigma, n_dims)
+    log_density = (
+        _log_foreground_density(r2, sigma, n_dims)
+        if position_errors is None
+        else _log_foreground_density_obs(resid, sigma, position_errors)
+    )
+    log_fg = jnp.log(prob_eff) + log_density
     log_bg = jnp.log1p(-prob_eff) + log_bg_density
 
     log_like = jnp.logaddexp(log_fg, log_bg)

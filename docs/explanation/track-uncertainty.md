@@ -105,6 +105,35 @@ interlopers are drawn and clipped changes from member to member. That run change
 things at once, so it doesn't separate the two effects, and it has not been repeated
 with the {class}`~phasecurvefit.som.SOMMixture` default.
 
+## Measurement errors
+
+The default joint loss has no noise model, so by itself every tracer counts as equally
+well measured. `position_errors` gives each tracer a 1σ error per axis, and the fit
+uses it in one of two ways.
+
+With the mixture model of [](outliers.md), each axis has variance
+$\sigma^2(\gamma) + \sigma_{\mathrm{obs},n,d}^2$, the foreground's width plus that
+tracer's own error. The fitted $\sigma(\gamma)$ is then the width left once the errors are
+accounted for. It is one width shared by every axis, so it estimates the intrinsic
+width of the track only when the axes along the track are not much more precisely
+measured than the ones across it. A tracer with a large error is neither pulled hard onto the track nor
+called background for lying off it. This is a likelihood, so the errors are absolute.
+
+Without the mixture there is no width to separate from the error, so each position
+residual is divided by its error. Two parallel lines measured to 0.1 and 0.4 give a
+track at $0.4^{-2} / (0.1^{-2} + 0.4^{-2})$ of the way across, close to the more
+precise line. The weights are rescaled to a mean of 1, so the loss keeps its scale,
+and the result is a relative weighting and not a likelihood. Very unequal errors
+dominate it: one tracer with a tiny error gets nearly all the weight. The errors are
+scaled by each axis's spread, so a uniform error still weights the axes differently
+when their spreads differ.
+
+The errors enter only the final, joint phase of training. The MST and SOM orderers
+accept them, check them and carry them on the result, but do not use them yet, and
+neither does the velocity-alignment term, so errors on the velocities are not used.
+The errors are taken as independent and Gaussian on each
+axis. A correlated error would need a covariance for each tracer.
+
 ## Why repeated samples are passed as rows
 
 A bootstrap resample can be written as integer weights.

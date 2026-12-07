@@ -28,6 +28,7 @@ def default_pipeline(
     *,
     metadata: StateMetadata | None = None,
     weights: Float[Array, " n_obs"] | None = None,
+    position_errors: VectorComponents | None = None,
     n_prototypes: int = 15,
     **som_kwargs: object,
 ) -> AbstractResult:
@@ -75,6 +76,10 @@ def default_pipeline(
         Phase-space tracers, as for :func:`~phasecurvefit.order`.
     metadata
         Passed through to both stages.
+    position_errors
+        Per-tracer 1-sigma position errors, a dict with the positions' keys.
+        Neither stage uses them yet; both carry them on the result, where
+        :func:`~phasecurvefit.nn.train_autoencoder` reads them.
     weights
         Per-tracer weights, passed through to both stages: the SOM fits with
         them and the MST carries them on its result.
@@ -122,7 +127,13 @@ def default_pipeline(
         on_disconnected="connect",
         nan_policy="omit",
     )
-    mst_result = mst.order(positions, velocities, metadata=metadata, weights=weights)
+    mst_result = mst.order(
+        positions,
+        velocities,
+        metadata=metadata,
+        weights=weights,
+        position_errors=position_errors,
+    )
     try:
         n_visited = int(mst_result.n_visited)
     except jax.errors.ConcretizationTypeError:
@@ -137,5 +148,10 @@ def default_pipeline(
     som_kwargs.setdefault("nan_policy", "omit")
     som = SOMOrderer(n_prototypes=n_prototypes, **som_kwargs)  # type: ignore[arg-type]  # SOMOrderer validates its own keywords
     return som.order(
-        positions, velocities, metadata=metadata, init=mst_result, weights=weights
+        positions,
+        velocities,
+        metadata=metadata,
+        init=mst_result,
+        weights=weights,
+        position_errors=position_errors,
     )
