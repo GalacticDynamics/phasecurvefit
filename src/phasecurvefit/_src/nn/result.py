@@ -114,7 +114,7 @@ class AutoencoderResult(AbstractResult):
 
         Returns
         -------
-        positions, velocities : ArrayComponents
+        positions, velocities : VectorComponents
             The decoded track and the velocity along it, in physical units.
             The positions equal ``self(gamma)``.
 
@@ -182,8 +182,7 @@ class AutoencoderResult(AbstractResult):
         Raises
         ------
         ValueError
-            If the decoder has no coupling (a position-only decoder, or a
-            phase-space decoder built with ``coupling=None``).
+            If the decoder has no coupling (position-only, or ``coupling=None``).
 
         """
         coupling = getattr(self.model.decoder, "coupling", None)

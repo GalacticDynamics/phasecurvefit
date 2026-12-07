@@ -100,7 +100,7 @@ class AbstractAutoencoder(ReprMixin, eqx.Module):
 
         Returns
         -------
-        positions, velocities : ArrayComponents
+        positions, velocities : VectorComponents
             Reconstructed dicts of positions and velocities.
 
         Raises
@@ -142,7 +142,8 @@ class AbstractAutoencoder(ReprMixin, eqx.Module):
 
         Both directions are taken in physical Cartesian space, not in the
         standardized coordinates the networks see. Zero-length vectors count as
-        a right angle.
+        a right angle. A position-only decoder or a running mean has no tangent,
+        so it raises.
 
         Parameters
         ----------
@@ -158,8 +159,7 @@ class AbstractAutoencoder(ReprMixin, eqx.Module):
         Raises
         ------
         TypeError
-            If the decoder is not an `AbstractPhaseSpaceTrackNet`: a
-            position-only decoder, or a running mean, has no tangent.
+            If the decoder is not an `AbstractPhaseSpaceTrackNet`.
 
         """
         # Stricter than `decode_phase_space`, which only needs a `phase_space`
