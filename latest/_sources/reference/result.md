@@ -51,7 +51,7 @@ return an {class}`~phasecurvefit.nn.AutoencoderResult`. It has `positions`,
 
 | Field | Contents |
 |---|---|
-| `indices` | the indices of the samples whose membership probability is at least `member_threshold`, sorted by $\gamma$; shorter than the number of samples when any are rejected, and never padded with `-1` |
+| `indices` | the indices of the samples whose membership probability is at least `member_threshold`, sorted by $\gamma$, padded with `-1` to one entry per sample so that its shape does not depend on the data; `indices[indices >= 0]` drops the padding outside `jit` |
 | `gamma` | $\gamma$ for every sample |
 | `membership_prob` | the encoder's membership probability for every sample |
 | `model` | the trained network |

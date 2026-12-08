@@ -627,7 +627,7 @@ return an <a class="reference internal" href="api.html#phasecurvefit.nn.Autoenco
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">indices</span></code></p></td>
-<td><p>the indices of the samples whose membership probability is at least <code class="docutils literal notranslate"><span class="pre">member_threshold</span></code>, sorted by <span class="math notranslate nohighlight">\(\gamma\)</span>; shorter than the number of samples when any are rejected, and never padded with <code class="docutils literal notranslate"><span class="pre">-1</span></code></p></td>
+<td><p>the indices of the samples whose membership probability is at least <code class="docutils literal notranslate"><span class="pre">member_threshold</span></code>, sorted by <span class="math notranslate nohighlight">\(\gamma\)</span>, padded with <code class="docutils literal notranslate"><span class="pre">-1</span></code> to one entry per sample so that its shape does not depend on the data; <code class="docutils literal notranslate"><span class="pre">indices[indices</span> <span class="pre">&gt;=</span> <span class="pre">0]</span></code> drops the padding outside <code class="docutils literal notranslate"><span class="pre">jit</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">gamma</span></code></p></td>
 <td><p><span class="math notranslate nohighlight">\(\gamma\)</span> for every sample</p></td>

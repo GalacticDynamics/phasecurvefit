@@ -565,7 +565,9 @@ epoch.</p>
 <p>By default <code class="docutils literal notranslate"><span class="pre">fit_track</span></code> leaves out of the ordering the samples its outlier mixture
 calls background, so the track does not bend out to interlopers at its ends
 (<a class="reference internal" href="../explanation/autoencoder.html"><span class="std std-doc">The autoencoder</span></a> explains how). Left-out samples have <code class="docutils literal notranslate"><span class="pre">-1</span></code> in
-<code class="docutils literal notranslate"><span class="pre">ordering.indices</span></code>. Pass <code class="docutils literal notranslate"><span class="pre">outlier_mixture=None</span></code> to keep every sample in the ordering:</p>
+<code class="docutils literal notranslate"><span class="pre">ordering.indices</span></code>. The fitted <code class="docutils literal notranslate"><span class="pre">result.indices</span></code> lists the members (probability at or
+above the threshold) in order of <span class="math notranslate nohighlight">\(\gamma\)</span>, padded with <code class="docutils literal notranslate"><span class="pre">-1</span></code> to one entry per sample.
+Pass <code class="docutils literal notranslate"><span class="pre">outlier_mixture=None</span></code> to keep every sample in the ordering:</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">ordering</span><span class="p">,</span> <span class="n">result</span><span class="p">,</span> <span class="n">losses</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">fit_track</span><span class="p">(</span>
@@ -623,7 +625,7 @@ samples thin out at each end:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<img alt="../_images/9e6d677c354e3e488796daf4c8928eee68a865bc5aeb74369945babbd6dffd14.png" src="../_images/9e6d677c354e3e488796daf4c8928eee68a865bc5aeb74369945babbd6dffd14.png" />
+<img alt="../_images/992e8458eefc9b4a137c20742ec467a538bbc299fd736c05fe69f62941392f3a.png" src="../_images/992e8458eefc9b4a137c20742ec467a538bbc299fd736c05fe69f62941392f3a.png" />
 </div>
 </div>
 <p>Training runs in three phases with different objectives, so compare <code class="docutils literal notranslate"><span class="pre">losses</span></code> only
