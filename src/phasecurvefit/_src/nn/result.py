@@ -473,6 +473,14 @@ def _decode_track(
 
     A running mean can leave gaps, so the finite points come first and the last
     of them is repeated after: padding that adds no length.
+
+    Gradients: the points the decoder cannot decode are dropped, but the
+    backward pass still reaches the decoder at them with a zero cotangent. That
+    is harmless if the decoder's slope there is 0 (the running mean returns a
+    constant NaN), but a decoder that is NaN because of an operation such as a
+    ``sqrt`` of a negative number has a NaN slope, and 0 * NaN is NaN. A decoder
+    that is to be differentiated through must keep its slope finite where it
+    returns NaN, for example with a double ``jnp.where`` inside the decoder.
     """
     grid = jnp.linspace(lo, hi, _GRID)
     raw = _magnitudes(model.decode(grid), keys)
