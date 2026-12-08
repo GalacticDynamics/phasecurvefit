@@ -68,7 +68,7 @@ def physical_scales(normalizer: AbstractNormalizer, n_dims: int, /) -> PhysicalS
     """Read the affine scales off ``normalizer.inverse_transform``.
 
     The map is evaluated at zeros and at ones, so any affine normalizer works.
-    Call it eagerly (outside ``jit``): it returns concrete arrays.
+    It runs the same under ``jit``: the scales are arrays computed from constants.
 
     Raises
     ------

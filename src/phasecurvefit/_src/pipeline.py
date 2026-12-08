@@ -374,7 +374,7 @@ def bootstrap_track(
     key_ref, *keys = jr.split(key, n_samples + 1)
     reference = fit(positions, velocities, weights, position_errors, key_ref)
     members = []
-    # ponytail: a Python loop, since fit_track isn't vmappable (host-side track_range).
+    # ponytail: a Python loop; each iteration is a whole fit_track.
     for k in keys:
         key_draw, key_fit = jr.split(k)
         idx = jr.randint(key_draw, (n,), 0, n)

@@ -424,7 +424,8 @@ def posterior_membership(
                           + (1 - \pi_n) \, \rho_{\mathrm{bg}}}
 
     Here $\sigma(\gamma_n)$ is the fitted width, capped at the ceiling training
-    ended with (the ``stop`` of ``sigma_ceiling``), so the posterior uses the
+    ended with (``sigma_ceiling`` at the last epoch: its ``stop``, or its
+    ``start`` for a single epoch), so the posterior uses the
     same width as the last epoch of training.
 
     Requires a model trained with `MixtureMembershipConfig` (so that
@@ -578,9 +579,9 @@ class _PhysicalFrame(eqx.Module):
     where the offset $q_{\rm loc}$ drops out, so only ``q_scale`` is stored.
 
     The fields are plain arrays, so the frame can cross the ``jit`` boundary of
-    the training loop. The normalizer object is stripped from the model there,
-    because it compares by identity, so a new one for each call would miss the jit
-    cache.
+    the training loop. The normalizer object is stripped from the model there:
+    its statistics are not trainable, and a normalizer that is not a pytree
+    compares by identity, so a new one for each call would miss the jit cache.
 
     `from_normalizer` assumes that the normalizer is affine in each component, and
     checks it on a third probe row. A normalizer that is not affine raises a
@@ -684,7 +685,7 @@ def _mixture_decoder_loss(
     *,
     lambda_p: FLikeSz0,
     lambda_velocity: float,
-    log_bg_density: float,
+    log_bg_density: FSz0 | float,
     sigma_ceil: FSz0,
     rampup: FSz0,
     frame: _PhysicalFrame,
@@ -810,7 +811,7 @@ def compute_decoder_loss(
     member_threshold: float,
     key: PRNGKeyArray,
     membership: MixtureMembershipConfig | None = None,
-    log_bg_density: float = 0.0,
+    log_bg_density: FSz0 | float = 0.0,
     sigma_ceil: FSz0 | float = 1.0,
     rampup: FSz0 | float = 1.0,
     frame: _PhysicalFrame | None = None,
@@ -1282,7 +1283,7 @@ def train_ordering_and_track_net(
     # field.  This must happen *before* `filter_spec` is built, since a
     # boolean-pytree filter has to match the model's structure exactly.
     membership = config.membership
-    log_bg_density = 0.0
+    log_bg_density: FSz0 | float = 0.0
     if membership is not None:
         if model.width is None:
             key, wkey = jr.split(key)
@@ -1293,9 +1294,23 @@ def train_ordering_and_track_net(
                 is_leaf=lambda x: x is None,
             )
         D = all_ws.shape[1] // 2
-        log_bg_density = float(
-            jnp.log(membership.resolve_background_density(all_ws[:, :D]))
-        )
+        log_bg_density = jnp.log(membership.resolve_background_density(all_ws[:, :D]))
+
+    # A phase-space decoder also fits velocities and, with a coupling, measures
+    # angles in physical directions. Those need the normalizer's scales, read
+    # here because the normalizer is removed below. q-only decoders get none of
+    # these keywords, so their training step is unchanged.
+    step_kw, trainer_kw = _phase_space_train_kw(
+        model.decoder, model.normalizer, all_ws.shape[1] // 2, config.lambda_v
+    )
+
+    # The normalizer is held out of the jitted training loop, where its
+    # statistics would be extra arrays to train or to hash. Training
+    # works on normalized data, and the loss needs only the `frame` of arrays
+    # built from the normalizer; the normalizer itself is put back afterwards.
+    normalizer = model.normalizer
+    frame = _PhysicalFrame.from_normalizer(normalizer)
+    model = eqx.tree_at(lambda m: m.normalizer, model, None)
 
     # Model surgery: decide which parts of the model are trainable.
     # ``None`` means: freeze when fitting the mixture (see the config field).
@@ -1336,22 +1351,6 @@ def train_ordering_and_track_net(
         pad_value=1,
     )
 
-    # A phase-space decoder also fits velocities and, with a coupling, measures
-    # angles in physical directions. Those need the normalizer's scales, read
-    # here because the normalizer is removed below. q-only decoders get none of
-    # these keywords, so their training step is unchanged.
-    step_kw, trainer_kw = _phase_space_train_kw(
-        model.decoder, model.normalizer, all_ws.shape[1] // 2, config.lambda_v
-    )
-
-    # The normalizer is a plain object that compares by identity, so inside
-    # the jitted training loop it would make every call a cache miss. Training
-    # works on normalized data, and the loss needs only the `frame` of arrays
-    # built from the normalizer; the normalizer itself is put back afterwards.
-    normalizer = model.normalizer
-    frame = _PhysicalFrame.from_normalizer(normalizer)
-    model = eqx.tree_at(lambda m: m.normalizer, model, None)
-
     trainer = PathAutoencoderTrainer(
         make_step=eqx.Partial(
             eqx_step,
@@ -1389,10 +1388,11 @@ def train_ordering_and_track_net(
         # Keep the width training ended with. Above the ceiling the width net
         # gets no gradient, so its raw output can be wider than any width the
         # fit used; `posterior_membership` must not see that.
+        # That is the last value of `sigma_ceiling`: ``stop``, or ``start`` for a
+        # single epoch. It is stored as a static float, so it must not be a traced
+        # value, which an evaluation of `sigma_ceiling` would be under ``jit``.
         start, stop = membership.sigma_ceiling
-        final = float(
-            sigma_ceiling(config.n_epochs - 1, config.n_epochs, start=start, stop=stop)
-        )
+        final = start if config.n_epochs <= 1 else stop
         width = cast("WidthNet", model.width)
         model = eqx.tree_at(lambda m: m.width, model, _with_sigma_max(width, final))
 
@@ -1510,7 +1510,9 @@ def train_autoencoder(
     Returns
     -------
     result : AutoencoderResult
-        Result containing the fully trained autoencoder and ordering data.
+        Result containing the fully trained autoencoder and ordering data. Its
+        ``indices`` hold the members by increasing gamma, padded with ``-1`` to
+        one entry per tracer.
     opt_states : dict[str, optax.OptState]
         Dictionary with 'encoder', 'decoder' and 'both' optimizer states.
     losses : Array, shape (n_epochs_encoder + n_epochs_decoder + n_epochs_both,)

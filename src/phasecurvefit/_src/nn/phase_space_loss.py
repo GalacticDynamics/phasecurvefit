@@ -96,7 +96,7 @@ def _phase_space_train_kw(
     Returns ``(step_kw, trainer_kw)``: ``lambda_v`` and the physical ``scales``
     for the loss, and the coupling's warm-up fraction for the trainer. Both are
     empty for a q-only decoder, so its training step is unchanged. Call it
-    eagerly, while the model still has its normalizer.
+    while the model still has its normalizer.
     """
     if not isinstance(decoder, AbstractPhaseSpaceTrackNet):
         return {}, {}
