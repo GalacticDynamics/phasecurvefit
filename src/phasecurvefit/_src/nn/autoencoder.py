@@ -63,6 +63,7 @@ from .trainer import EqxScanTrainer, PhaseConfig, eqx_step
 from phasecurvefit._src.checks import (
     _check_error_array,
     check_position_errors,
+    check_velocity_errors,
     check_weights,
     value_error_if,
 )
@@ -691,6 +692,7 @@ def _mixture_decoder_loss(
     lambda_v: FLikeSz0 = 1.0,
     scales: PhysicalScales | None = None,
     coupling_rampup: FSz0 | float = 1.0,
+    velocity_errors: Float[Array, " B D"] | None = None,
 ) -> FSz0:
     r"""Mixture-model loss: reconstruction, membership, and width, jointly.
 
@@ -751,7 +753,15 @@ def _mixture_decoder_loss(
     # A phase-space decoder replaces the tangent term below with its velocity
     # and coupling terms, averaged with the same gradient-stopped member mass.
     if isinstance(model.decoder, AbstractPhaseSpaceTrackNet):
-        sq_v, nlp = _phase_space_sample_terms(model.decoder, ws, gamma, scales, skey2)
+        sq_v, nlp = _phase_space_sample_terms(
+            model.decoder,
+            ws,
+            gamma,
+            scales,
+            skey2,
+            velocity_errors=velocity_errors,
+            lambda_v=lambda_v,
+        )
         ps_resp = jax.lax.stop_gradient(responsibility) * weights * mask
         ps_denom = jnp.sum(ps_resp)
 
@@ -807,6 +817,7 @@ def compute_decoder_loss(
     lambda_v: FLikeSz0 = 1.0,
     scales: PhysicalScales | None = None,
     coupling_rampup: FSz0 | float = 1.0,
+    velocity_errors: Float[Array, " B D"] | None = None,
 ) -> FSz0:
     r"""Compute the Phase 3 (joint encoder + decoder) loss.
 
@@ -874,6 +885,16 @@ def compute_decoder_loss(
     With ``membership=`` the position term is instead the mixture likelihood, and
     ``lambda_q`` does not apply.
 
+    Velocity errors
+    ---------------
+    ``velocity_errors`` are per-axis velocity errors in the normalised frame, for
+    a phase-space decoder only. ``lambda_v`` stands for an intrinsic velocity
+    width $\sigma_v^2 = 1 / (2 \lambda_v)$, and the errors add to it in
+    quadrature: each squared velocity residual is divided by
+    $1 + 2 \lambda_v e^2$ (see `_phase_space_sample_terms`). So zero error leaves
+    the loss as it was, and a poorly measured velocity weighs less, in both the
+    default and the mixture loss.
+
     """
     # Get phase-space q,p separation index
     if ws.shape[1] % 2 != 0:
@@ -906,6 +927,7 @@ def compute_decoder_loss(
             lambda_v=lambda_v,
             scales=scales,
             coupling_rampup=jnp.asarray(coupling_rampup, dtype=float),
+            velocity_errors=velocity_errors,
         )
 
     # Compute q_predict by w -encoder-> gamma -decoder-> q
@@ -946,7 +968,13 @@ def compute_decoder_loss(
                 jnp.square((ws[:, :D] - q_predict) / position_errors), axis=1
             )
             sq_v, nlp = _phase_space_sample_terms(
-                decoder, ws, gamma_predict, scales, skey2
+                decoder,
+                ws,
+                gamma_predict,
+                scales,
+                skey2,
+                velocity_errors=velocity_errors,
+                lambda_v=lambda_v,
             )
             loss = lambda_q * masked_mean(weights * sq_q, member_mask)
             loss = loss + lambda_v * masked_mean(weights * sq_v, member_mask)
@@ -1118,6 +1146,26 @@ def _resolve_position_errors(
     return position_errors * jnp.sqrt(jnp.where(mean_prec > 0, mean_prec, 1.0))
 
 
+def _decoder_loss_with_velocity_errors(
+    model: PathAutoencoder,
+    ws: Float[Array, " B TwoF"],
+    weights: Float[Array, " B"],
+    position_errors: Float[Array, " B D"],
+    velocity_errors: Float[Array, " B D"],
+    mask: Bool[Array, " B"],
+    /,
+    **kw: Any,
+) -> FSz0:
+    """`compute_decoder_loss` for a batch that carries velocity errors.
+
+    The trainer hands each batch's arrays to the loss positionally, so the
+    velocity errors travel with the batch and this puts them back by keyword.
+    """
+    return compute_decoder_loss(
+        model, ws, weights, position_errors, mask, velocity_errors=velocity_errors, **kw
+    )
+
+
 def train_ordering_and_track_net(
     model: PathAutoencoder,
     all_ws: Float[Array, "N TwoF"],
@@ -1127,6 +1175,7 @@ def train_ordering_and_track_net(
     *,
     weights: Float[Array, " N"] | None = None,
     position_errors: Float[Array, "N D"] | None = None,
+    velocity_errors: Float[Array, "N D"] | None = None,
     key: PRNGKeyArray,
 ) -> tuple[PathAutoencoder, optax.OptState, Float[Array, " {config.n_epochs}"]]:
     r"""Train encoder and decoder jointly: Phase 3 of autoencoder training.
@@ -1168,8 +1217,21 @@ def train_ordering_and_track_net(
         position residual by inverse variance, rescaled to the masked mean
         precision 1 so the loss scale holds: a relative weighting, not a
         likelihood. ``None`` (default) means no measurement error.
+    velocity_errors : Array, shape (N, D), optional
+        1-sigma velocity errors per axis, in the normalised frame, for a
+        phase-space decoder only. ``config.lambda_v`` stands for an intrinsic
+        velocity width $\sigma_v^2 = 1 / (2 \lambda_v)$ and the errors add to it
+        in quadrature, so each squared velocity residual is divided by
+        $1 + 2 \lambda_v e^2$: zero error changes nothing and a poorly measured
+        velocity weighs less, with or without ``config.membership``. ``None``
+        (default) means no measurement error.
     key : PRNGKeyArray
         Random key for shuffling and batching.
+
+    Raises
+    ------
+    ValueError
+        If ``velocity_errors`` is given for a decoder that has no velocity.
 
     Returns
     -------
@@ -1206,6 +1268,14 @@ def train_ordering_and_track_net(
     position_errors = _resolve_position_errors(
         position_errors, all_ws, mask, mixture=config.membership is not None
     )
+    if velocity_errors is not None:
+        if not isinstance(model.decoder, AbstractPhaseSpaceTrackNet):
+            msg = (
+                "velocity_errors need a phase-space decoder "
+                "(`PhaseSpaceTrackNet`): the decoder must predict a velocity."
+            )
+            raise ValueError(msg)
+        velocity_errors = jnp.asarray(velocity_errors).astype(all_ws.dtype)
 
     # Mixture-model membership is opt-in. When enabled the model must carry a
     # `WidthNet`, and the background density is fixed once, from the
@@ -1256,11 +1326,12 @@ def train_ordering_and_track_net(
     optimizer = config.optimizer
 
     # Preserve the original ``pad_value=1``; see `_pad_to_multiple`.
-    padded_mask, (padded_ws, padded_weights, padded_position_errors) = _pad_to_multiple(
+    padded_mask, padded_data = _pad_to_multiple(
         mask,
         all_ws,
         weights,
         position_errors,
+        *(() if velocity_errors is None else (velocity_errors,)),
         batch_size=config.batch_size,
         pad_value=1,
     )
@@ -1284,7 +1355,11 @@ def train_ordering_and_track_net(
     trainer = PathAutoencoderTrainer(
         make_step=eqx.Partial(
             eqx_step,
-            loss_fn=compute_decoder_loss,
+            loss_fn=(
+                compute_decoder_loss
+                if velocity_errors is None
+                else _decoder_loss_with_velocity_errors
+            ),
             optimizer=optimizer,
             lambda_q=config.lambda_q,
             member_threshold=config.member_threshold,
@@ -1301,7 +1376,7 @@ def train_ordering_and_track_net(
     )
     model, opt_state, epoch_losses = trainer.fit(
         model,
-        (padded_ws, padded_weights, padded_position_errors),
+        padded_data,
         padded_mask,
         config,
         key=key,
@@ -1358,6 +1433,7 @@ def train_autoencoder(
     chord: Float[Array, " N"] | None = None,
     weights: Float[Array, " N"] | None = None,
     position_errors: Float[Array, "N D"] | None = None,
+    velocity_errors: Float[Array, "N D"] | None = None,
     key: PRNGKeyArray,
 ) -> tuple[AutoencoderResult, dict[str, PyTree], Float[Array, " {config.n_epochs}"]]:
     r"""Train the PathAutoencoder in three phases.
@@ -1415,6 +1491,16 @@ def train_autoencoder(
         weight the position residual by inverse variance, as a relative
         weighting and not a likelihood. ``None`` (default) means no
         measurement error.
+    velocity_errors : Array, shape (N, D) | None, keyword-only
+        1-sigma measurement error of each tracer's velocity, per axis, in the
+        same normalised frame as ``all_ws`` (see
+        `StandardScalerNormalizer.transform_velocity_errors`); the ``OrderingResult``
+        overload takes a dict in the data's own units. Needs a phase-space
+        decoder (`PhaseSpaceTrackNet`), and only the joint phase uses them.
+        ``lambda_v`` stands for an intrinsic velocity width
+        $\sigma_v^2 = 1 / (2 \lambda_v)$ and the errors add to it in quadrature,
+        so a tracer with a poorly measured velocity weighs less and zero error
+        changes nothing. ``None`` (default) means no measurement error.
     config : TrainingConfig | None, optional
         Complete training configuration for all three phases.
         If `None` (default), uses default configuration.
@@ -1443,6 +1529,12 @@ def train_autoencoder(
     if position_errors is not None:
         position_errors = _check_error_array(
             position_errors, (all_ws.shape[0], all_ws.shape[1] // 2)
+        )
+    if velocity_errors is not None:
+        velocity_errors = _check_error_array(
+            velocity_errors,
+            (all_ws.shape[0], all_ws.shape[1] // 2),
+            "velocity_errors",
         )
 
     # Split the keys
@@ -1561,6 +1653,7 @@ def train_autoencoder(
         config=config.autoencoder_config(),
         weights=weights,
         position_errors=position_errors,
+        velocity_errors=velocity_errors,
         key=keys[4],
     )
 
@@ -1599,15 +1692,18 @@ def train_autoencoder(
     config: TrainingConfig | None = None,
     weights: Float[Array, " N"] | None = None,
     position_errors: VectorComponents | None = None,
+    velocity_errors: VectorComponents | None = None,
     key: PRNGKeyArray,
 ) -> tuple[AutoencoderResult, dict[str, PyTree], Float[Array, " {config.n_epochs}"]]:
-    # ``weights`` and ``position_errors`` override the result's own; see the
-    # array overloads. ``position_errors`` is a dict with the positions' keys,
-    # in their units.
+    # ``weights``, ``position_errors`` and ``velocity_errors`` override the
+    # result's own; see the array overloads. The errors are dicts with the
+    # positions' (velocities') keys, in their units.
     if weights is None:
         weights = walk_results.weights
     if position_errors is None:
         position_errors = walk_results.position_errors
+    if velocity_errors is None:
+        velocity_errors = walk_results.velocity_errors
     # Transform walk results using the model's normalizer
     qs, ps = model.normalizer.transform(walk_results.positions, walk_results.velocities)
     ws = jnp.concat([qs, ps], axis=1)
@@ -1618,6 +1714,11 @@ def train_autoencoder(
         check_position_errors(position_errors, walk_results.positions)
         kw["position_errors"] = model.normalizer.transform_position_errors(
             position_errors
+        )
+    if velocity_errors is not None:
+        check_velocity_errors(velocity_errors, walk_results.velocities)
+        kw["velocity_errors"] = model.normalizer.transform_velocity_errors(
+            velocity_errors
         )
 
     # Train the model

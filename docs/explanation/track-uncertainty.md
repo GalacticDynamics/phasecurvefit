@@ -129,10 +129,24 @@ scaled by each axis's spread, so a uniform error still weights the axes differen
 when their spreads differ.
 
 The errors enter only the final, joint phase of training. The MST and SOM orderers
-accept them, check them and carry them on the result, but do not use them yet, and
-neither does the velocity-alignment term, so errors on the velocities are not used.
+accept them, check them and carry them on the result, but do not use them yet.
 The errors are taken as independent and Gaussian on each
 axis. A correlated error would need a covariance for each tracer.
+
+### Velocity errors
+
+A phase-space fit (see [](autoencoder.md)) also takes `velocity_errors`, a 1σ error
+per axis for each tracer's velocity. The velocity weight `lambda_v` stands for an
+intrinsic velocity width: the term $\lambda_v \lVert\Delta v\rVert^2$ is a Gaussian
+with variance $\sigma_v^2 = 1 / (2 \lambda_v)$ on each component. A measurement error
+adds to that variance, $\sigma_v^2 + e^2$, so each squared residual is divided by
+$1 + 2 \lambda_v e^2$, in normalized units. A zero error leaves the loss as it was, an
+error well below $\sigma_v$ changes little, and an error well above it drops the
+tracer's velocity from the fit. It works the same with and without the mixture model.
+The width $\sigma_v$ is one constant for every axis and every $\gamma$, set by
+`lambda_v`; fitting it as a function of $\gamma$ is a planned extension. The
+velocity-alignment term of a position-only decoder uses only the direction of the
+velocity and does not use velocity errors, so they need a phase-space decoder.
 
 ## Why repeated samples are passed as rows
 

@@ -265,3 +265,54 @@ def test_crossing_arms_report():
     print(f"crossing arms, median |gamma - truth| of overlapping stars: {errors}")  # noqa: T201
     assert np.isfinite(errors["q_only"])
     assert np.isfinite(errors["phase_space"])
+
+
+def test_velocity_errors_downweight_corrupted_velocities():
+    """Large errors on corrupted velocities keep them from bending the fit.
+
+    A fifth of the stars get a velocity offset of 3 (the speed is about 1.5)
+    and a large error. Fitted blind, the decoded velocity of the other stars is
+    pulled off the truth; given the errors it is not. Measured: the mean absolute
+    error of the clean stars, in standardized units, is 0.027 blind and 0.011
+    with the errors (0.05 on the clean stars, 5 on the others).
+    """
+    q, v, _ = _drifting_arc(0.0)
+    bad = np.arange(N) % 5 == 0
+    v_bad = v.copy()
+    v_bad[bad, 0] += 3.0
+    pos, vel = _dicts(q, v_bad)
+    norm = pcf.nn.StandardScalerNormalizer(pos, vel)
+    qs, ps = norm.transform(pos, vel)
+    ws = jnp.concat([qs, ps], axis=1)
+    _, truth = norm.transform(*_dicts(q, v))
+    sigma = jnp.where(jnp.asarray(bad), 5.0, 0.05)
+    errors = norm.transform_velocity_errors({"x": sigma, "y": sigma})
+
+    def clean_error(velocity_errors):
+        kq, kv, kae, ktrain = jr.split(jr.key(0), 4)
+        decoder = pcf.nn.PhaseSpaceTrackNet(
+            q=pcf.nn.TrackNet(out_size=2, width_size=32, depth=2, key=kq),
+            v=pcf.nn.TrackNet(out_size=2, width_size=32, depth=2, key=kv),
+            coupling=None,
+        )
+        model = pcf.nn.PathAutoencoder.make(
+            norm, gamma_range=(0.0, 1.0), decoder=decoder, key=kae
+        )
+        result, _, _ = pcf.nn.train_autoencoder(
+            model,
+            ws,
+            jnp.arange(N),
+            config=CONFIG,
+            velocity_errors=velocity_errors,
+            key=ktrain,
+        )
+        gamma = _star_gamma(result)
+        _, v_pred = result.phase_space(gamma)
+        v_pred = jnp.stack([v_pred["x"], v_pred["y"]], axis=1)
+        v_norm = (v_pred - norm.p_mean) / norm.p_std
+        return float(np.abs(np.asarray(v_norm - truth))[~bad].mean())
+
+    blind = clean_error(None)
+    informed = clean_error(errors)
+    assert informed < 0.6 * blind  # measured 0.40
+    assert informed < 0.02  # measured 0.011

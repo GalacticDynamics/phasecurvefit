@@ -4,6 +4,7 @@ __all__: tuple[str, ...] = (
     "check_matching_keys",
     "check_nan_policy",
     "check_position_errors",
+    "check_velocity_errors",
     "check_velocities",
     "check_weights",
     "value_error_if",
@@ -140,54 +141,77 @@ def check_position_errors(
     positivity check is a run-time check on the returned values, so use what this
     returns.
     """
+    return _check_errors(errors, positions, "position_errors")
+
+
+def check_velocity_errors(
+    errors: Mapping[str, object] | None, velocities: Mapping[str, object], /
+) -> dict[str, Any] | None:
+    """Validate raw per-tracer velocity errors against the velocities.
+
+    The same checks as `check_position_errors`, against the velocities' keys,
+    shapes and units.
+    """
+    return _check_errors(errors, velocities, "velocity_errors")
+
+
+def _check_errors(
+    errors: Mapping[str, object] | None, ref: Mapping[str, object], name: str, /
+) -> dict[str, Any] | None:
+    """Validate per-tracer errors ``name`` against the data ``ref`` they belong to."""
     if errors is None:
         return None
-    if set(errors) != set(positions):
+    if set(errors) != set(ref):
         msg = (
-            "position_errors needs the same keys as the positions: "
-            f"{sorted(positions)}, got {sorted(errors)}."
+            f"{name} needs the same keys as the {_DATA_NAME[name]}: "
+            f"{sorted(ref)}, got {sorted(errors)}."
         )
         raise ValueError(msg)
     checked: dict[str, Any] = {}
     for key, err in errors.items():
-        if hasattr(positions[key], "unit") != hasattr(err, "unit"):
+        if hasattr(ref[key], "unit") != hasattr(err, "unit"):
             msg = (
-                f"position_errors[{key!r}] must be a Quantity exactly when the "
-                "positions are, so that its units are known."
+                f"{name}[{key!r}] must be a Quantity exactly when the "
+                f"{_DATA_NAME[name]} are, so that its units are known."
             )
             raise ValueError(msg)
         leaves = jax.tree.leaves(err)
         if len(leaves) != 1:
             msg = (
-                f"position_errors[{key!r}] must be one array (or Quantity) with "
+                f"{name}[{key!r}] must be one array (or Quantity) with "
                 "an error per tracer."
             )
             raise ValueError(msg)
         (leaf,) = leaves
-        n = jnp.shape(jax.tree.leaves(positions[key])[0])
+        n = jnp.shape(jax.tree.leaves(ref[key])[0])
         if jnp.shape(leaf) != n:
             msg = (
-                f"position_errors[{key!r}] must have shape {n}, one error per "
+                f"{name}[{key!r}] must have shape {n}, one error per "
                 f"tracer; got {jnp.shape(leaf)}."
             )
             raise ValueError(msg)
-        leaf = _require_positive(leaf)
+        leaf = _require_positive(leaf, name)
         checked[key] = jax.tree.map(lambda _, new=leaf: new, err)
     return checked
 
 
-def _require_positive[T](errors: T, /) -> T:
+_DATA_NAME = {"position_errors": "positions", "velocity_errors": "velocities"}
+
+
+def _require_positive[T](errors: T, name: str = "position_errors", /) -> T:
     """Raise unless every error is finite and positive (run-time check under jit)."""
     e = jnp.asarray(errors)
     return value_error_if(
         errors,
         ~jnp.all(jnp.isfinite(e) & (e > 0)),
-        "position_errors must be finite and positive.",
+        f"{name} must be finite and positive.",
     )
 
 
-def _check_error_array(errors: object, shape: tuple[int, int], /) -> jax.Array:
-    """Validate per-observation position errors and return them as a float array.
+def _check_error_array(
+    errors: object, shape: tuple[int, int], name: str = "position_errors", /
+) -> jax.Array:
+    """Validate per-observation errors ``name`` and return them as a float array.
 
     ``errors`` must have shape ``(n_obs, n_dims)`` and be finite and strictly
     positive: they are 1-sigma measurement errors, and a zero would make the
@@ -196,8 +220,8 @@ def _check_error_array(errors: object, shape: tuple[int, int], /) -> jax.Array:
     e = jnp.asarray(errors)
     if e.shape != shape:
         msg = (
-            f"position_errors must have shape {shape}, one error per observation "
-            f"and position component; got {e.shape}."
+            f"{name} must have shape {shape}, one error per observation "
+            f"and component; got {e.shape}."
         )
         raise ValueError(msg)
-    return _require_positive(e.astype(jnp.result_type(e.dtype, float)))
+    return _require_positive(e.astype(jnp.result_type(e.dtype, float)), name)

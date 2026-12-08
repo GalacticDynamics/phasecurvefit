@@ -49,6 +49,7 @@ from phasecurvefit._src.algorithm import StateMetadata
 from phasecurvefit._src.checks import (
     check_matching_keys,
     check_position_errors,
+    check_velocity_errors,
     check_weights,
 )
 from phasecurvefit._src.custom_types import FSz0, FSzN, VectorComponents
@@ -163,6 +164,7 @@ class RidgeOrderer(AbstractOrderer):
         init: AbstractResult | None = None,  # noqa: ARG002
         weights: FSzN | None = None,
         position_errors: VectorComponents | None = None,
+        velocity_errors: VectorComponents | None = None,
     ) -> OrderingResult:
         """Order samples along the ridge of their weighted density.
 
@@ -191,6 +193,7 @@ class RidgeOrderer(AbstractOrderer):
         if weights is not None:
             weights = check_weights(weights, n)
         position_errors = check_position_errors(position_errors, positions)
+        velocity_errors = check_velocity_errors(velocity_errors, velocities)
         w = np.ones(n) if weights is None else np.asarray(weights, dtype=float)
         opts: _RidgeOpts = {"k": self.k, "core": self.core, "trim": self.trim}
 
@@ -220,6 +223,7 @@ class RidgeOrderer(AbstractOrderer):
             chord=jnp.asarray(chord),
             weights=weights,
             position_errors=position_errors,
+            velocity_errors=velocity_errors,
             velocity_aware=False,
         )
 

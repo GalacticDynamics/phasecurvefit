@@ -47,6 +47,19 @@ class AbstractNormalizer(ReprMixin, metaclass=abc.ABCMeta):
         )
         raise NotImplementedError(msg)
 
+    def transform_velocity_errors(
+        self, errors: VectorComponents
+    ) -> Float[Array, "N D"]:
+        """Rescale velocity errors to the normalized frame (no centering).
+
+        Not abstract, for the same reason as `transform_position_errors`.
+        """
+        msg = (
+            f"{type(self).__name__} does not support velocity errors; "
+            "implement `transform_velocity_errors`."
+        )
+        raise NotImplementedError(msg)
+
     @abc.abstractmethod
     def inverse_transform(
         self, qs: Float[Array, "N D"], ps: Float[Array, "N D"]
@@ -139,6 +152,13 @@ class StandardScalerNormalizer(AbstractNormalizer):
     ) -> Float[Array, "N D"]:
         """Divide position errors by the per-component scale: they don't shift."""
         return jnp.stack([errors[k] for k in self.q_comps], axis=1) / self.q_std
+
+    @plum.dispatch
+    def transform_velocity_errors(
+        self, errors: VectorComponents
+    ) -> Float[Array, "N D"]:
+        """Divide velocity errors by the per-component scale: they don't shift."""
+        return jnp.stack([errors[k] for k in self.p_comps], axis=1) / self.p_std
 
     def inverse_transform(
         self, qs: Float[Array, "N D"], ps: Float[Array, "N D"]
