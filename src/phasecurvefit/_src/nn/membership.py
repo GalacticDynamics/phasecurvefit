@@ -588,8 +588,8 @@ def membership_responsibility(
         Squared residual $\lVert q_n - x_{\theta}(\gamma_n) \rVert^2$.
     sigma : Array, shape (N,)
         Track half-width at each star's $\gamma$.
-    log_bg_density : float
-        $\log \rho_{\mathrm{bg}}$.
+    log_bg_density : Array, shape () | float
+        $\log \rho_{\mathrm{bg}}$. A 0-d array (possibly traced) or a float.
     n_dims : int
         Spatial dimensionality $D$.
 
@@ -675,8 +675,9 @@ def mixture_membership_loss(
     mask : Array, shape (N,)
         True for real, usable stars; False for padding or ignorable rows. Only
         masked-in stars contribute.
-    log_bg_density : float
-        $\log \rho_{\mathrm{bg}}$; see `uniform_background_density`.
+    log_bg_density : Array, shape () | float
+        $\log \rho_{\mathrm{bg}}$, a float or a 0-d (possibly traced) array; see
+        `uniform_background_density`.
     rampup : Array, shape () | float, optional
         Membership ramp $w \in [0, 1]$ from `membership_rampup`. The effective
         membership is $\pi^{\mathrm{eff}} = 1 - w (1 - \pi)$, so ``w=0`` gives a
