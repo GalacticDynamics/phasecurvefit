@@ -517,6 +517,7 @@ document.write(`
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#track-the-velocity-as-well">Track the velocity as well</a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#choose-a-coupling">Choose a coupling</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#set-the-loss-weights">Set the loss weights</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#weight-by-the-velocity-errors">Weight by the velocity errors</a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#use-a-faster-training-free-track">Use a faster, training-free track</a></li>
@@ -622,7 +623,7 @@ samples thin out at each end:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<img alt="../_images/992e8458eefc9b4a137c20742ec467a538bbc299fd736c05fe69f62941392f3a.png" src="../_images/992e8458eefc9b4a137c20742ec467a538bbc299fd736c05fe69f62941392f3a.png" />
+<img alt="../_images/9e6d677c354e3e488796daf4c8928eee68a865bc5aeb74369945babbd6dffd14.png" src="../_images/9e6d677c354e3e488796daf4c8928eee68a865bc5aeb74369945babbd6dffd14.png" />
 </div>
 </div>
 <p>Training runs in three phases with different objectives, so compare <code class="docutils literal notranslate"><span class="pre">losses</span></code> only
@@ -808,6 +809,30 @@ above 10 after 1000 epochs (about 84 with a batch size of 32; the integration te
 checks it is above 10). A few epochs, as in the example above, leave the strength
 within a factor of two of its starting value everywhere.</p>
 </section>
+<section id="weight-by-the-velocity-errors">
+<h3>Weight by the velocity errors<a class="headerlink" href="#weight-by-the-velocity-errors" title="Link to this heading">#</a></h3>
+<p>If you know each tracer’s velocity error, pass it as <code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code>, a dict with the
+velocity keys holding the 1σ error of each tracer in the units of the velocities (for
+Quantities, any unit that converts to them). <code class="docutils literal notranslate"><span class="pre">lambda_v</span></code> stands for an intrinsic
+velocity width, <span class="math notranslate nohighlight">\(\sigma_v^2 = 1 / (2 \lambda_v)\)</span>, and the errors add to it in
+quadrature: each squared velocity residual is divided by <span class="math notranslate nohighlight">\(1 + 2 \lambda_v e^2\)</span>, with
+<span class="math notranslate nohighlight">\(e\)</span> in normalized units. So a zero error changes nothing, and a poorly measured
+velocity pulls less on the velocity track, with or without <code class="docutils literal notranslate"><span class="pre">membership=</span></code>. They combine
+with <code class="docutils literal notranslate"><span class="pre">position_errors</span></code>. <code class="docutils literal notranslate"><span class="pre">pcf.order</span></code> takes <code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code> too and puts them on its
+result, so <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.train_autoencoder" title="phasecurvefit.nn.train_autoencoder"><code class="xref py py-func docutils literal notranslate"><span class="pre">train_autoencoder()</span></code></a> finds them there. A decoder
+without a velocity raises an error if given them.</p>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">vel_err</span> <span class="o">=</span> <span class="p">{</span><span class="n">k</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">full_like</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">)</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">vel</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
+<span class="n">ordering_err</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">velocity_errors</span><span class="o">=</span><span class="n">vel_err</span><span class="p">)</span>
+<span class="n">result_err</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">train_autoencoder</span><span class="p">(</span>
+    <span class="n">autoencoder</span><span class="p">,</span> <span class="n">ordering_err</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+</section>
 </section>
 <section id="use-a-faster-training-free-track">
 <h2>Use a faster, training-free track<a class="headerlink" href="#use-a-faster-training-free-track" title="Link to this heading">#</a></h2>
@@ -875,6 +900,7 @@ when it is accurate enough.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#track-the-velocity-as-well">Track the velocity as well</a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#choose-a-coupling">Choose a coupling</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#set-the-loss-weights">Set the loss weights</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#weight-by-the-velocity-errors">Weight by the velocity errors</a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#use-a-faster-training-free-track">Use a faster, training-free track</a></li>

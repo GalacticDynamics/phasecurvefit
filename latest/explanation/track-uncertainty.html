@@ -511,7 +511,10 @@ document.write(`
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#methods-considered">Methods considered</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#measured-calibration">Measured calibration</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-bootstrap-misses">What the bootstrap misses</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#measurement-errors">Measurement errors</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#measurement-errors">Measurement errors</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#velocity-errors">Velocity errors</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#why-repeated-samples-are-passed-as-rows">Why repeated samples are passed as rows</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#references">References</a></li>
 </ul>
@@ -717,10 +720,24 @@ dominate it: one tracer with a tiny error gets nearly all the weight. The errors
 scaled by each axis’s spread, so a uniform error still weights the axes differently
 when their spreads differ.</p>
 <p>The errors enter only the final, joint phase of training. The MST and SOM orderers
-accept them, check them and carry them on the result, but do not use them yet, and
-neither does the velocity-alignment term, so errors on the velocities are not used.
+accept them, check them and carry them on the result, but do not use them yet.
 The errors are taken as independent and Gaussian on each
 axis. A correlated error would need a covariance for each tracer.</p>
+<section id="velocity-errors">
+<h3>Velocity errors<a class="headerlink" href="#velocity-errors" title="Link to this heading">#</a></h3>
+<p>A phase-space fit (see <a class="reference internal" href="autoencoder.html"><span class="std std-doc">The autoencoder</span></a>) also takes <code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code>, a 1σ error
+per axis for each tracer’s velocity. The velocity weight <code class="docutils literal notranslate"><span class="pre">lambda_v</span></code> stands for an
+intrinsic velocity width: the term <span class="math notranslate nohighlight">\(\lambda_v \lVert\Delta v\rVert^2\)</span> is a Gaussian
+with variance <span class="math notranslate nohighlight">\(\sigma_v^2 = 1 / (2 \lambda_v)\)</span> on each component. A measurement error
+adds to that variance, <span class="math notranslate nohighlight">\(\sigma_v^2 + e^2\)</span>, so each squared residual is divided by
+<span class="math notranslate nohighlight">\(1 + 2 \lambda_v e^2\)</span>, in normalized units. A zero error leaves the loss as it was, an
+error well below <span class="math notranslate nohighlight">\(\sigma_v\)</span> changes little, and an error well above it drops the
+tracer’s velocity from the fit. It works the same with and without the mixture model.
+The width <span class="math notranslate nohighlight">\(\sigma_v\)</span> is one constant for every axis and every <span class="math notranslate nohighlight">\(\gamma\)</span>, set by
+<code class="docutils literal notranslate"><span class="pre">lambda_v</span></code>; fitting it as a function of <span class="math notranslate nohighlight">\(\gamma\)</span> is a planned extension. The
+velocity-alignment term of a position-only decoder uses only the direction of the
+velocity and does not use velocity errors, so they need a phase-space decoder.</p>
+</section>
 </section>
 <section id="why-repeated-samples-are-passed-as-rows">
 <h2>Why repeated samples are passed as rows<a class="headerlink" href="#why-repeated-samples-are-passed-as-rows" title="Link to this heading">#</a></h2>
@@ -806,7 +823,10 @@ for Bayesian Uncertainty in Deep Learning.” NeurIPS.
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#methods-considered">Methods considered</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#measured-calibration">Measured calibration</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-bootstrap-misses">What the bootstrap misses</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#measurement-errors">Measurement errors</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#measurement-errors">Measurement errors</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#velocity-errors">Velocity errors</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#why-repeated-samples-are-passed-as-rows">Why repeated samples are passed as rows</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#references">References</a></li>
 </ul>

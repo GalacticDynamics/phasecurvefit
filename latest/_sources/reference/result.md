@@ -15,6 +15,7 @@ local-flow walk returns `WalkLocalFlowResult`, a subclass with the same fields.
 | `backbone_size` | the number of valid leading vertices when `backbone` is padded to a fixed shape, as the MST does under `jit`; `None` when every vertex is valid |
 | `chord` | arc length along the curve for each sample, in input order, with `nan` for unvisited samples; all built-in orderers set it, and `None` means an orderer did not |
 | `position_errors` | the per-tracer 1σ position errors passed to `order()`, a dict with the positions' keys in the caller's units, or `None` when none were passed; no orderer uses them yet, and {func}`~phasecurvefit.nn.train_autoencoder` reads them from here |
+| `velocity_errors` | the per-tracer 1σ velocity errors passed to `order()`, a dict with the velocities' keys in the caller's units, or `None`; only a phase-space decoder uses them, and {func}`~phasecurvefit.nn.train_autoencoder` reads them from here |
 | `weights` | the per-sample weights passed to `order()`, in input order, or `None` when none were passed; {func}`~phasecurvefit.nn.train_autoencoder` reads them from here |
 | `velocity_aware` | whether the orderer's metric uses velocity |
 
