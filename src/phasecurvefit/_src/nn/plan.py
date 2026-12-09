@@ -3,9 +3,22 @@
 __all__: tuple[str, ...] = ("Plan",)
 
 import dataclasses
+import operator
 from typing import Any
 
 import equinox as eqx
+
+
+def _as_count(n: Any, /) -> int:
+    """Return ``n`` as a Python int; numpy integers pass, floats and bools do not."""
+    if isinstance(n, bool):
+        msg = f"an epoch count must be an int, got {n!r}."
+        raise TypeError(msg)
+    try:
+        return operator.index(n)
+    except TypeError:
+        msg = f"an epoch count must be a non-negative int, got {n!r}."
+        raise ValueError(msg) from None
 
 
 class Plan(eqx.Module):
@@ -30,14 +43,14 @@ class Plan(eqx.Module):
 
     """
 
-    encoder: int = eqx.field(static=True, default=800)
-    decoder: int = eqx.field(static=True, default=100)
-    joint: int = eqx.field(static=True, default=200)
+    encoder: int = eqx.field(static=True, default=800, converter=_as_count)
+    decoder: int = eqx.field(static=True, default=100, converter=_as_count)
+    joint: int = eqx.field(static=True, default=200, converter=_as_count)
 
     def __check_init__(self) -> None:
         for name in ("encoder", "decoder", "joint"):
             n = getattr(self, name)
-            if not isinstance(n, int) or n < 0:
+            if n < 0:
                 msg = f"Plan.{name} must be a non-negative int, got {n!r}."
                 raise ValueError(msg)
 

@@ -68,8 +68,9 @@ class TrainState(eqx.Module):
     """Everything autoencoder training carries from one epoch to the next.
 
     It has one pytree structure for its whole life, so it can be an argument or
-    a result of a jitted function and a ``lax`` carry. Build one with
-    `init_train_state`; advance it with `run_phase`.
+    a result of an ``eqx.filter_jit`` function (some leaves are functions, which
+    plain ``jax.jit`` refuses) and, once split with ``eqx.partition``, a ``lax``
+    carry. Build one with `init_train_state`; advance it with `run_phase`.
 
     Attributes
     ----------
@@ -237,6 +238,20 @@ def _check_ready(state: TrainState, phase: Phase, p: int, /) -> None:
             raise ValueError(msg)
 
 
+def _joint_opt(state: TrainState, config: TrainingConfig, /) -> Any:
+    """Return the joint optimizer state, fresh while the phase is unstarted.
+
+    It starts from the model the joint phase starts from, not the initial one (they
+    differ for an optimizer whose state copies the parameters).
+    """
+    bare = eqx.tree_at(lambda m: m.normalizer, state.model, None)
+    spec = _joint_filter_spec(
+        bare, config.membership, config.freeze_encoder_final_training
+    )
+    fresh = config.optimizer.init(eqx.filter(bare, spec))
+    return _where_tree(state.done[2] == 0, fresh, state.opt[2])
+
+
 def _build_phase(
     state: TrainState,
     all_ws: Array,
@@ -309,14 +324,14 @@ def _build_phase(
         density_key=jr.fold_in(key, _DENSITY_KEY),
     )
     bare = eqx.tree_at(lambda m: m.normalizer, model, None)
-    # The joint optimizer state starts from the model this phase starts from, not the
-    # initial one (they differ for an optimizer whose state copies the parameters).
-    spec = _joint_filter_spec(
-        bare, config.membership, config.freeze_encoder_final_training
+    return (
+        trainer,
+        data,
+        mask,
+        (bare, _joint_opt(state, config), carry_key),
+        jcfg,
+        normalizer,
     )
-    fresh = config.optimizer.init(eqx.filter(bare, spec))
-    opt = _where_tree(state.done[2] == 0, fresh, state.opt[2])
-    return trainer, data, mask, (bare, opt, carry_key), jcfg, normalizer
 
 
 def _advance(
