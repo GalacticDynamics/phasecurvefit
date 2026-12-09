@@ -14,6 +14,7 @@ from phasecurvefit._src.nn.autoencoder import (
     compute_decoder_loss,
     train_ordering_and_track_net,
 )
+from phasecurvefit._src.nn.track_net import train_track_net
 
 
 class TestOrderingNet:
@@ -209,7 +210,7 @@ class TestTrainingConfig:
         assert config.member_threshold == 0.5
         assert config.weight_by_density is False
         assert config.freeze_encoder_final_training is None
-        assert config.show_pbar is True
+        assert config.show_pbar is None  # a bar when eager, none when traced
 
     def test_custom_values(self):
         """Test custom configuration values."""
@@ -1572,3 +1573,68 @@ class TestVelocityAlignmentLoss:
 
         assert jnp.array_equal(frame.q_scale, norm.q_std)
         assert jnp.array_equal(frame.p_scale, norm.p_std)
+
+
+class TestPartialOrderingMask:
+    """A partial ordering's slots are not in tracer order.
+
+    ``indices`` has one entry per ordering slot. Slot ``i`` holds some tracer,
+    not tracer ``i``, so a mask over slots must be scattered to tracers before it
+    meets a per-tracer mask. Every earlier test ordered tracers ``0..k`` in
+    sequence, where slot and tracer agree.
+    """
+
+    N = 40
+    # Tracers 29, 28, ..., 10 in the first 20 slots; the other slots are padding.
+    INDICES = jnp.concat([jnp.arange(29, 9, -1), -jnp.ones(20, int)])
+
+    def test_visited_is_per_tracer(self):
+        """`OrderingResult.visited` flags tracers, not slots."""
+        ordered = jnp.zeros(self.N, bool).at[10:30].set(True)
+        result = pcf.orderers.OrderingResult(
+            positions={"x": jnp.arange(self.N, dtype=float)},
+            velocities={"x": jnp.ones(self.N)},
+            indices=self.INDICES,
+            gamma_range=(0.0, 1.0),
+        )
+        assert jnp.array_equal(result.visited, ordered)
+        assert int(result.n_visited) == 20
+        assert jnp.array_equal(result.ordering, self.INDICES[:20])
+
+    def test_decoder_trains_on_the_ordered_members(self, monkeypatch):
+        """The decoder mask is the members among the ordered tracers."""
+        t = jnp.linspace(0, 3, self.N)
+        pos = {"x": jnp.cos(t), "y": jnp.sin(t)}
+        vel = {"x": -jnp.sin(t), "y": jnp.cos(t)}
+        normalizer = pcf.nn.StandardScalerNormalizer(pos, vel)
+        model = pcf.nn.PathAutoencoder.make(
+            normalizer, gamma_range=(0.0, 1.0), key=jr.key(0)
+        )
+        qs, ps = normalizer.transform(pos, vel)
+        ws = jnp.concat([qs, ps], axis=1)
+
+        seen = {}
+        encode_all = ae_mod._encode_all
+
+        def spy_encode(*args):
+            out = encode_all(*args)
+            seen["prob"] = out[1]
+            return out
+
+        def spy_track(*args, **kw):
+            seen["mask"] = kw["mask"]
+            return train_track_net(*args, **kw)
+
+        monkeypatch.setattr(ae_mod, "_encode_all", spy_encode)
+        monkeypatch.setattr(ae_mod, "train_track_net", spy_track)
+        cfg = pcf.nn.TrainingConfig(
+            n_epochs_encoder=2, n_epochs_decoder=2, n_epochs_both=2, show_pbar=False
+        )
+        pcf.nn.train_autoencoder(model, ws, self.INDICES, config=cfg, key=jr.key(1))
+
+        members = seen["prob"] > cfg.member_threshold
+        ordered = jnp.zeros(self.N, bool).at[10:30].set(True)
+        assert jnp.array_equal(seen["mask"], members & ordered)
+        # This ordering tells slots from tracers: the per-slot mask the code used
+        # to apply keeps tracers 0..19, not the ordered 10..29.
+        assert not jnp.array_equal(self.INDICES >= 0, ordered)

@@ -430,8 +430,9 @@ def train_ordering_net(
         treated like two coincident tracers of weight 1. ``None`` (default)
         weighs every tracer equally.
     ordering_indices : Array, shape (N,)
-        Indices representing the ordering of tracers.  Unvisited tracers have
-        indices of -1.
+        Ordering indices from walk algorithm: one entry per ordering slot, holding
+        the index of the tracer visited there (valid indices are >= 0). Unused
+        slots, which come last, are -1; they are not tracers.
     config : OrderingTrainingConfig | None
         Training configuration. If None, uses default config. Its
         `arclength_alpha` (default 0.8) blends the targets towards cumulative
@@ -481,8 +482,10 @@ def train_ordering_net(
     last = jnp.maximum(n_ord - 1, 0)  # index of the last ordered tracer
 
     # Compute phase-space bounds for random sampling
-    ws_min = jnp.min(jnp.where(is_ordered[:, None], all_ws, jnp.inf), axis=0)
-    ws_max = jnp.max(jnp.where(is_ordered[:, None], all_ws, -jnp.inf), axis=0)
+    # Over the gathered rows: `is_ordered` is per ordering slot and `all_ws` is per
+    # tracer, so masking one with the other picks the wrong tracers.
+    ws_min = jnp.min(jnp.where(ordered_mask[:, None], ordered_ws, jnp.inf), axis=0)
+    ws_max = jnp.max(jnp.where(ordered_mask[:, None], ordered_ws, -jnp.inf), axis=0)
 
     # Edge case: if the curve is degenerate (e.g., 1D line), some dimensions
     # will have min=max. Expand bounds to avoid random samples landing on curve.

@@ -136,7 +136,7 @@ phase 3 both ([](../explanation/autoencoder.md)).
 |---|---|---|
 | `optimizer` | the library's default Optax optimizer | Optax optimizer for all phases |
 | `batch_size` | `100` | samples per batch |
-| `show_pbar` | `True` | show a progress bar |
+| `show_pbar` | `None` | show a progress bar: `None` shows one when run eagerly and none when traced; `True` or `False` force it |
 | `member_threshold` | `0.5` | membership probability above which a sample counts as a member |
 | `n_epochs_encoder` | `800` | phase 1 epochs |
 | `lambda_prob` | `1.0` | weight of the membership loss terms |
