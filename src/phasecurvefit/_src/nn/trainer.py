@@ -66,14 +66,15 @@ class PhaseConfig:
     show_pbar: bool | None = None
     """Show an epoch progress bar via `tqdm`.
 
-    ``None`` (the default) shows one when the fit runs eagerly and none when it
-    is traced (``jit``/``vmap``): a bar is a host callback, and the traced path
-    has none. ``True`` forces the bar even when traced; ``False`` never shows one.
+    ``None`` (the default) shows one when the fit runs eagerly and none when its
+    data or key is traced (``jit``/``vmap``): a bar is a host callback, and the
+    traced path has none. ``True`` forces the bar even when traced; ``False`` never
+    shows one.
     """
 
 
 def _resolve_pbar(show_pbar: bool | None, args: Any, /) -> bool:  # noqa: FBT001
-    """``None`` means a bar unless an input is traced."""
+    """``None`` means a bar unless the data or key (``args``) is traced."""
     if show_pbar is not None:
         return show_pbar
     return not any(isinstance(x, jax.core.Tracer) for x in jax.tree.leaves(args))

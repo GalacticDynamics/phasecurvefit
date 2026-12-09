@@ -155,27 +155,28 @@ def _subjaxprs(eqn):
                 yield x.jaxpr
 
 
-def _callbacks(jaxpr):
+def _callbacks(jaxpr, *, in_cond=False):
     """List the host callbacks in ``jaxpr`` that run on a successful call.
 
     ``eqx.error_if`` puts a ``pure_callback`` on the *failing* branch of a
-    ``cond``, which a call whose checks pass never takes, so those are not
-    counted: they are the ``pure_callback``s that Equinox's ``_errors.py``
-    created. Any ``debug_callback`` or ``io_callback``, and a ``pure_callback``
-    from anywhere else, is counted. Under ``vmap`` the branch is still never
-    taken on a passing call: Equinox reduces a batched predicate to one scalar
-    (``unvmap_any``) first, so the ``cond`` is not turned into a ``select``.
+    ``cond``, which a call whose checks pass never takes. Those are not counted:
+    a ``pure_callback`` made by ``equinox/_errors.py`` *and* sitting under a
+    ``cond``. Any ``debug_callback`` or ``io_callback``, and any other
+    ``pure_callback`` (from another file, or from Equinox outside a ``cond``), is
+    counted. Under ``vmap`` the branch is still never taken on a passing call:
+    Equinox reduces a batched predicate to one scalar (``unvmap_any``) first, so
+    the ``cond`` is not turned into a ``select``.
     """
     found = []
     for eqn in jaxpr.eqns:
         name = eqn.primitive.name
+        is_error_branch = in_cond and "equinox/_errors.py" in summarize(eqn.source_info)
         if name in ("debug_callback", "io_callback") or (
-            name == "pure_callback"
-            and "equinox/_errors.py" not in summarize(eqn.source_info)
+            name == "pure_callback" and not is_error_branch
         ):
             found.append(name)
         for sub in _subjaxprs(eqn):
-            found += _callbacks(sub)
+            found += _callbacks(sub, in_cond=in_cond or name == "cond")
     return found
 
 
