@@ -209,7 +209,8 @@ class RidgeOrderer(AbstractOrderer):
             backbone, chord = pts, jnp.zeros(n, dtype)
         else:
             # Pad to a size bucket with far, weightless samples, so a new n in
-            # the same bucket reuses the compiled code.
+            # the same bucket reuses the compiled ridge kernel. ponytail: the
+            # few padding ops still compile per n; jit them on m if that shows.
             m = jaxknn.bucket(n)
             pad = jaxknn.far_rows(jax.lax.stop_gradient(pts), m - n)
             valid = jnp.arange(m) < n
@@ -315,6 +316,10 @@ def _density(
     """
     tiny = jnp.finfo(pts.dtype).tiny ** 0.25  # type: ignore[no-untyped-call]
     cut = 9 * h * h
+
+    # Scale the weights to a peak of 1 first: tiny weights would otherwise all
+    # underflow in the sum, and 0 / 0 below would make every depth NaN.
+    w = w / jnp.max(w)
 
     def row(p: Float[Array, " d"]) -> Float[Array, ""]:
         d2 = jnp.sum((pts - p) ** 2, -1)

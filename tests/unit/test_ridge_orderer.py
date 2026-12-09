@@ -461,7 +461,11 @@ class TestRidgeOrdererTransforms:
             np.testing.assert_allclose(batched[i], one, rtol=1e-4, atol=1e-4)
 
     def test_grad_is_the_unit_tangent(self):
-        """The gradient of the chord is the unit tangent: finite, of length 1."""
+        """The gradient of the chord is the unit tangent: finite, of length 1.
+
+        Along the arc, away from its ends, it is parallel to the circle's own
+        tangent ``(-y, x) / r``, so a unit vector pointing another way fails.
+        """
         pos, vel, w = _arc_image()
         orderer = pcf.orderers.RidgeOrderer(bandwidth=0.1)
 
@@ -472,6 +476,14 @@ class TestRidgeOrdererTransforms:
         gx, gy = jax.grad(total_chord, argnums=(0, 1))(pos["x"], pos["y"])
         assert bool(jnp.all(jnp.isfinite(gx)))
         np.testing.assert_allclose(jnp.hypot(gx, gy), 1.0, rtol=1e-4)
+        x, y = pos["x"], pos["y"]
+        r = jnp.hypot(x, y)
+        on_arc = (jnp.abs(r - 1.0) < 0.15) & (y > 0.3)
+        alignment = jnp.abs((gx * -y + gy * x) / r)[on_arc]
+        # The backbone is a smoothed polyline, not the exact circle, so allow
+        # a few degrees; a normal (or any wrong direction) gives about 0.
+        assert float(jnp.median(alignment)) > 0.99
+        assert float(jnp.min(alignment)) > 0.9
 
 
 class TestRidgeOrdererUnxt:
