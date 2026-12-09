@@ -54,7 +54,8 @@ options as keywords. The [](api.md) has the full signatures, and the how-to guid
 
 {class}`~phasecurvefit.orderers.RidgeOrderer`: a backbone along the ridge of the
 weighted sample density ([](../how-to/choose-orderer.md)). It does not use
-velocities. Its backbone always has 512 vertices, evenly spaced in arc length.
+velocities. With two or more samples its backbone has 512 vertices, evenly
+spaced in arc length.
 
 | Option | Default | Meaning |
 |---|---|---|

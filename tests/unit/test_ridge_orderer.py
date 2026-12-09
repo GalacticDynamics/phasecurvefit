@@ -6,6 +6,7 @@ everywhere, and one that covers it runs from angle ~0 to ~pi.
 
 import jax
 import jax.numpy as jnp
+import jaxknn
 import numpy as np
 import pytest
 
@@ -326,6 +327,35 @@ class TestBandwidthEstimate:
         _, sub_w, sub_valid = _subsample(pts, w, 7, valid)
         assert bool(jnp.all(sub_valid))  # the 7 real samples, none of the padding
         np.testing.assert_array_equal(jnp.sort(sub_w), jnp.sort(w[:7]))
+
+    def test_padding_never_joins_the_core(self):
+        """A wide bandwidth reaches the far padding, which must still be ignored.
+
+        With ``h`` a few times the data's span, the padding rows got a density
+        from the real samples, joined the dense core, and the backbone ran out
+        to them: on this line the chord came out in [1.6, 2.6], not [0, 1].
+        """
+        n = 100
+        pts = jnp.stack([jnp.linspace(0.0, 1.0, n), jnp.zeros(n)], axis=1)
+        w = jnp.ones(n)
+        h = jnp.asarray(5.0)
+        key = jax.random.key(0)
+        kw = {"k": 8, "core": 0.2, "trim": 0.5}  # the defaults
+        bb, chord = _ridge(pts, w, jnp.ones(n, bool), h, key, **kw)
+        pad = jaxknn.far_rows(pts, 28)
+        bb_pad, chord_pad = _ridge(
+            jnp.concat([pts, pad]),
+            jnp.concat([w, jnp.zeros(28)]),
+            jnp.arange(n + 28) < n,
+            h,
+            key,
+            **kw,
+        )
+        # Not bit-identical: the density is nearly flat here, and summing over
+        # 128 rows instead of 100 rounds differently and flips a near-tie
+        # between shortest paths (about 1e-3 in the chord). The leak was 1.6.
+        np.testing.assert_allclose(chord_pad[:n], chord, atol=2e-3)
+        assert float(jnp.max(bb_pad[:, 0])) <= 1.0 + 1e-6
 
     def test_subsample_ignores_padding(self):
         """A sample's draw depends on its index, not on how far it is padded."""
