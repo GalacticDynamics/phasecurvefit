@@ -272,9 +272,18 @@ def test_velocity_errors_downweight_corrupted_velocities():
 
     A fifth of the stars get a velocity offset of 3 (the speed is about 1.5)
     and a large error. Fitted blind, the decoded velocity of the other stars is
-    pulled off the truth; given the errors it is not. Measured: the mean absolute
-    error of the clean stars, in standardized units, is 0.027 blind and 0.011
-    with the errors (0.05 on the clean stars, 5 on the others).
+    pulled off the truth; given the errors it is not. The mean absolute error of
+    the clean stars, in standardized units, is measured with the errors (0.05 on
+    the clean stars, 5 on the others) and without them.
+
+    Measured on macOS (seeds 0-4): blind 0.081, 0.122, 0.125, 0.096, 0.098;
+    informed 0.0105, 0.0051, 0.0100, 0.0157, 0.0039 (ratios 0.04 to 0.16). The
+    informed error moves by a factor of four between seeds, and the CI job
+    "Python 3.12 on ubuntu-latest" gives 0.0246 for seed 0, so the absolute
+    bound is 0.05, the same tolerance as the velocity profile test, about twice
+    the largest value seen on any platform and still below every blind value.
+    The ratio check carries the comparison. The assertion messages show both
+    errors.
     """
     q, v, _ = _drifting_arc(0.0)
     bad = np.arange(N) % 5 == 0
@@ -314,5 +323,5 @@ def test_velocity_errors_downweight_corrupted_velocities():
 
     blind = clean_error(None)
     informed = clean_error(errors)
-    assert informed < 0.6 * blind  # measured 0.40
-    assert informed < 0.02  # measured 0.011
+    assert informed < 0.6 * blind, (blind, informed)  # measured 0.13
+    assert informed < 0.05, (blind, informed)  # measured 0.011, 0.025 on Linux 3.12
