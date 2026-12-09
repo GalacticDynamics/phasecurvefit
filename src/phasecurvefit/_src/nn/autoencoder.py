@@ -1465,8 +1465,9 @@ def train_autoencoder(
     all_ws : Array, shape (N, 2*n_dims)
         All phase-space coordinates (positions + velocities).
     ordering_indices : Int[Array, " N"]
-        Ordering indices from walk algorithm. Valid indices (>= 0) indicate
-        ordered tracers; -1 indicates skipped/unordered tracers.
+        Ordering indices from walk algorithm: one entry per ordering slot, holding
+        the index of the tracer visited there (valid indices are >= 0). Unused
+        slots, which come last, are -1; they are not tracers.
     chord : Array or Quantity, shape (N,) | None, keyword-only
         The orderer's arc-length parameter (``OrderingResult.chord``), passed
         through to the encoder's arclength target. The ``OrderingResult``

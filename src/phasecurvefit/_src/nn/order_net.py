@@ -430,8 +430,9 @@ def train_ordering_net(
         treated like two coincident tracers of weight 1. ``None`` (default)
         weighs every tracer equally.
     ordering_indices : Array, shape (N,)
-        Indices representing the ordering of tracers.  Unvisited tracers have
-        indices of -1.
+        Ordering indices from walk algorithm: one entry per ordering slot, holding
+        the index of the tracer visited there (valid indices are >= 0). Unused
+        slots, which come last, are -1; they are not tracers.
     config : OrderingTrainingConfig | None
         Training configuration. If None, uses default config. Its
         `arclength_alpha` (default 0.8) blends the targets towards cumulative
