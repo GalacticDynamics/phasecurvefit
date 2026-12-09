@@ -66,6 +66,7 @@ def test_default_fit(fast_config, arc):
     assert jnp.array_equal(out["x"], fitted2(jnp.array(0.0))["x"])
 
 
+@pytest.mark.trains_everywhere
 @pytest.mark.parametrize("mix", [None, pcf.som.SOMMixture(background_inflate=2.0)])
 def test_outlier_mixture_is_passed_to_the_pipeline(fast_config, arc, mix):
     """``outlier_mixture`` orders as the default pipeline given it."""

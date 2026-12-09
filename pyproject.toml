@@ -299,6 +299,7 @@ filterwarnings = [
 log_level = "INFO"
 markers = [
   "heavy: slow JAX-compile-bound tests of platform-independent numerics; CI runs them on one cell only (deselect with -m 'not heavy')",
+  "trains_everywhere: trains a network even when PHASECURVEFIT_SKIP_TRAINING=1; one small check per training entry point",
 ]
 minversion = "8.3"
 norecursedirs = [".*", "__pycache__", "docs/_build", "docs/superpowers"]

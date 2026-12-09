@@ -29,6 +29,7 @@ def _train(ws, idx, t, key=None):
     return pcf.nn.train_ordering_net(_net(), ws, idx, CFG, chord=t, key=key)[2]
 
 
+@pytest.mark.trains_everywhere
 @pytest.mark.parametrize("n_visited", [N, 28])
 def test_jit_matches_eager(n_visited):
     ws, idx, t = _data(n_visited)

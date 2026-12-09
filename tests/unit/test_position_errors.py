@@ -448,6 +448,7 @@ class TestFitTrack:
         gamma = jnp.linspace(*ens.reference.track_range, 5)
         assert ens.offsets(gamma).shape == (2, 5, 2)
 
+    @pytest.mark.trains_everywhere
     def test_bootstrap_resamples_each_error_with_its_tracer(
         self, curve, cfg, monkeypatch
     ):
