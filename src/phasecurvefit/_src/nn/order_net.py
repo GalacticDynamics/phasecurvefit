@@ -11,7 +11,7 @@ __all__: tuple[str, ...] = (
 )
 
 from dataclasses import dataclass
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import equinox as eqx
 import jax
@@ -378,9 +378,10 @@ class OrderingNetTrainer(EqxScanTrainer):
         epoch_idx: Int[Array, ""],
         num_epochs: int,
         epoch_key: PRNGKeyArray,
+        **kw: Any,
     ) -> tuple[Array, ...]:
         """Draw fresh random negatives for this epoch."""
-        del carry, epoch_idx, num_epochs
+        del carry, epoch_idx, num_epochs, kw
         ordered_ws, gamma_target, weights, _ = data_args
         random_ws = jr.uniform(
             epoch_key,
@@ -454,7 +455,31 @@ def train_ordering_net(
     """
     if config is None:
         config = OrderingTrainingConfig()
+    trainer, data, mask = _ordering_problem(
+        model, all_ws, ordering_indices, config, chord=chord, weights=weights
+    )
+    return trainer.fit(model, data, mask, config, key=key)
 
+
+def _ordering_problem(
+    model: OrderingNet,
+    all_ws: Float[Array, "N TwoF"],
+    ordering_indices: Int[Array, " N"],
+    config: OrderingTrainingConfig,
+    /,
+    *,
+    chord: Float[Array, " N"] | None,
+    weights: Float[Array, " N"] | None,
+) -> tuple[
+    "OrderingNetTrainer",
+    tuple[Array, Array, Array, Array],
+    Bool[Array, " N"],
+]:
+    """Build the encoder phase: its trainer, epoch data and mask.
+
+    A pure function of the data, so each piece of a training run in pieces
+    rebuilds the same problem.
+    """
     # Ordered tracers are moved to the front of a fixed-size array, in ordering
     # sequence, and any tail is padding that `ordered_mask` hides from the
     # trainer. Nothing is boolean-indexed, so shapes stay static and this is
@@ -567,10 +592,5 @@ def train_ordering_net(
     # The random negatives are a placeholder, redrawn every epoch by
     # `prepare_data_args`; present only so the scan's pytree structure is fixed.
     placeholder_rand_ws = jnp.zeros(shape, dtype=ordered_ws.dtype)
-    return trainer.fit(
-        model,
-        (ordered_ws, gamma_target, w_ord, placeholder_rand_ws),
-        ordered_mask,
-        config,
-        key=key,
-    )
+    data = (ordered_ws, gamma_target, w_ord, placeholder_rand_ws)
+    return trainer, data, ordered_mask
