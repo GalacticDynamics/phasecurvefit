@@ -162,7 +162,9 @@ def _callbacks(jaxpr):
     ``cond``, which a call whose checks pass never takes, so those are not
     counted: they are the ``pure_callback``s that Equinox's ``_errors.py``
     created. Any ``debug_callback`` or ``io_callback``, and a ``pure_callback``
-    from anywhere else, is counted.
+    from anywhere else, is counted. Under ``vmap`` the branch is still never
+    taken on a passing call: Equinox reduces a batched predicate to one scalar
+    (``unvmap_any``) first, so the ``cond`` is not turned into a ``select``.
     """
     found = []
     for eqn in jaxpr.eqns:
@@ -208,6 +210,16 @@ def test_fit_track_has_no_host_callbacks(show_pbar):
     jaxpr, *_ = eqx.filter_make_jaxpr(
         lambda q, p, k: pcf.fit_track(q, p, key=k, training_config=cfg)
     )(POS, VEL, jax.random.key(0))
+    assert _callbacks(jaxpr.jaxpr) == []
+
+
+def test_fit_track_vmapped_has_no_host_callbacks():
+    """A batched fit adds no callback either: its error branches stay a ``cond``."""
+    cfg = _fit_cfg()
+    keys = jax.random.split(jax.random.key(0), 2)
+    jaxpr, *_ = eqx.filter_make_jaxpr(
+        eqx.filter_vmap(lambda k: pcf.fit_track(POS, VEL, key=k, training_config=cfg))
+    )(keys)
     assert _callbacks(jaxpr.jaxpr) == []
 
 
