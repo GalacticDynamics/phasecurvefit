@@ -509,7 +509,8 @@ class TestRidgeOrdererTransforms:
         """The gradient of the chord is the unit tangent: finite, of length 1.
 
         Along the arc, away from its ends, it is parallel to the circle's own
-        tangent ``(-y, x) / r``, so a unit vector pointing another way fails.
+        tangent ``(-y, x) / r``, oriented the way the chord grows, so a unit
+        vector pointing another way, or backwards, fails.
         """
         pos, vel, w = _arc_image()
         orderer = pcf.orderers.RidgeOrderer(bandwidth=0.1)
@@ -518,15 +519,20 @@ class TestRidgeOrdererTransforms:
             q = {"x": x, "y": y}
             return jnp.sum(pcf.order(q, vel, orderer, weights=w).chord)
 
+        chord = pcf.order(pos, vel, orderer, weights=w).chord
         gx, gy = jax.grad(total_chord, argnums=(0, 1))(pos["x"], pos["y"])
         assert bool(jnp.all(jnp.isfinite(gx)))
         np.testing.assert_allclose(jnp.hypot(gx, gy), 1.0, rtol=1e-4)
         x, y = pos["x"], pos["y"]
         r = jnp.hypot(x, y)
         on_arc = (jnp.abs(r - 1.0) < 0.15) & (y > 0.3)
-        alignment = jnp.abs((gx * -y + gy * x) / r)[on_arc]
+        # The chord runs one way or the other round the circle; orient the
+        # tangent the way it grows, so a reversed gradient gives -1.
+        angle = jnp.arctan2(y, x)
+        sign = jnp.sign(jnp.corrcoef(angle[on_arc], chord[on_arc])[0, 1])
+        alignment = (sign * (gx * -y + gy * x) / r)[on_arc]
         # The backbone is a smoothed polyline, not the exact circle, so allow
-        # a few degrees; a normal (or any wrong direction) gives about 0.
+        # a few degrees; a normal gives about 0 and a reversed tangent -1.
         assert float(jnp.median(alignment)) > 0.99
         assert float(jnp.min(alignment)) > 0.9
 
