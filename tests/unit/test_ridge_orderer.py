@@ -10,14 +10,14 @@ import numpy as np
 import pytest
 
 import phasecurvefit as pcf
+from phasecurvefit._src.orderers import ridge
 from phasecurvefit._src.orderers.ridge import (
     _density,
     _estimate_bandwidth,
+    _ridge,
     _smooth_and_project,
     _subsample,
 )
-
-pytest.importorskip("scipy")
 
 
 def _arc_image(*, uniform: bool = False, gap: bool = False):
@@ -94,11 +94,12 @@ class TestRidgeOrderer:
 
     def test_duplicates_count_like_weight(self):
         """In the density, a sample given twice counts like one of double weight."""
-        pts = np.array([[0.0, 0.0], [0.05, 0.0], [0.1, 0.0], [0.15, 0.0]])
-        w = np.array([1.0, 2.0, 1.0, 1.0])
-        dup = np.vstack([pts, pts[[1]]])  # sample 1 twice, each of weight 1
+        pts = jnp.array([[0.0, 0.0], [0.05, 0.0], [0.1, 0.0], [0.15, 0.0]])
+        w = jnp.array([1.0, 2.0, 1.0, 1.0])
+        h = jnp.asarray(0.05)
+        dup = jnp.vstack([pts, pts[jnp.array([1])]])  # sample 1 twice, weight 1
         np.testing.assert_allclose(
-            _density(dup, np.ones(5), 0.05)[:4], _density(pts, w, 0.05)
+            _density(dup, jnp.ones(5), h)[:4], _density(pts, w, h), rtol=1e-6
         )
 
     def test_duplicated_samples(self):
@@ -128,11 +129,47 @@ class TestRidgeOrderer:
         np.testing.assert_array_equal(result.chord, np.zeros(n))
 
     def test_single_vertex_path(self):
-        """A path of one vertex is returned as is, with every chord 0."""
-        pts = np.array([[0.0, 0.0], [0.1, 0.0], [0.2, 0.0]])
-        backbone, chord = _smooth_and_project(pts[[1]], 0.1, pts)
-        np.testing.assert_array_equal(backbone, pts[[1]])
+        """A path of one vertex gives a backbone of that vertex, every chord 0."""
+        pts = jnp.array([[0.0, 0.0], [0.1, 0.0], [0.2, 0.0]])
+        backbone, chord, _ = _smooth_and_project(
+            pts[jnp.array([1, 1, 1])], jnp.array(1), jnp.array(0.1), pts
+        )
+        np.testing.assert_array_equal(backbone, np.broadcast_to(pts[1], (512, 2)))
         np.testing.assert_array_equal(chord, np.zeros(3))
+
+    def test_backbone_has_512_vertices(self):
+        """The backbone is resampled to 512 vertices, evenly spaced in arc length."""
+        pos, vel, w = _arc_image()
+        result = pcf.order(
+            pos, vel, pcf.orderers.RidgeOrderer(bandwidth=0.1), weights=w
+        )
+        bb = np.stack([result.backbone["x"], result.backbone["y"]], axis=1)
+        assert bb.shape == (512, 2)
+        step = np.linalg.norm(np.diff(bb, axis=0), axis=1)
+        # Equal in arc length, so a chord across a smoothed corner is a bit shorter.
+        np.testing.assert_allclose(step, np.median(step), rtol=0.02)
+
+    def test_padding_does_not_change_the_answer(self):
+        """More far, weightless padding leaves the real samples' chords alone."""
+        key_a, key_r = jax.random.split(jax.random.key(1))
+        ang = jax.random.uniform(key_a, (90,), minval=0.0, maxval=jnp.pi)
+        rad = 1.0 + 0.05 * jax.random.normal(key_r, (90,))
+        pts = jnp.stack([rad * jnp.cos(ang), rad * jnp.sin(ang)], axis=1)
+        chords = []
+        for m in (96, 128):  # the bucket of 90, and one size up
+            pad = jnp.full((m - 90, 2), 10.0) + jnp.arange(m - 90.0)[:, None]
+            _, chord = _ridge(
+                jnp.concat([pts, pad]),
+                jnp.concat([jnp.ones(90), jnp.zeros(m - 90)]),
+                jnp.arange(m) < 90,
+                None,
+                jax.random.key(0),
+                k=8,
+                core=0.2,
+                trim=0.5,
+            )
+            chords.append(chord[:90])
+        np.testing.assert_allclose(chords[0], chords[1], rtol=1e-4, atol=1e-5)
 
     def test_result_contract(self):
         """Every sample is ordered, by its chord, and the weights are carried."""
@@ -180,8 +217,8 @@ def _soft_arc(seed: int = 0):
 
 
 def _estimate(pos, w):
-    pts = np.stack([np.asarray(pos[c]) for c in sorted(pos)], axis=1)
-    return _estimate_bandwidth(pts, np.asarray(w), k=8, core=0.2, trim=0.5)
+    pts = jnp.stack([jnp.asarray(pos[c]) for c in sorted(pos)], axis=1)
+    return float(_estimate_bandwidth(pts, jnp.asarray(w), k=8, core=0.2, trim=0.5))
 
 
 class TestBandwidthEstimate:
@@ -251,16 +288,20 @@ class TestBandwidthEstimate:
         x = np.linspace(0.0, 10.0, n)
         pts = np.stack([x, 0.05 * np.sin(37.0 * x)], axis=1)
         w = np.tile([0.0, 1.0], n // 2)  # every other sample weightless
-        h = _estimate_bandwidth(pts, w, k=8, core=0.2, trim=0.5)
+        h = _estimate_bandwidth(
+            jnp.asarray(pts), jnp.asarray(w), k=8, core=0.2, trim=0.5
+        )
         assert np.isfinite(h)
         assert h > 0
 
     def test_stops_after_max_iter(self):
         """An estimate cut off before converging still returns a positive width."""
         pos, _, w = _arc_image()
-        pts = np.stack([np.asarray(pos[c]) for c in sorted(pos)], axis=1)
-        h = _estimate_bandwidth(pts, np.asarray(w), k=8, core=0.2, trim=0.5, max_iter=1)
-        assert h > _estimate(pos, w)  # one round from the wide start: still wide
+        pts = jnp.stack([jnp.asarray(pos[c]) for c in sorted(pos)], axis=1)
+        h = _estimate_bandwidth(
+            pts, jnp.asarray(w), k=8, core=0.2, trim=0.5, max_iter=1
+        )
+        assert float(h) > _estimate(pos, w)  # one round from the wide start: still wide
 
     def test_every_sample_duplicated(self):
         """With every gap between neighbours 0, the floor comes from the extent."""
@@ -269,19 +310,42 @@ class TestBandwidthEstimate:
         assert _estimate(pos, jnp.ones(20)) > 0
 
     def test_subsample_keeps_weighted_samples(self):
-        """With fewer weighted samples than the cap, all of them are kept."""
-        pts = np.arange(20.0).reshape(10, 2)
-        w = np.array([0.0, 1.0, 0.0, 2.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0])
-        sub_pts, sub_w = _subsample(pts, w, 5)
-        np.testing.assert_array_equal(sub_pts, pts[[1, 3, 6]])
-        np.testing.assert_array_equal(sub_w, [1.0, 2.0, 3.0])
+        """With fewer weighted samples than the cap, all of them are kept.
+
+        The subsample has a static size, so zero-weight samples fill the rest,
+        and padding comes last of all.
+        """
+        pts = jnp.arange(20.0).reshape(10, 2)
+        w = jnp.array([0.0, 1.0, 0.0, 2.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0])
+        sub_pts, sub_w, sub_valid = _subsample(pts, w, 5)
+        assert sub_pts.shape == (5, 2)
+        assert {1.0, 2.0, 3.0} <= set(np.asarray(sub_w).tolist())
+        assert int(jnp.sum(sub_w == 0)) == 2
+        assert bool(jnp.all(sub_valid))
+        valid = jnp.arange(10) < 7  # the last three are padding
+        _, sub_w, sub_valid = _subsample(pts, w, 7, valid)
+        assert bool(jnp.all(sub_valid))  # the 7 real samples, none of the padding
+        np.testing.assert_array_equal(jnp.sort(sub_w), jnp.sort(w[:7]))
+
+    def test_subsample_ignores_padding(self):
+        """A sample's draw depends on its index, not on how far it is padded."""
+        pts = jnp.arange(40.0).reshape(20, 2)
+        w = jnp.ones(20)
+        sub, _, _ = _subsample(pts, w, 8)
+        padded = jnp.concat([pts, jnp.full((12, 2), 1e3)])
+        sub_pad, _, _ = _subsample(
+            padded, jnp.concat([w, jnp.zeros(12)]), 8, jnp.arange(32) < 20
+        )
+        np.testing.assert_array_equal(sub, sub_pad)
 
     def test_large_image_is_subsampled(self, monkeypatch):
         """Past 10 000 pixels the backbone uses a subsample; every pixel is ordered.
 
-        The error depends on which pixels the subsample draws (over seeds 0-36:
-        0.0073 to 0.0241, std 0.0044), so the threshold applies to the median
-        over a few seeds rather than to one lucky or unlucky draw.
+        The error depends on which pixels the subsample draws: over 20 draws it
+        is 0.017 +- 0.004 and reaches 0.024, the same in float32 and float64.
+        So the threshold applies to the median over five seeds, where one
+        unlucky draw can't fail it and one lucky draw can't hide a regression.
+        The seed is an argument of the compiled code, so this compiles once.
         """
         g = jnp.linspace(-1.5, 1.5, 301)
         X, Y = jnp.meshgrid(g, g)
@@ -291,18 +355,14 @@ class TestBandwidthEstimate:
         assert int(keep.sum()) > 10_000
         pos = {"x": X.ravel()[keep], "y": Y.ravel()[keep]}
         vel = jax.tree.map(jnp.zeros_like, pos)
-        default_rng = np.random.default_rng
         errs = []
         for seed in range(5):
-            # _subsample draws with default_rng(0); swap in other seeds.
-            monkeypatch.setattr(
-                np.random, "default_rng", lambda _, s=seed: default_rng(s)
-            )
+            monkeypatch.setattr(ridge, "_SUBSAMPLE_SEED", seed)
             result = pcf.orderers.RidgeOrderer().order(pos, vel, weights=image[keep])
             assert result.chord is not None
             assert result.chord.shape == (int(keep.sum()),)
             errs.append(float(np.median(_radius_err(result.backbone))))
-        # Distinct draws: fails if _subsample stops using np.random.default_rng.
+        # Distinct draws: fails if the subsample stops using the seed.
         assert len(set(errs)) > 1
         assert np.median(errs) < 0.03
 
@@ -354,32 +414,6 @@ class TestRidgeOrdererValidation:
         assert jnp.issubdtype(result.chord.dtype, jnp.floating)
         assert bool(jnp.any(result.chord != jnp.round(result.chord)))
 
-    def test_traced_inputs(self):
-        """Under jit it raises a clear TypeError, not a tracer conversion error."""
-        pos, vel, w = _arc_image()
-        orderer = pcf.orderers.RidgeOrderer(bandwidth=0.1)
-        with pytest.raises(TypeError, match="cannot be traced"):
-            jax.jit(lambda q: pcf.order(q, vel, orderer, weights=w).chord)(pos)
-
-    def test_grad_inputs(self):
-        """Under grad, whose tracers carry concrete values, it also raises."""
-        pos, vel, w = _arc_image()
-        orderer = pcf.orderers.RidgeOrderer(bandwidth=0.1)
-
-        def total_chord(x):
-            q = {"x": x, "y": pos["y"]}
-            return jnp.sum(pcf.order(q, vel, orderer, weights=w).chord)
-
-        with pytest.raises(TypeError, match="cannot be traced"):
-            jax.grad(total_chord)(pos["x"])
-
-    def test_traced_velocities(self):
-        """Tracing only the velocities is rejected too."""
-        pos, vel, w = _arc_image()
-        orderer = pcf.orderers.RidgeOrderer(bandwidth=0.1)
-        with pytest.raises(TypeError, match="cannot be traced"):
-            jax.jit(lambda p: pcf.order(pos, p, orderer, weights=w).chord)(vel)
-
     def test_bad_weights(self):
         """Weights of the wrong length raise."""
         pos, vel, w = _arc_image()
@@ -387,6 +421,57 @@ class TestRidgeOrdererValidation:
             pcf.order(
                 pos, vel, pcf.orderers.RidgeOrderer(bandwidth=0.1), weights=w[:-1]
             )
+
+
+class TestRidgeOrdererTransforms:
+    """The ridge orderer traces under jit, vmap and grad."""
+
+    def test_jit_matches_eager(self):
+        """A jitted call gives the eager answer."""
+        pos, vel, w = _arc_image()
+        orderer = pcf.orderers.RidgeOrderer()
+        eager = pcf.order(pos, vel, orderer, weights=w)
+        traced = jax.jit(lambda q, p, w: pcf.order(q, p, orderer, weights=w))(
+            pos, vel, w
+        )
+        np.testing.assert_allclose(traced.chord, eager.chord, rtol=1e-5, atol=1e-5)
+        np.testing.assert_allclose(
+            traced.backbone["x"], eager.backbone["x"], rtol=1e-5, atol=1e-5
+        )
+
+    def test_vmap_matches_one_at_a_time(self):
+        """Vmapping over point clouds gives each cloud's own answer."""
+        keys = jax.random.split(jax.random.key(2), 3)
+
+        def cloud(key):
+            key_a, key_r = jax.random.split(key)
+            ang = jax.random.uniform(key_a, (200,), minval=0.0, maxval=jnp.pi)
+            rad = 1.0 + 0.05 * jax.random.normal(key_r, (200,))
+            return {"x": rad * jnp.cos(ang), "y": rad * jnp.sin(ang)}
+
+        orderer = pcf.orderers.RidgeOrderer()
+
+        def chord(q):
+            return pcf.order(q, jax.tree.map(jnp.zeros_like, q), orderer).chord
+
+        clouds = jax.vmap(cloud)(keys)
+        batched = jax.vmap(chord)(clouds)
+        for i in range(3):
+            one = chord(jax.tree.map(lambda a, i=i: a[i], clouds))
+            np.testing.assert_allclose(batched[i], one, rtol=1e-4, atol=1e-4)
+
+    def test_grad_is_the_unit_tangent(self):
+        """The gradient of the chord is the unit tangent: finite, of length 1."""
+        pos, vel, w = _arc_image()
+        orderer = pcf.orderers.RidgeOrderer(bandwidth=0.1)
+
+        def total_chord(x, y):
+            q = {"x": x, "y": y}
+            return jnp.sum(pcf.order(q, vel, orderer, weights=w).chord)
+
+        gx, gy = jax.grad(total_chord, argnums=(0, 1))(pos["x"], pos["y"])
+        assert bool(jnp.all(jnp.isfinite(gx)))
+        np.testing.assert_allclose(jnp.hypot(gx, gy), 1.0, rtol=1e-4)
 
 
 class TestRidgeOrdererUnxt:

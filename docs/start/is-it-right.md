@@ -15,7 +15,7 @@ you have and what you want to the call to use and the page to read.
 | samples with some missing velocities (NaN) | the default pipeline, which joins a sample with a missing velocity by position alone and skips it when orienting the ordering | [](../how-to/data.md) |
 | `unxt` Quantities with physical units | any orderer, with `metadata=pcf.StateMetadata(usys=...)` | [](../how-to/units.md) |
 | a dataset where background points mix with the curve | an MST with `edge_clip_sigma`, then the mixture membership model | [](../how-to/outliers.md), [](../tutorials/outlier_rejection.md) |
-| an ordering to run inside `jit`, `vmap` or `grad` | any orderer, the default pipeline included, except the ones that run on the host: {class}`~phasecurvefit.orderers.RidgeOrderer` and `MSTOrderer(neighbors=SciPy())` | [](../how-to/jax.md) |
+| an ordering to run inside `jit`, `vmap` or `grad` | any orderer, the default pipeline included, except `MSTOrderer(neighbors=SciPy())`, which runs on the host | [](../how-to/jax.md) |
 
 ## What you want
 
