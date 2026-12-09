@@ -389,6 +389,7 @@ class TestTrainAutoencoder:
             for a, b in zip(arrays(trained.decoder), arrays(ae.decoder), strict=True)
         ), "decoder did not train"
 
+    @pytest.mark.trains_everywhere
     @pytest.mark.parametrize("weight_by_density", [True, {"bandwidth": 0.05}])
     def test_weight_by_density_changes_training(
         self, rng_key: PRNGKeyArray, weight_by_density

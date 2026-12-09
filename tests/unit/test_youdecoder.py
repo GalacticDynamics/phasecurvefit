@@ -320,6 +320,7 @@ class TestTrainEncoderExternalDecoder:
         assert losses.shape == (5,)
         assert jnp.all(jnp.isfinite(losses))
 
+    @pytest.mark.trains_everywhere
     def test_train_with_walk_result(self, sample_data):
         """Test training with WalkLocalFlowResult input."""
         # Create a walk result

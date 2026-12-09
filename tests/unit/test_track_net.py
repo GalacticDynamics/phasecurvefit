@@ -262,6 +262,7 @@ class TestComputePhaseSpaceLoss:
         assert not jnp.allclose(unweighted, loss(2.0) - loss(0.0), rtol=1e-3)
 
 
+@pytest.mark.trains_everywhere
 def test_train_track_net_uses_weights_for_a_phase_space_decoder():
     """Different sample weights give a different Phase 2 result."""
     n = 24
