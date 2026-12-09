@@ -52,5 +52,5 @@ class Plan(eqx.Module):
 
     @property
     def counts(self) -> tuple[int, int, int]:
-        """The counts in phase order: ``(encoder, decoder, joint)``."""
+        """Return the counts as ``(encoder, decoder, joint)``."""
         return (self.encoder, self.decoder, self.joint)

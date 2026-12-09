@@ -255,7 +255,7 @@ Neural network for interpolating skipped tracers. See [Autoencoder Guide](../how
 ```
 
 ```{autoclass} phasecurvefit.nn.Plan
-:members: replace, counts
+:members: replace
 ```
 
 ```{autoclass} phasecurvefit.nn.TrainState
