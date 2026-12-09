@@ -165,8 +165,9 @@ class WidthNet(ReprMixin, eqx.Module):
         typical positional uncertainty).
     sigma_max : float | None
         Cap on the returned width when the call gives no ``ceiling``. Training
-        sets it to the last value of `sigma_ceiling`, so that a trained model
-        reports the width training ended with. ``None`` (default) means no cap.
+        sets it to the last `sigma_ceiling` it used, so that a trained model
+        reports the width training ended with. It is stored as a 0-d array, an
+        ordinary leaf of the pytree. ``None`` (default) means no cap.
     key : PRNGKeyArray
         JAX random key for initialisation.
 
@@ -201,7 +202,7 @@ class WidthNet(ReprMixin, eqx.Module):
     mlp: eqx.nn.MLP
 
     sigma_min: float = eqx.field(static=True)
-    sigma_max: float | None = eqx.field(static=True)
+    sigma_max: FSz0 | None
     width_size: int = eqx.field(static=True)
     depth: int = eqx.field(static=True)
 
@@ -228,7 +229,9 @@ class WidthNet(ReprMixin, eqx.Module):
             raise ValueError(msg)
 
         self.sigma_min = sigma_min
-        self.sigma_max = sigma_max
+        # An array leaf, so that a training state keeps one pytree structure
+        # while the cap moves with the ceiling schedule.
+        self.sigma_max = None if sigma_max is None else jnp.asarray(sigma_max)
         self.width_size = width_size
         self.depth = depth
 
@@ -293,9 +296,22 @@ class WidthNet(ReprMixin, eqx.Module):
         return sigma if cap is None else jnp.minimum(sigma, cap)
 
 
+def _schedule_fraction(
+    epoch_idx: Int[Array, ""] | int, num_epochs: Int[Array, ""] | int, /
+) -> FSz0:
+    """Position of `epoch_idx` in a schedule of `num_epochs`, clipped to [0, 1].
+
+    A pure function of ``(epoch_idx, num_epochs)``, so a training run in pieces
+    reads the same value as one run. ``num_epochs <= 1`` is 0: the start value.
+    """
+    n = jnp.asarray(num_epochs)
+    frac = jnp.asarray(epoch_idx, dtype=float) / jnp.maximum(n - 1, 1)
+    return jnp.where(n <= 1, 0.0, jnp.clip(frac, 0.0, 1.0))
+
+
 def sigma_ceiling(
     epoch_idx: Int[Array, ""] | int,
-    num_epochs: int,
+    num_epochs: Int[Array, ""] | int,
     /,
     *,
     start: float,
@@ -320,9 +336,11 @@ def sigma_ceiling(
     Parameters
     ----------
     epoch_idx : Array, shape () | int
-        Current epoch, in ``[0, num_epochs)``. May be a tracer.
-    num_epochs : int
-        Total number of epochs. Must be static.
+        Current epoch. May be a tracer. Past the ends of ``[0, num_epochs)`` the
+        ceiling stays at its end value.
+    num_epochs : Array, shape () | int
+        Total number of epochs the schedule spans, not the length of one call
+        of a training that runs in pieces. May be a tracer.
     start, stop : float
         Ceiling at the first and last epoch. ``start`` should be comfortably
         larger than the expected track width (a few times is fine); ``stop``
@@ -360,17 +378,15 @@ def sigma_ceiling(
         msg = f"start and stop must be positive, got start={start}, stop={stop}."
         raise ValueError(msg)
 
-    if num_epochs <= 1:
-        return jnp.asarray(start, dtype=float)
-
-    frac = jnp.asarray(epoch_idx, dtype=float) / (num_epochs - 1)
+    # One epoch just uses `start`.
+    frac = _schedule_fraction(epoch_idx, num_epochs)
     log_start, log_stop = jnp.log(start), jnp.log(stop)
     return jnp.exp(log_start + (log_stop - log_start) * frac)
 
 
 def membership_rampup(
     epoch_idx: Int[Array, ""] | int,
-    num_epochs: int,
+    num_epochs: Int[Array, ""] | int,
     /,
     *,
     warmup_frac: float,
@@ -412,9 +428,11 @@ def membership_rampup(
     Parameters
     ----------
     epoch_idx : Array, shape () | int
-        Current epoch, in ``[0, num_epochs)``. May be a tracer.
-    num_epochs : int
-        Total number of epochs. Must be static.
+        Current epoch. May be a tracer. Past the end of ``[0, num_epochs)`` the
+        ramp stays at 1.
+    num_epochs : Array, shape () | int
+        Total number of epochs the schedule spans, not the length of one call
+        of a training that runs in pieces. May be a tracer.
     warmup_frac : float
         Fraction of training spent ramping, in ``[0, 1)``. ``w`` rises linearly
         from 0 to 1 across the first ``warmup_frac * (num_epochs - 1)`` epochs
@@ -454,12 +472,13 @@ def membership_rampup(
         msg = f"warmup_frac must be in [0, 1), got {warmup_frac}."
         raise ValueError(msg)
 
-    if warmup_frac == 0.0 or num_epochs <= 1:
+    if warmup_frac == 0.0:
         return jnp.asarray(1.0, dtype=float)
 
-    n_warm = warmup_frac * (num_epochs - 1)
-    frac = jnp.asarray(epoch_idx, dtype=float) / n_warm
-    return jnp.clip(frac, 0.0, 1.0)
+    n = jnp.asarray(num_epochs)
+    n_warm = warmup_frac * jnp.maximum(n - 1, 1)
+    frac = jnp.clip(jnp.asarray(epoch_idx, dtype=float) / n_warm, 0.0, 1.0)
+    return jnp.where(n <= 1, 1.0, frac)
 
 
 def uniform_background_density(

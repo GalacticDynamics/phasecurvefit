@@ -1,0 +1,393 @@
+"""Training phases resume: n1 epochs and then n2 more equal n1 + n2 in one run.
+
+Each epoch's key and each schedule value depend on the global epoch index and the
+planned length of the phase, so how a run is cut into pieces cannot change it.
+The tests keep to a few epochs on 32 tracers: a phase here is 4 epochs, cut 2 + 2.
+They check every phase and every schedule (the velocity weight, the width
+ceiling, the membership ramp and the coupling ramp), eagerly and under ``jit``
+with a traced ``done``.
+"""
+
+import functools as ft
+from dataclasses import dataclass
+from typing import Any
+
+import equinox as eqx
+import jax
+import jax.numpy as jnp
+import jax.random as jr
+import pytest
+
+import phasecurvefit as pcf
+from phasecurvefit._src.nn.autoencoder import PathAutoencoderTrainer
+
+N = 32
+PIECE = 2  # epochs of each of the two pieces
+TOTAL = 2 * PIECE  # epochs of a phase, and the length of its schedules
+PHASES = ("encoder", "decoder", "joint")
+VARIANTS = ("plain", "membership", "coupled")
+
+
+@dataclass(frozen=True)
+class Setup:
+    """A small problem: model, normalized data, ordering and config."""
+
+    model: Any
+    ws: Any
+    idx: Any
+    cfg: Any
+
+
+@ft.cache
+def _setup(variant: str) -> Setup:
+    t = jnp.linspace(0.0, 2.0, N)
+    pos = {"x": jnp.cos(t), "y": jnp.sin(t)}
+    vel = {"x": -jnp.sin(t), "y": jnp.cos(t)}
+    norm = pcf.nn.StandardScalerNormalizer(pos, vel)
+    qs, ps = norm.transform(pos, vel)
+    cfg_kw: dict[str, Any] = {}
+    decoder = None
+    if variant == "membership":
+        # Mid-ramp when the second piece starts, so a restarted ramp would show.
+        cfg_kw["membership"] = pcf.nn.MixtureMembershipConfig(
+            width_size=8, depth=1, warmup_frac=0.75
+        )
+    if variant == "coupled":
+        kq, kv, kc = jr.split(jr.key(3), 3)
+        decoder = pcf.nn.PhaseSpaceTrackNet(
+            pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=kq),
+            pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=kv),
+            pcf.nn.LearnedTangentCoupling(warmup_frac=0.75, key=kc),
+        )
+        # The defaults would warn: a coupling outweighs data at weight 1.
+        cfg_kw.update(lambda_q=100.0, lambda_v=100.0)
+    model = pcf.nn.PathAutoencoder.make(
+        norm,
+        gamma_range=(0.0, 1.0),
+        ordering_width_size=8,
+        ordering_depth=1,
+        decoder=decoder,
+        key=jr.key(0),
+    )
+    cfg = pcf.nn.TrainingConfig(
+        n_epochs_encoder=TOTAL,
+        n_epochs_decoder=TOTAL,
+        n_epochs_both=TOTAL,
+        batch_size=16,
+        show_pbar=False,
+        **cfg_kw,
+    )
+    return Setup(model, jnp.concat([qs, ps], axis=1), jnp.arange(N), cfg)
+
+
+def _run(s: Setup, state, phase: Any, n: int):
+    return pcf.nn.run_phase(state, s.ws, s.idx, config=s.cfg, phase=phase, num_epochs=n)
+
+
+@ft.cache
+def _init(variant: str):
+    s = _setup(variant)
+    return pcf.nn.init_train_state(s.model, s.ws, config=s.cfg, key=jr.key(1))
+
+
+@ft.cache
+def _before(variant: str, phase: str):
+    """Return the state at the start of ``phase``, the earlier ones run to plan."""
+    state = _init(variant)
+    for earlier in PHASES[: PHASES.index(phase)]:
+        state, _ = _run(_setup(variant), state, earlier, TOTAL)
+    return state
+
+
+@ft.cache
+def _one_run(variant: str, phase: str):
+    return _run(_setup(variant), _before(variant, phase), phase, TOTAL)
+
+
+@ft.cache
+def _split_run(variant: str, phase: str):
+    s = _setup(variant)
+    state, first = _run(s, _before(variant, phase), phase, PIECE)
+    state, second = _run(s, state, phase, PIECE)
+    return state, jnp.concatenate([first, second])
+
+
+def _leaves(tree):
+    return jax.tree.leaves(eqx.filter(tree, eqx.is_array))
+
+
+def _assert_same(a, b, *, atol: float = 1e-6):
+    la, lb = _leaves(a), _leaves(b)
+    assert len(la) == len(lb)
+    for x, y in zip(la, lb, strict=True):
+        assert jnp.allclose(x, y, atol=atol, rtol=1e-5)
+
+
+def _assert_resumed(variant: str, phase: str):
+    one, one_losses = _one_run(variant, phase)
+    split, split_losses = _split_run(variant, phase)
+    assert jnp.allclose(split_losses, one_losses, atol=1e-6, rtol=1e-5)
+    _assert_same(split.model, one.model)
+    _assert_same(split.opt, one.opt)
+    assert jnp.array_equal(split.done, one.done)
+    assert jnp.array_equal(split.carry_key_data, one.carry_key_data)
+
+
+# --- a split run is one run ---------------------------------------------------
+
+
+@pytest.mark.parametrize("phase", PHASES)
+def test_split_run_equals_one_run(phase):
+    """Every phase: 2 epochs and 2 more match 4. The joint one ramps lambda_p."""
+    _assert_resumed("plain", phase)
+
+
+def test_split_joint_run_with_membership_equals_one_run():
+    """The width ceiling and the membership ramp resume mid-schedule."""
+    _assert_resumed("membership", "joint")
+
+
+def test_split_joint_run_with_learned_coupling_equals_one_run():
+    """The coupling ramp of a learned coupling resumes mid-schedule."""
+    _assert_resumed("coupled", "joint")
+
+
+# --- the schedules, one by one ------------------------------------------------
+
+
+def _trainer(variant: str) -> PathAutoencoderTrainer:
+    cfg = _setup(variant).cfg
+    coupling = _setup(variant).model.decoder
+    return PathAutoencoderTrainer(
+        make_step=None,  # type: ignore[arg-type]
+        loss_agg_fn=None,  # type: ignore[arg-type]
+        lambda_p_range=cfg.lambda_p,
+        membership=cfg.membership,
+        coupling_warmup_frac=getattr(
+            getattr(coupling, "coupling", None), "warmup_frac", None
+        ),
+    )
+
+
+def _schedules(trainer, epoch: int, *, num_epochs: int, total):
+    kw = trainer.prepare_step_kw(
+        epoch_idx=jnp.asarray(epoch),
+        num_epochs=num_epochs,
+        epoch_key=jr.key(0),
+        total_epochs=total,
+    )
+    return {k: v for k, v in kw.items() if k != "filter_spec"}
+
+
+@pytest.mark.parametrize(
+    ("variant", "names"),
+    [
+        ("plain", ["lambda_p"]),
+        ("membership", ["lambda_p", "sigma_ceil", "rampup"]),
+        ("coupled", ["lambda_p", "coupling_rampup"]),
+    ],
+)
+def test_schedules_read_the_global_epoch_and_the_planned_total(variant, names):
+    """A schedule at epoch 2 of 4 is the same in a piece of 2 as in a run of 4.
+
+    A piece that restarted its schedule would give the values of epoch 0.
+    """
+    trainer = _trainer(variant)
+    whole = _schedules(trainer, 2, num_epochs=TOTAL, total=jnp.asarray(TOTAL))
+    piece = _schedules(trainer, 2, num_epochs=PIECE, total=jnp.asarray(TOTAL))
+    restarted = _schedules(trainer, 0, num_epochs=PIECE, total=jnp.asarray(PIECE))
+    for name in names:
+        assert jnp.allclose(piece[name], whole[name])
+        assert not jnp.allclose(restarted[name], whole[name])
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_schedules_hold_their_end_values_past_the_plan(variant):
+    """Past the planned length every schedule is clipped, not extrapolated."""
+    trainer = _trainer(variant)
+    last = _schedules(trainer, TOTAL - 1, num_epochs=1, total=jnp.asarray(TOTAL))
+    past = _schedules(trainer, 5 * TOTAL, num_epochs=1, total=jnp.asarray(TOTAL))
+    assert past.keys() == last.keys()
+    for name in last:
+        assert jnp.allclose(past[name], last[name])
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_traced_and_static_totals_agree(variant):
+    """A traced ``total_epochs`` gives the schedules of a concrete one."""
+    trainer = _trainer(variant)
+
+    def traced(total):
+        return _schedules(trainer, 1, num_epochs=1, total=total)
+
+    concrete = traced(jnp.asarray(TOTAL))
+    jitted = jax.jit(traced)(jnp.asarray(TOTAL))
+    for name in concrete:
+        assert jnp.allclose(jitted[name], concrete[name], rtol=1e-6)
+
+
+# --- under jit ----------------------------------------------------------------
+
+
+def test_split_run_under_jit_with_a_traced_done():
+    """One compiled piece serves both pieces, and the two match one run."""
+    s = _setup("membership")
+    traces = []
+
+    def piece(state):
+        traces.append(1)
+        return pcf.nn.run_phase(
+            state, s.ws, s.idx, config=s.cfg, phase="joint", num_epochs=PIECE
+        )
+
+    jitted = eqx.filter_jit(piece)
+    state, _ = jitted(_before("membership", "joint"))
+    state, _ = jitted(state)
+    assert len(traces) == 1  # `done` went in as an array: 0, then 2
+
+    one, _ = _one_run("membership", "joint")
+    _assert_same(state.model, one.model)
+    assert jnp.array_equal(state.done, one.done)
+
+
+def _primitives(jaxpr):
+    for eqn in jaxpr.eqns:
+        yield eqn.primitive.name
+        for v in eqn.params.values():
+            for x in v if isinstance(v, (list, tuple)) else (v,):
+                inner = getattr(x, "jaxpr", x)
+                if hasattr(inner, "eqns"):
+                    yield from _primitives(inner)
+
+
+@pytest.mark.parametrize("phase", PHASES)
+def test_run_phase_has_no_host_callbacks(phase):
+    """The traced path has no ``io_callback`` or ``debug_callback``."""
+    s = _setup("plain")
+    dyn, static = eqx.partition(_before("plain", phase), eqx.is_array)
+
+    def program(dyn):
+        state, losses = pcf.nn.run_phase(
+            eqx.combine(dyn, static),
+            s.ws,
+            s.idx,
+            config=s.cfg,
+            phase=phase,
+            num_epochs=1,
+        )
+        return eqx.filter(state, eqx.is_array), losses
+
+    jaxpr = jax.make_jaxpr(program)(dyn).jaxpr
+    names = set(_primitives(jaxpr))
+    assert "io_callback" not in names
+    assert "debug_callback" not in names
+
+
+# --- the state ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+def test_the_structure_of_the_state_does_not_change(variant):
+    """Between phases the pytree structure, shapes and dtypes are the same."""
+    init = _init(variant)
+    tail = _before(variant, "joint")
+    final, _ = _one_run(variant, "joint")
+    for later in (tail, final):
+        assert jax.tree.structure(later) == jax.tree.structure(init)  # type: ignore[operator]
+        for x, y in zip(_leaves(later), _leaves(init), strict=True):
+            assert jnp.shape(x) == jnp.shape(y)
+            assert jnp.result_type(x) == jnp.result_type(y)
+
+
+def test_the_plan_is_static_and_planned_holds_its_counts():
+    state = _init("plain")
+    assert state.plan == _setup("plain").cfg.plan
+    assert state.planned.tolist() == [TOTAL, TOTAL, TOTAL]
+    assert state.done.tolist() == [0, 0, 0]
+
+
+def test_phase_ends_hold_the_model_each_phase_finished_with():
+    init = _init("plain")
+    s = _setup("plain")
+    # Until the encoder phase ends, its slot holds the initial model.
+    half, _ = _run(s, init, "encoder", PIECE)
+    _assert_same(half.phase_ends[0], init.model)
+    enc = _before("plain", "decoder")
+    _assert_same(enc.phase_ends[0].encoder, enc.model.encoder)
+    dec = _before("plain", "joint")
+    _assert_same(dec.phase_ends[1].decoder, dec.model.decoder)
+    _assert_same(dec.phase_ends[0].encoder, enc.model.encoder)
+    final, _ = _one_run("plain", "joint")
+    # The joint phase moves the model and leaves the snapshots alone.
+    _assert_same(final.phase_ends, dec.phase_ends)
+    assert not jnp.allclose(
+        jnp.concatenate([x.ravel() for x in _leaves(final.model.decoder)]),
+        jnp.concatenate([x.ravel() for x in _leaves(dec.model.decoder)]),
+    )
+
+
+def test_log_bg_density_is_fixed_at_init():
+    s = _setup("membership")
+    state = _init("membership")
+    expected = jnp.log(
+        s.cfg.membership.resolve_background_density(s.ws[:, : s.ws.shape[1] // 2])
+    )
+    assert jnp.allclose(state.log_bg_density, expected)
+    final, _ = _one_run("membership", "joint")
+    assert jnp.array_equal(final.log_bg_density, state.log_bg_density)
+    assert state.log_bg_density.ndim == 0
+    assert _init("plain").log_bg_density == 0.0
+
+
+def test_width_reports_the_ceiling_training_reached():
+    start, stop = _setup("membership").cfg.membership.sigma_ceiling
+    state = _init("membership")
+    assert state.model.width.sigma_max.ndim == 0
+    assert jnp.allclose(state.model.width.sigma_max, start)
+    after, _ = _run(_setup("membership"), _before("membership", "joint"), "joint", 2)
+    mid = pcf.nn.sigma_ceiling(1, TOTAL, start=start, stop=stop)
+    assert jnp.allclose(after.model.width.sigma_max, mid)
+    final, _ = _one_run("membership", "joint")
+    assert jnp.allclose(final.model.width.sigma_max, stop)
+
+
+def test_a_phase_cannot_run_before_the_one_it_builds_on():
+    s = _setup("plain")
+    with pytest.raises(ValueError, match="needs the encoder phase"):
+        _run(s, _init("plain"), "decoder", 1)
+    half, _ = _run(s, _init("plain"), "encoder", PIECE)
+    with pytest.raises(ValueError, match="needs the decoder phase"):
+        _run(s, half, "joint", 1)
+
+
+def test_zero_epochs_change_nothing():
+    state = _init("plain")
+    same, losses = _run(_setup("plain"), state, "encoder", 0)
+    assert same is state
+    assert losses.shape == (0,)
+
+
+def test_an_unknown_phase_is_refused():
+    with pytest.raises(ValueError, match="phase must be one of"):
+        _run(_setup("plain"), _init("plain"), "both", 1)
+
+
+# --- Plan ---------------------------------------------------------------------
+
+
+def test_plan_replace_and_defaults():
+    plan = pcf.nn.Plan()
+    assert plan.counts == (800, 100, 200)
+    assert plan.replace(joint=400).counts == (800, 100, 400)
+    assert plan.joint == 200
+
+
+@pytest.mark.parametrize("bad", [-1, 2.5])
+def test_plan_refuses_a_bad_count(bad):
+    with pytest.raises(ValueError, match="non-negative int"):
+        pcf.nn.Plan(joint=bad)
+
+
+def test_training_config_has_a_plan():
+    cfg = pcf.nn.TrainingConfig(n_epochs_encoder=3, n_epochs_decoder=2, n_epochs_both=1)
+    assert cfg.plan == pcf.nn.Plan(encoder=3, decoder=2, joint=1)
