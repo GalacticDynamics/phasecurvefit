@@ -8,6 +8,7 @@ ceiling, the membership ramp and the coupling ramp), eagerly and under ``jit``
 with a traced ``done``.
 """
 
+import dataclasses
 import functools as ft
 from dataclasses import dataclass
 from typing import Any
@@ -16,10 +17,14 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import optax
 import pytest
 
 import phasecurvefit as pcf
-from phasecurvefit._src.nn.autoencoder import PathAutoencoderTrainer
+from phasecurvefit._src.nn.autoencoder import (
+    PathAutoencoderTrainer,
+    _joint_filter_spec,
+)
 
 N = 32
 PIECE = 2  # epochs of each of the two pieces
@@ -264,6 +269,8 @@ def _primitives(jaxpr):
 def test_run_phase_has_no_host_callbacks(phase):
     """The traced path has no ``io_callback`` or ``debug_callback``."""
     s = _setup("plain")
+    # The default progress-bar setting, which must add no callback when traced.
+    cfg = dataclasses.replace(s.cfg, show_pbar=None)
     dyn, static = eqx.partition(_before("plain", phase), eqx.is_array)
 
     def program(dyn):
@@ -271,7 +278,7 @@ def test_run_phase_has_no_host_callbacks(phase):
             eqx.combine(dyn, static),
             s.ws,
             s.idx,
-            config=s.cfg,
+            config=cfg,
             phase=phase,
             num_epochs=1,
         )
@@ -356,8 +363,63 @@ def test_a_phase_cannot_run_before_the_one_it_builds_on():
     with pytest.raises(ValueError, match="needs the encoder phase"):
         _run(s, _init("plain"), "decoder", 1)
     half, _ = _run(s, _init("plain"), "encoder", PIECE)
+    with pytest.raises(ValueError, match="needs the encoder phase"):
+        _run(s, half, "joint", 1)
+    half, _ = _run(s, _before("plain", "decoder"), "decoder", PIECE)
     with pytest.raises(ValueError, match="needs the decoder phase"):
         _run(s, half, "joint", 1)
+
+
+def test_a_phase_cannot_skip_over_an_unfinished_one():
+    """The joint phase needs the encoder too, even when the decoder plan is empty."""
+    s = _setup("plain")
+    cfg = dataclasses.replace(s.cfg, n_epochs_decoder=0)
+    state = pcf.nn.init_train_state(s.model, s.ws, config=cfg, key=jr.key(1))
+    half, _ = pcf.nn.run_phase(
+        state, s.ws, s.idx, config=cfg, phase="encoder", num_epochs=PIECE
+    )
+    with pytest.raises(ValueError, match="needs the encoder phase"):
+        pcf.nn.run_phase(half, s.ws, s.idx, config=cfg, phase="joint", num_epochs=1)
+
+
+def test_a_phase_cannot_run_after_a_later_one_has_begun():
+    s = _setup("plain")
+    started, _ = _run(s, _before("plain", "joint"), "joint", 1)
+    with pytest.raises(ValueError, match="phase has begun"):
+        _run(s, started, "encoder", 1)
+
+
+def test_a_phase_past_its_plan_moves_its_end_with_it():
+    """Extra epochs of the encoder leave ``phase_ends[0]`` at the newest encoder."""
+    s = _setup("plain")
+    state, _ = _run(s, _init("plain"), "encoder", TOTAL)
+    state, _ = _run(s, state, "encoder", PIECE)
+    _assert_same(state.phase_ends[0].encoder, state.model.encoder)
+    state, _ = _run(s, state, "decoder", PIECE)
+    one_run, _ = _run(s, _before("plain", "decoder"), "encoder", PIECE)
+    _assert_same(one_run.phase_ends[0].encoder, state.phase_ends[0].encoder)
+
+
+def test_the_joint_optimizer_state_starts_from_the_model_the_joint_phase_starts_from():
+    """An optimizer whose state copies the parameters sees the trained ones."""
+    s = _setup("plain")
+    copy_params = optax.GradientTransformation(
+        init=lambda params: jax.tree.map(jnp.copy, params),
+        update=lambda updates, state, _params=None: (updates, state),
+    )
+    cfg = dataclasses.replace(s.cfg, optimizer=copy_params)
+    state = pcf.nn.init_train_state(s.model, s.ws, config=cfg, key=jr.key(1))
+    for phase in ("encoder", "decoder"):
+        state, _ = pcf.nn.run_phase(
+            state, s.ws, s.idx, config=cfg, phase=phase, num_epochs=TOTAL
+        )
+    start = state.model
+    state, _ = pcf.nn.run_phase(
+        state, s.ws, s.idx, config=cfg, phase="joint", num_epochs=1
+    )
+    bare = eqx.tree_at(lambda m: m.normalizer, start, None)
+    spec = _joint_filter_spec(bare, None, cfg.freeze_encoder_final_training)
+    _assert_same(state.opt[2], eqx.filter(bare, spec))
 
 
 def test_zero_epochs_change_nothing():
@@ -365,6 +427,52 @@ def test_zero_epochs_change_nothing():
     same, losses = _run(_setup("plain"), state, "encoder", 0)
     assert same is state
     assert losses.shape == (0,)
+
+
+def test_a_negative_epoch_count_is_refused():
+    with pytest.raises(ValueError, match="num_epochs must be non-negative"):
+        _run(_setup("plain"), _init("plain"), "encoder", -1)
+
+
+def test_init_needs_a_path_autoencoder():
+    s = _setup("plain")
+    with pytest.raises(TypeError, match="needs a PathAutoencoder"):
+        pcf.nn.init_train_state(s.model.encoder, s.ws, config=s.cfg, key=jr.key(1))
+
+
+def test_a_membership_fit_needs_a_state_made_with_it():
+    s = _setup("membership")
+    state = _before("plain", "joint")
+    with pytest.raises(ValueError, match="has no WidthNet"):
+        _run(s, state, "joint", 1)
+
+
+def test_init_keeps_a_width_net_the_model_already_has():
+    s = _setup("membership")
+    width = s.cfg.membership.make_width_net(key=jr.key(5))
+    model = eqx.tree_at(lambda m: m.width, s.model, width, is_leaf=lambda x: x is None)
+    state = pcf.nn.init_train_state(model, s.ws, config=s.cfg, key=jr.key(1))
+    assert state.model.width is not None
+    assert jnp.array_equal(
+        state.model.width.mlp.layers[0].weight, width.mlp.layers[0].weight
+    )
+
+
+def test_the_joint_phase_takes_position_and_velocity_errors():
+    s = _setup("coupled")  # velocity errors need a phase-space decoder
+    err = jnp.full((*s.ws.shape[:1], s.ws.shape[1] // 2), 0.1)
+    state, losses = pcf.nn.run_phase(
+        _before("coupled", "joint"),
+        s.ws,
+        s.idx,
+        config=s.cfg,
+        phase="joint",
+        num_epochs=1,
+        position_errors=err,
+        velocity_errors=err,
+    )
+    assert int(state.done[2]) == 1
+    assert bool(jnp.all(jnp.isfinite(losses)))
 
 
 def test_an_unknown_phase_is_refused():
@@ -380,6 +488,10 @@ def test_plan_replace_and_defaults():
     assert plan.counts == (800, 100, 200)
     assert plan.replace(joint=400).counts == (800, 100, 400)
     assert plan.joint == 200
+
+
+def test_plan_repr_lists_the_counts():
+    assert repr(pcf.nn.Plan(1, 2, 3)) == "Plan(encoder=1, decoder=2, joint=3)"
 
 
 @pytest.mark.parametrize("bad", [-1, 2.5])

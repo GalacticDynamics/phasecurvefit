@@ -202,9 +202,7 @@ def _is_concrete(x: Array, /) -> bool:
     return not isinstance(x, jax.core.Tracer)
 
 
-def _where_tree(
-    pred: Array, new: PathAutoencoder, old: PathAutoencoder, /
-) -> PathAutoencoder:
+def _where_tree(pred: Array, new: Any, old: Any, /) -> Any:
     """Choose ``new`` where ``pred`` holds and ``old`` elsewhere, leaf by leaf."""
     new_dyn, static = eqx.partition(new, eqx.is_array)
     old_dyn = eqx.filter(old, eqx.is_array)
@@ -213,16 +211,28 @@ def _where_tree(
 
 
 def _check_ready(state: TrainState, phase: Phase, p: int, /) -> None:
-    """Raise if the phase before ``p`` has not finished its plan (concrete only)."""
-    if p == 0 or not (_is_concrete(state.done) and _is_concrete(state.planned)):
+    """Raise if an earlier phase is unfinished or a later one has begun (concrete only).
+
+    A phase builds its targets from the phases before it, and a later phase has
+    already used the encoder and decoder that this one would change.
+    """
+    if not (_is_concrete(state.done) and _is_concrete(state.planned)):
         return
-    if state.done[p - 1] < state.planned[p - 1]:
-        msg = (
-            f"the {phase} phase needs the {_PHASES[p - 1]} phase to have finished "
-            f"its plan ({int(state.planned[p - 1])} epochs), but "
-            f"{int(state.done[p - 1])} are done."
-        )
-        raise ValueError(msg)
+    for q in range(p):
+        if state.done[q] < state.planned[q]:
+            msg = (
+                f"the {phase} phase needs the {_PHASES[q]} phase to have finished "
+                f"its plan ({int(state.planned[q])} epochs), but "
+                f"{int(state.done[q])} are done."
+            )
+            raise ValueError(msg)
+    for q in range(p + 1, 3):
+        if state.done[q] > 0:
+            msg = (
+                f"the {phase} phase cannot run more epochs: the {_PHASES[q]} phase "
+                f"has begun and was built on this phase's end."
+            )
+            raise ValueError(msg)
 
 
 def _build_phase(
@@ -297,7 +307,14 @@ def _build_phase(
         density_key=jr.fold_in(key, _DENSITY_KEY),
     )
     bare = eqx.tree_at(lambda m: m.normalizer, model, None)
-    return trainer, data, mask, (bare, state.opt[2], carry_key), jcfg, normalizer
+    # The joint optimizer state starts from the model this phase starts from, not the
+    # initial one (they differ for an optimizer whose state copies the parameters).
+    spec = _joint_filter_spec(
+        bare, config.membership, config.freeze_encoder_final_training
+    )
+    fresh = config.optimizer.init(eqx.filter(bare, spec))
+    opt = _where_tree(state.done[2] == 0, fresh, state.opt[2])
+    return trainer, data, mask, (bare, opt, carry_key), jcfg, normalizer
 
 
 def _advance(
@@ -327,9 +344,9 @@ def _advance(
 
     phase_ends = state.phase_ends
     if p < 2:
-        # A phase that crosses its planned length in this call leaves its end here.
-        crossed = (state.done[p] < state.planned[p]) & (new_done >= state.planned[p])
-        end = _where_tree(crossed, model, phase_ends[p])
+        # The end of a phase is its model once it has reached its planned length
+        # (and later pieces past the plan move it, as no later phase has begun).
+        end = _where_tree(new_done >= state.planned[p], model, phase_ends[p])
         phase_ends = (end, phase_ends[1]) if p == 0 else (phase_ends[0], end)
 
     return eqx.tree_at(
