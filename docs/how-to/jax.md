@@ -31,9 +31,10 @@ This guide shows how to use the orderers, and the track fit, under `jit`, `vmap`
   `bootstrap_track` runs its fits in a Python loop, so under `jit` compile time and
   program size grow in proportion to `n_samples`.
 
-{class}`~phasecurvefit.orderers.RidgeOrderer` runs on the host with SciPy, so it
-raises a `TypeError` under `jit`, `vmap` or `grad`. Call it outside the transform,
-or use `MSTOrderer`, which traces.
+{class}`~phasecurvefit.orderers.RidgeOrderer` traces too. Under `grad` only the
+projection onto its backbone is differentiable: the backbone is found from the data
+with the gradient stopped, so the gradient of a sample's `chord` with respect to its
+position is the unit tangent of the backbone there.
 
 The examples below use the local-flow walk.
 
