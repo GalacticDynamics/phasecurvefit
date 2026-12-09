@@ -328,12 +328,27 @@ class TestBandwidthEstimate:
         assert bool(jnp.all(sub_valid))  # the 7 real samples, none of the padding
         np.testing.assert_array_equal(jnp.sort(sub_w), jnp.sort(w[:7]))
 
+    @pytest.mark.parametrize("scale", [1e-20, 1e18])
+    def test_far_from_unit_scale(self, scale):
+        """float32 data at any scale orders as at unit scale (100 pads to 128)."""
+        t = jnp.linspace(0.0, jnp.pi, 100, dtype=jnp.float32)
+        pos = {"x": jnp.cos(t), "y": jnp.sin(t)}
+        vel = jax.tree.map(jnp.zeros_like, pos)
+        unit = pcf.order(pos, vel, pcf.orderers.RidgeOrderer())
+        scaled = pcf.order(
+            jax.tree.map(lambda a: a * scale, pos), vel, pcf.orderers.RidgeOrderer()
+        )
+        np.testing.assert_array_equal(scaled.indices, unit.indices)
+        np.testing.assert_allclose(
+            scaled.chord / scale, unit.chord, rtol=1e-4, atol=1e-5
+        )
+
     def test_padding_never_joins_the_core(self):
         """A wide bandwidth reaches the far padding, which must still be ignored.
 
         With ``h`` a few times the data's span, the padding rows got a density
         from the real samples, joined the dense core, and the backbone ran out
-        to them: on this line the chord came out in [1.6, 2.6], not [0, 1].
+        to them: on this line the chord came out in [1.6, 2.6], not [-0.31, 0.69].
         """
         n = 100
         pts = jnp.stack([jnp.linspace(0.0, 1.0, n), jnp.zeros(n)], axis=1)

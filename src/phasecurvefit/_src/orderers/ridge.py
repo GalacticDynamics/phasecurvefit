@@ -213,12 +213,25 @@ class RidgeOrderer(AbstractOrderer):
             # Pad to a size bucket with far, weightless samples, so a new n in
             # the same bucket reuses the compiled ridge kernel. ponytail: the
             # few padding ops still compile per n; jit them on m if that shows.
+            # Work at unit scale: in float32 the far padding's squared
+            # distances overflow for data near 1e17, and h**2 underflows near
+            # 1e-19. The centre and scale are constants, so the gradient of
+            # the chord is still the unit tangent.
+            fixed = jax.lax.stop_gradient(pts)
+            centre = jnp.mean(fixed, axis=0)
+            scale = jnp.max(jnp.max(fixed, axis=0) - jnp.min(fixed, axis=0))
+            scale = jnp.where(scale > 0, scale, 1.0)
+            x = (pts - centre) / scale
             m = jaxknn.bucket(n)
-            pad = jaxknn.far_rows(jax.lax.stop_gradient(pts), m - n)
+            pad = jaxknn.far_rows(jax.lax.stop_gradient(x), m - n)
             valid = jnp.arange(m) < n
-            h = None if self.bandwidth is None else jnp.asarray(self.bandwidth, dtype)
+            h = (
+                None
+                if self.bandwidth is None
+                else jnp.asarray(self.bandwidth, dtype) / scale
+            )
             backbone, chord = _ridge(
-                jnp.concat([pts, pad]),
+                jnp.concat([x, pad]),
                 jnp.concat([w, jnp.zeros(m - n, dtype)]),
                 valid,
                 h,
@@ -227,7 +240,7 @@ class RidgeOrderer(AbstractOrderer):
                 core=self.core,
                 trim=self.trim,
             )
-            chord = chord[:n]
+            backbone, chord = backbone * scale + centre, chord[:n] * scale
         indices = jnp.argsort(chord, stable=True).astype(jnp.int32)
         return OrderingResult(
             positions=dict(positions),
