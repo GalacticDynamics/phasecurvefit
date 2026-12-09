@@ -117,10 +117,12 @@ class RidgeOrderer(AbstractOrderer):
     nothing to the density, and the full set would pair every pixel with every
     other.
 
-    The returned ``backbone`` always has 512 vertices, evenly spaced in arc
-    length. The inputs are padded to a size bucket (as
+    With two or more samples the returned ``backbone`` has 512 vertices,
+    evenly spaced in arc length; with fewer it is the samples themselves. The
+    inputs are padded to a size bucket (as
     :class:`~phasecurvefit.neighbors.BucketKDTree` does), so calls with a
-    different number of samples in the same bucket reuse the compiled code.
+    different number of samples in the same bucket reuse the compiled ridge
+    code.
 
     Examples
     --------
@@ -267,9 +269,11 @@ def _ridge(
         if bandwidth is None
         else bandwidth
     )
-    sub, sw, _ = _subsample(pts, w, _N_RIDGE, valid, key)
+    sub, sw, sub_valid = _subsample(pts, w, _N_RIDGE, valid, key)
     graph = _knn(sub, min(k, sub.shape[0] - 1))
-    bb, chord, _ = _backbone(sub, sw, h, targets, graph, core=core, trim=trim)
+    bb, chord, _ = _backbone(
+        sub, sw, sub_valid, h, targets, graph, core=core, trim=trim
+    )
     return bb, chord
 
 
@@ -306,7 +310,11 @@ def _subsample(
 
 
 def _density(
-    pts: Float[Array, "m d"], w: Float[Array, " m"], h: Float[Array, ""], /
+    pts: Float[Array, "m d"],
+    w: Float[Array, " m"],
+    h: Float[Array, ""],
+    valid: Bool[Array, " m"] | None = None,
+    /,
 ) -> Float[Array, " m"]:
     """Weighted Gaussian KDE at every sample, from neighbours within ``3 h``.
 
@@ -326,6 +334,9 @@ def _density(
         return jnp.sum(jnp.where(d2 <= cut, w * jnp.exp(-0.5 * d2 / h**2), 0.0))
 
     depth = jax.lax.map(row, pts, batch_size=_BLOCK)
+    # Padding gets the floor: it never joins the dense core, however wide h is.
+    if valid is not None:
+        depth = jnp.where(valid, depth, 0.0)
     return jnp.maximum(depth / depth.max(), tiny)
 
 
@@ -478,6 +489,7 @@ def _smooth_and_project(
 def _backbone(
     pts: Float[Array, "m d"],
     w: Float[Array, " m"],
+    valid: Bool[Array, " m"],
     h: Float[Array, ""],
     targets: Float[Array, "t d"],
     graph: tuple[Float[Array, "m k"], Int[Array, "m k"]],
@@ -486,9 +498,13 @@ def _backbone(
     core: float,
     trim: float,
 ) -> tuple[Float[Array, "B d"], Float[Array, " t"], Float[Array, " t"]]:
-    """Run steps 1-5 of the module docstring on ``pts``, projecting ``targets``."""
+    """Run steps 1-5 of the module docstring on ``pts``, projecting ``targets``.
+
+    ``valid`` marks the real samples. Padding gets the floor depth, so it never
+    joins the dense core, however wide ``h`` is.
+    """
     ar = jnp.arange(pts.shape[0])
-    depth = _density(pts, w, h)
+    depth = _density(pts, w, h, valid)
     path, size = _ridge_path(depth, graph, core=core)
     d_path = depth[path]
     inside = (ar < size) & (d_path >= trim * _median(d_path, ar < size))
@@ -534,7 +550,7 @@ def _estimate_bandwidth(
 
     def body(c: tuple[Array, Array, Array]) -> tuple[Array, Array, Array]:
         h, _, it = c
-        _, _, dist = _backbone(sub, ws, h, sub, graph, core=core, trim=trim)
+        _, _, dist = _backbone(sub, ws, sub_valid, h, sub, graph, core=core, trim=trim)
         h_new = jnp.sqrt(jnp.sum(ws * dist**2) / jnp.sum(ws))
         return jnp.maximum(h_new, spacing), h, it + 1
 
