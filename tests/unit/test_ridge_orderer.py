@@ -365,9 +365,10 @@ class TestBandwidthEstimate:
         h = jnp.asarray(5.0)
         key = jax.random.key(0)
         kw = {"k": 8, "core": 0.2, "trim": 0.5}  # the defaults
-        bb, chord = _ridge(pts, w, jnp.ones(n, bool), h, key, **kw)
+        bb, _ = _ridge(pts, w, jnp.ones(n, bool), h, key, **kw)
+        chord = _project_onto(bb, pts)[0]
         pad = jaxknn.far_rows(pts, 28)
-        bb_pad, chord_pad = _ridge(
+        bb_pad, _ = _ridge(
             jnp.concat([pts, pad]),
             jnp.concat([w, jnp.zeros(28)]),
             jnp.arange(n + 28) < n,
@@ -378,7 +379,8 @@ class TestBandwidthEstimate:
         # Not bit-identical: the density is nearly flat here, and summing over
         # 128 rows instead of 100 rounds differently and flips a near-tie
         # between shortest paths (about 1e-3 in the chord). The leak was 1.6.
-        np.testing.assert_allclose(chord_pad[:n], chord, atol=2e-3)
+        chord_pad = _project_onto(bb_pad, pts)[0]
+        np.testing.assert_allclose(chord_pad, chord, atol=2e-3)
         assert float(jnp.max(bb_pad[:, 0])) <= 1.0 + 1e-6
 
     def test_subsample_ignores_padding(self):
