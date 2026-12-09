@@ -165,16 +165,16 @@ class TrackEnsemble(ReprMixin, eqx.Module):
     from that point to the member's nearest point, minus its component along
     the reference's tangent.
 
+    :meth:`offsets` and :meth:`radius` only call each track on $\gamma$ and
+    read its ``track_range``, so code that uses the band should not depend on
+    the members being :class:`~phasecurvefit.nn.AutoencoderResult`.
+
     Attributes
     ----------
     reference : AutoencoderResult
         The track fitted to all the data.
     members : tuple[AutoencoderResult, ...]
         The tracks fitted to the resamples.
-
-    :meth:`offsets` and :meth:`radius` only call each track on $\gamma$ and
-    read its ``track_range``, so code that uses the band should not depend on
-    the members being :class:`~phasecurvefit.nn.AutoencoderResult`.
 
     """
 
