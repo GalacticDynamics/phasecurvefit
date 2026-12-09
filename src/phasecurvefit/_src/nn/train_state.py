@@ -144,8 +144,10 @@ def init_train_state(
     plan
         Epochs per phase. ``None`` (the default) is ``config.plan``.
     key
-        The base random key of the whole training. It is stored in the state:
-        `run_phase` takes no key.
+        The base random key of the whole training. It is stored in the state as
+        raw key data: `run_phase` takes no key. Use a key of the default
+        implementation (``jax.random.key(seed)`` or ``PRNGKey``); the state
+        does not record another one.
 
     Returns
     -------
