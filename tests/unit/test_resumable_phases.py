@@ -17,6 +17,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import numpy as np
 import optax
 import pytest
 
@@ -234,7 +235,8 @@ def test_traced_and_static_totals_agree(variant):
 # --- under jit ----------------------------------------------------------------
 
 
-def test_split_run_under_jit_with_a_traced_done():
+@pytest.mark.parametrize("phase", PHASES)
+def test_split_run_under_jit_with_a_traced_done(phase):
     """One compiled piece serves both pieces, and the two match one run."""
     s = _setup("membership")
     traces = []
@@ -242,17 +244,34 @@ def test_split_run_under_jit_with_a_traced_done():
     def piece(state):
         traces.append(1)
         return pcf.nn.run_phase(
-            state, s.ws, s.idx, config=s.cfg, phase="joint", num_epochs=PIECE
+            state, s.ws, s.idx, config=s.cfg, phase=phase, num_epochs=PIECE
         )
 
     jitted = eqx.filter_jit(piece)
-    state, _ = jitted(_before("membership", "joint"))
-    state, _ = jitted(state)
+    state, first = jitted(_before("membership", phase))
+    state, second = jitted(state)
     assert len(traces) == 1  # `done` went in as an array: 0, then 2
 
-    one, _ = _one_run("membership", "joint")
+    one, losses = _one_run("membership", phase)
     _assert_same(state.model, one.model)
+    _assert_same(state.opt, one.opt)
+    _assert_same(jnp.concatenate([first, second]), losses)
     assert jnp.array_equal(state.done, one.done)
+
+
+def test_no_joint_epochs_leave_a_joint_optimizer_state_of_the_trained_model():
+    s = _setup("plain")
+    copy_params = optax.GradientTransformation(
+        init=lambda params: jax.tree.map(jnp.copy, params),
+        update=lambda updates, state, _params=None: (updates, state),
+    )
+    cfg = dataclasses.replace(s.cfg, optimizer=copy_params, n_epochs_both=0)
+    trained, opt_states, _ = pcf.nn.train_autoencoder(
+        s.model, s.ws, s.idx, config=cfg, key=jr.key(1)
+    )
+    bare = eqx.tree_at(lambda m: m.normalizer, trained.model, None)
+    spec = _joint_filter_spec(bare, None, cfg.freeze_encoder_final_training)
+    _assert_same(opt_states["both"], eqx.filter(bare, spec))
 
 
 def _primitives(jaxpr):
@@ -344,6 +363,14 @@ def test_log_bg_density_is_fixed_at_init():
     assert jnp.array_equal(final.log_bg_density, state.log_bg_density)
     assert state.log_bg_density.ndim == 0
     assert _init("plain").log_bg_density == 0.0
+
+
+def test_width_ends_at_exactly_the_stop_and_the_start():
+    """Comparisons such as ``sigma_max == stop`` hold, as they did for a float."""
+    start, stop = _setup("membership").cfg.membership.sigma_ceiling
+    assert bool(_init("membership").model.width.sigma_max == start)
+    final, _ = _one_run("membership", "joint")
+    assert bool(final.model.width.sigma_max == stop)
 
 
 def test_width_reports_the_ceiling_training_reached():
@@ -492,6 +519,14 @@ def test_plan_replace_and_defaults():
 
 def test_plan_repr_lists_the_counts():
     assert repr(pcf.nn.Plan(1, 2, 3)) == "Plan(encoder=1, decoder=2, joint=3)"
+
+
+def test_plan_takes_numpy_integers_but_not_bools():
+    plan = pcf.nn.Plan(np.int64(3), np.int32(2), 1)  # type: ignore[arg-type]
+    assert plan.counts == (3, 2, 1)
+    assert type(plan.encoder) is int
+    with pytest.raises(TypeError, match="must be an int"):
+        pcf.nn.Plan(encoder=True)
 
 
 @pytest.mark.parametrize("bad", [-1, 2.5])

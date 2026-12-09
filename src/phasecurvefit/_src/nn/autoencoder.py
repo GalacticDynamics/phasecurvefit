@@ -1496,6 +1496,12 @@ def _with_final_sigma_max(
     last = jnp.maximum(jnp.asarray(done) - 1, 0)
     width = cast("WidthNet", model.width)
     ceiling = sigma_ceiling(last, planned, start=start, stop=stop)
+    # The ends are exact: `start` for one epoch or none, `stop` once the plan is done.
+    ceiling = jnp.where(
+        jnp.asarray(done) <= 1,
+        start,
+        jnp.where(jnp.asarray(done) >= planned, stop, ceiling),
+    )
     # Keep the width's own float type (the ceiling is float64 under x64).
     ceiling = ceiling.astype(width.mlp.layers[-1].weight.dtype)
     width = eqx.tree_at(
@@ -1717,7 +1723,7 @@ def train_autoencoder(
 
     # The phases are `run_phase`'s: a state that runs each to its plan in turn.
     # Imported here: `train_state` builds on this module.
-    from .train_state import init_train_state, run_phase  # noqa: PLC0415
+    from .train_state import _joint_opt, init_train_state, run_phase  # noqa: PLC0415
 
     plan = config.plan
     state = init_train_state(model, all_ws, config=config, plan=plan, key=key)
@@ -1736,6 +1742,11 @@ def train_autoencoder(
             velocity_errors=velocity_errors,
         )
         losses_by_phase.append(phase_losses)
+    if plan.joint == 0:
+        # No joint epoch ran, so its optimizer state is the one of the trained model.
+        state = eqx.tree_at(
+            lambda s: s.opt, state, (*state.opt[:2], _joint_opt(state, config))
+        )
     model = state.model
 
     # ===========================================
