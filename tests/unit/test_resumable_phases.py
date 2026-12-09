@@ -397,6 +397,21 @@ def test_width_ends_at_exactly_the_stop_and_the_start():
     assert bool(final.model.width.sigma_max == stop)
 
 
+def test_width_stays_at_the_start_when_the_joint_plan_is_one_epoch_or_none():
+    """The schedule never leaves `start`, so neither does a run past the plan."""
+    s = _setup("membership")
+    start, _ = s.cfg.membership.sigma_ceiling
+    for joint in (0, 1):
+        plan = pcf.nn.Plan(TOTAL, TOTAL, joint)
+        state = pcf.nn.init_train_state(
+            s.model, s.ws, config=s.cfg, plan=plan, key=jr.key(1)
+        )
+        for phase in ("encoder", "decoder"):
+            state, _ = _run(s, state, phase, TOTAL)
+        state, _ = _run(s, state, "joint", 3)
+        assert bool(state.model.width.sigma_max == start)
+
+
 def test_width_reports_the_ceiling_training_reached():
     start, stop = _setup("membership").cfg.membership.sigma_ceiling
     state = _init("membership")
@@ -478,6 +493,7 @@ def test_zero_epochs_change_nothing():
     same, losses = _run(_setup("plain"), state, "encoder", 0)
     assert same is state
     assert losses.shape == (0,)
+    assert losses.dtype == _one_run("plain", "encoder")[1].dtype
 
 
 def test_a_negative_epoch_count_is_refused():

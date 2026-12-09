@@ -1496,9 +1496,10 @@ def _with_final_sigma_max(
     last = jnp.maximum(jnp.asarray(done) - 1, 0)
     width = cast("WidthNet", model.width)
     ceiling = sigma_ceiling(last, planned, start=start, stop=stop)
-    # The ends are exact: `start` for one epoch or none, `stop` once the plan is done.
+    # The ends are exact: `start` for one epoch or none, and for a plan of one epoch
+    # or none (the schedule never leaves `start`); `stop` once a longer plan is done.
     ceiling = jnp.where(
-        jnp.asarray(done) <= 1,
+        (jnp.asarray(done) <= 1) | (jnp.asarray(planned) <= 1),
         start,
         jnp.where(jnp.asarray(done) >= planned, stop, ceiling),
     )

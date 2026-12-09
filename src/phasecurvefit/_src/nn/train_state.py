@@ -434,7 +434,7 @@ def run_phase(
         msg = f"num_epochs must be non-negative, got {n}."
         raise ValueError(msg)
     if n == 0:
-        return state, jnp.zeros((0,), dtype=all_ws.dtype)
+        return state, jnp.zeros((0,), dtype=jnp.result_type(float))
     _check_ready(state, phase, p)
     if p == 2 and config.membership is not None and state.model.width is None:
         msg = (
