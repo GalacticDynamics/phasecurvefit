@@ -102,6 +102,8 @@ stacked_vel = {"x": jnp.stack([s["x"] for s in streams_vel])}
 orderer = pcf.orderers.LocalFlowOrderer(start_idx=0, metric_scale=1.0)
 batched_fn = jax.vmap(lambda q, p: pcf.order(q, p, orderer))
 results = batched_fn(stacked_pos, stacked_vel)
+first = pcf.order(streams_pos[0], streams_vel[0], orderer)
+assert bool(jnp.all(results.indices[0] == first.indices))
 print(f"Ordered {results.indices.shape[0]} streams")
 ```
 

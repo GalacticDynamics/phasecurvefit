@@ -170,9 +170,9 @@ def test_vmap(name):
         np.testing.assert_array_equal(batched[i], pcf.order(q, p, orderer).indices)
 
 
-def test_vmap_state_methods():
+def test_vmap_state_methods(name):
     """``init``, ``run`` and ``project`` each vmap, not only inside ``order``."""
-    orderer = ORDERERS["mst|som"]
+    orderer = ORDERERS[name]
     arcs = [_arc(), _arc(shift=1.0)]
     pos = jax.tree.map(lambda *a: jnp.stack(a), *(a[0] for a in arcs))
     vel = jax.tree.map(lambda *a: jnp.stack(a), *(a[1] for a in arcs))
@@ -224,7 +224,10 @@ def test_partial_walk_has_finite_gradients():
 
 
 def test_walk_both_counts_the_start_once():
-    """``OrderInfo.step`` for ``direction="both"`` is the number of tracers visited."""
+    """``OrderInfo.step`` for ``direction="both"`` counts the shared start once.
+
+    On a clean arc the halves do not meet, so it equals the tracers visited.
+    """
     walk = ORDERERS["walk-both"]
     pos, vel = _arc()
     state = walk.init(None, pos, vel)
@@ -312,3 +315,10 @@ def test_orderers_with_static_config_hash():
     """Orderers with bare-number configuration hash."""
     for orderer in ORDERERS.values():
         hash(orderer)
+
+
+def test_ridge_state_keeps_a_given_bandwidth_for_one_sample():
+    """With one sample there is no ridge, but the state still reports ``bandwidth``."""
+    ridge = pcf.orderers.RidgeOrderer(bandwidth=0.3)
+    state = ridge.init(None, {"x": jnp.array([1.0])}, {"x": jnp.array([0.0])})
+    assert float(state.bandwidth) == pytest.approx(0.3)

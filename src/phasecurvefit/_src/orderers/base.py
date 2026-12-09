@@ -72,6 +72,9 @@ class OrderInfo(eqx.Module):
     step
         The State's step counter after the step: epochs done for a SOM, steps
         taken for the walk, always 0 for orderers that finish in ``init``.
+        For a walk with ``direction="both"`` it adds the two halves' steps
+        (counting the start once). The halves can step onto the same tracer,
+        so it can exceed the number of tracers visited.
 
     """
 

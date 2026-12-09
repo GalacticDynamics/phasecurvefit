@@ -186,7 +186,8 @@ class RidgeOrderer(AbstractOrderer):
         n, dtype = pts.shape[0], pts.dtype
         w = jnp.ones(n, dtype) if weights is None else weights.astype(dtype)
         if n < 2:  # nothing to connect: the backbone is the samples themselves
-            bb, h = pts, jnp.ones((), dtype)
+            bb = pts
+            h = jnp.asarray(1.0 if self.bandwidth is None else self.bandwidth, dtype)
         else:
             # Pad to a size bucket with far, weightless samples, so a new n in
             # the same bucket reuses the compiled ridge kernel. ponytail: the
