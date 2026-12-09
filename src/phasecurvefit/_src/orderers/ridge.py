@@ -32,7 +32,7 @@ only the projection onto it is differentiable, so the gradient of a sample's
 chord with respect to its position is the unit tangent of the backbone there.
 """
 
-__all__: tuple[str, ...] = ("RidgeOrderer",)
+__all__: tuple[str, ...] = ("RidgeOrderer", "RidgeState")
 
 from functools import partial
 
@@ -285,7 +285,7 @@ def _stack(q: dict[str, Array], /) -> tuple[list[str], Float[Array, "n d"]]:
 def _unit_scale(
     pts: Float[Array, "n d"], /
 ) -> tuple[Float[Array, " d"], Float[Array, ""]]:
-    """The centre and largest extent of ``pts``, to work at unit scale.
+    """Return the centre and largest extent of ``pts``, to work at unit scale.
 
     In float32 the far padding's squared distances overflow for data near
     1e17, and ``h**2`` underflows near 1e-19. Both are constants (no

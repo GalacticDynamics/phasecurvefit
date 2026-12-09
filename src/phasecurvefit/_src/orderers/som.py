@@ -654,7 +654,12 @@ class SOMOrderer(AbstractOrderer):
         )
 
     def params(self, state: "SOMState", /) -> "SOMState":
-        """Keep the lattice and mixture, dropping the fitted tracers' working set."""
+        """Keep the lattice and mixture, dropping the fitted tracers' working set.
+
+        The result forgets which tracers a prior stage kept, so ``project`` can
+        order other data. ``step`` or ``run`` on it fit every tracer given; to
+        keep training on the prior's tracers, step the full state instead.
+        """
         return dataclasses.replace(state, work=None, mask=None)
 
     def _check_velocities(

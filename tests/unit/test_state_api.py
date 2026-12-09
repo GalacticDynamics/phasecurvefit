@@ -170,6 +170,17 @@ def test_vmap(name):
         np.testing.assert_array_equal(batched[i], pcf.order(q, p, orderer).indices)
 
 
+def test_jit_step(name):
+    """``step`` traces under ``jit`` and equals the eager step."""
+    orderer = ORDERERS[name]
+    pos, vel = _arc()
+    state = orderer.init(None, pos, vel)
+    eager, _ = orderer.step(state, pos, vel)
+    traced, _ = jax.jit(orderer.step)(state, pos, vel)
+    for a, b in zip(jax.tree.leaves(eager), jax.tree.leaves(traced), strict=True):
+        np.testing.assert_allclose(a, b, rtol=1e-4, atol=1e-5)
+
+
 def test_vmap_state_methods(name):
     """``init``, ``run`` and ``project`` each vmap, not only inside ``order``."""
     orderer = ORDERERS[name]
@@ -186,21 +197,31 @@ def test_vmap_state_methods(name):
         np.testing.assert_array_equal(batched[i], pcf.order(q, p, orderer).indices)
 
 
-def test_state_methods_refuse_empty_data():
-    """The State methods give ``order``'s message for empty data, not plum's."""
-    walk = ORDERERS["walk"]
-    with pytest.raises(ValueError, match="cannot both be empty"):
-        walk.init(None, {}, {})
+def test_state_methods_refuse_empty_data(name):
+    """Every State method gives ``order``'s message for empty data, not plum's."""
+    orderer = ORDERERS[name]
+    pos, vel = _arc()
+    state = orderer.init(None, pos, vel)
+    calls = {
+        "init": lambda: orderer.init(None, {}, {}),
+        "step": lambda: orderer.step(state, {}, {}),
+        "run": lambda: orderer.run(state, {}, {}, 1),
+        "project": lambda: orderer.project(state, {}, {}),
+        "order": lambda: pcf.order({}, {}, orderer),
+    }
+    for call in calls.values():
+        with pytest.raises(ValueError, match="cannot both be empty"):
+            call()
 
 
 def test_chain_holds_an_array_hyperparameter():
     """A stage's array hyperparameter does not end up in a static field."""
     pos, vel = _arc()
-    chain = ORDERERS["mst"] | pcf.orderers.LocalFlowOrderer(
-        metric_scale=jnp.asarray(1.0)  # type: ignore[arg-type]  # users pass arrays
-    )
-    with warnings.catch_warnings():
+    with warnings.catch_warnings():  # equinox warns when the chain is built
         warnings.simplefilter("error")
+        chain = ORDERERS["mst"] | pcf.orderers.LocalFlowOrderer(
+            metric_scale=jnp.asarray(1.0)  # type: ignore[arg-type]  # users pass arrays
+        )
         result = pcf.order(pos, vel, chain)
     assert int(result.n_visited) == N
 
