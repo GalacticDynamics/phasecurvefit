@@ -302,6 +302,8 @@ class TestBandwidthEstimate:
             assert result.chord is not None
             assert result.chord.shape == (int(keep.sum()),)
             errs.append(float(np.median(_radius_err(result.backbone))))
+        # Distinct draws: fails if _subsample stops using np.random.default_rng.
+        assert len(set(errs)) > 1
         assert np.median(errs) < 0.03
 
     def test_soft_mask(self):
