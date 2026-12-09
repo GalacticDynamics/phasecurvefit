@@ -276,12 +276,14 @@ def test_velocity_errors_downweight_corrupted_velocities():
     clean stars and 5 on the others.
 
     The statistic is the mean absolute error of the clean stars' decoded
-    velocity, in standardized units. Over training keys 0-15 (macOS, Python
-    3.12) it is 0.060-0.140 blind and 0.003-0.023 with the errors, and the
-    ratio of the two is 0.03-0.18. Key 0 gives 0.081 and 0.0105. The informed
-    error depends on the training trajectory: the same key 0 gave 0.0246 on
-    CI's Python 3.12 runner. The thresholds are about twice the worst
-    measured value.
+    velocity, in standardized units, averaged over training keys 0-2. One key
+    is too noisy to judge: a blind fit is sometimes barely pulled off. With
+    the current dependencies (macOS, Python 3.12, keys 0-15) one key gives
+    0.060-0.140 blind and 0.003-0.023 with the errors. With the oldest
+    dependencies (keys 0-9) it gives 0.022-0.103 blind, 0.004-0.023 with the
+    errors, and ratios up to 0.58; CI's oldest run gave 0.40 for key 0. The
+    mean over three consecutive keys has a ratio of at most 0.23 in both, and
+    an informed error of at most 0.016. The limits are about twice those.
     """
     q, v, _ = _drifting_arc(0.0)
     bad = np.arange(N) % 5 == 0
@@ -295,8 +297,8 @@ def test_velocity_errors_downweight_corrupted_velocities():
     sigma = jnp.where(jnp.asarray(bad), 5.0, 0.05)
     errors = norm.transform_velocity_errors({"x": sigma, "y": sigma})
 
-    def clean_error(velocity_errors):
-        kq, kv, kae, ktrain = jr.split(jr.key(0), 4)
+    def clean_error(velocity_errors, seed):
+        kq, kv, kae, ktrain = jr.split(jr.key(seed), 4)
         decoder = pcf.nn.PhaseSpaceTrackNet(
             q=pcf.nn.TrackNet(out_size=2, width_size=32, depth=2, key=kq),
             v=pcf.nn.TrackNet(out_size=2, width_size=32, depth=2, key=kv),
@@ -319,7 +321,8 @@ def test_velocity_errors_downweight_corrupted_velocities():
         v_norm = (v_pred - norm.p_mean) / norm.p_std
         return float(np.abs(np.asarray(v_norm - truth))[~bad].mean())
 
-    blind = clean_error(None)
-    informed = clean_error(errors)
-    assert informed < 0.4 * blind  # measured at most 0.18 over keys 0-15
-    assert informed < 0.05  # measured at most 0.023 over keys 0-15; 0.0246 on CI
+    seeds = range(3)
+    blind = np.mean([clean_error(None, seed) for seed in seeds])
+    informed = np.mean([clean_error(errors, seed) for seed in seeds])
+    assert informed < 0.5 * blind  # measured at most 0.23
+    assert informed < 0.035  # measured at most 0.016
