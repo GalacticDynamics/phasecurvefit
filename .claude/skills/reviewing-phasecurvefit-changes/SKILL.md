@@ -13,8 +13,8 @@ description:
 
 Generic review misses this repo's real failure modes: code that runs eagerly but
 breaks under `jit`/`vmap`/`grad`, silent numeric corruption (NaN gradients,
-int32 overflow), and `unxt.Quantity` units stripped at the API. A reported
-defect is a sample of a class — review the class.
+int32 overflow), and `unxt.Quantity` units stripped in the wrong place or lost
+on the result. A reported defect is a sample of a class — review the class.
 
 ## Process
 
@@ -36,15 +36,15 @@ defect is a sample of a class — review the class.
 
 ## Hazards
 
-| Area              | Look for                                                                                                                                                                                                                                                  |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| JAX tracing       | Python `if`/`for`/`int()`/`bool()` on traced values; shapes derived from data; `.item()`; side effects inside `jit`. Needs a `jit` (and `vmap`/`grad` where claimed) test.                                                                                |
-| Gradients         | `jnp.linalg.norm`, `sqrt`, division, `arccos` at zero/coincident points → NaN grad. Duplicated observations are ordinary input.                                                                                                                           |
-| Integer width     | `arange(m) * n`, flat indices, `astype(jnp.int32)` — overflow once N·K > 2³¹.                                                                                                                                                                             |
-| Off-by-one / self | Neighbor queries returning the query point (not guaranteed at slot 0 when points coincide — mask by index, not `[:, 1:]`); `k` larger than the dataset (default `KDTree(k=50)` on small inputs); `-1` sentinel for skipped indices leaking into indexing. |
-| Units (`unxt`)    | Quantities must flow through the algorithm — no `.value`/`ustrip` at the public API. New ops need a plum or Quax dispatch in `_interop/`; check `func.methods` for existing ones. Test in `tests/test_*unxt*.py` / `test_quantity_support.py`.            |
-| Public API        | `__all__` tuple defined before imports; no `from __future__ import annotations` (breaks plum); new symbols exported in `src/phasecurvefit/*.py`; deprecated paths warn on direct call only, not via `order()`.                                            |
-| Tests             | Regression test hits a _different_ instance than the reported one; atomic asserts (no `assert a and b`); docs examples must show/assert the result — Sybil only catches crashes, not wrong output.                                                        |
+| Area              | Look for                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| JAX tracing       | Python `if`/`for`/`int()`/`bool()` on traced values; shapes derived from data; `.item()`; side effects inside `jit`. Needs a `jit` (and `vmap`/`grad` where claimed) test.                                                                                                                                                                                                                                                                  |
+| Gradients         | `jnp.linalg.norm`, `sqrt`, division, `arccos` at zero/coincident points → NaN grad. Duplicated observations are ordinary input.                                                                                                                                                                                                                                                                                                             |
+| Integer width     | `arange(m) * n`, flat indices, `astype(jnp.int32)` — overflow once N·K > 2³¹.                                                                                                                                                                                                                                                                                                                                                               |
+| Off-by-one / self | Neighbor queries returning the query point (not guaranteed at slot 0 when points coincide — mask by index, not `[:, 1:]`); `k` larger than the dataset (default `KDTree(k=50)` on small inputs); `-1` sentinel for skipped indices leaking into indexing.                                                                                                                                                                                   |
+| Units (`unxt`)    | Orderers strip units only in the base class (`strip_units` / `ustrip_scalar` / `attach_units`): flag a `ustrip`/`.value` inside an orderer's hooks, a Quantity stored in a State, or a result field that loses its unit in `attach_units`. Outside the orderers, Quantities must flow through: new ops need a plum or Quax dispatch in `_interop/`; check `func.methods`. Test in `tests/unit/test_*unxt*.py` / `test_quantity_support.py`. |
+| Public API        | `__all__` tuple defined before imports; no `from __future__ import annotations` (breaks plum); new symbols exported in `src/phasecurvefit/*.py`; deprecated paths warn on direct call only, not via `order()`.                                                                                                                                                                                                                              |
+| Tests             | Regression test hits a _different_ instance than the reported one; atomic asserts (no `assert a and b`); docs examples must show/assert the result — Sybil only catches crashes, not wrong output.                                                                                                                                                                                                                                          |
 
 ## Output format
 
@@ -62,5 +62,6 @@ End with the lint/test command output summary. No findings → say so plainly.
 
 - Verifying only the reproduction in the PR description, then stopping.
 - Trusting eager-mode tests for code that is only ever called under `jit`.
-- Suggesting a unit strip "to simplify" — it violates a firm project rule.
+- Suggesting a unit strip "to simplify" outside the orderers' base class: units
+  are stripped in one place only.
 - Flagging what `ruff`/`mypy` already enforce instead of running them.
