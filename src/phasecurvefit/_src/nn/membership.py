@@ -378,10 +378,11 @@ def sigma_ceiling(
         msg = f"start and stop must be positive, got start={start}, stop={stop}."
         raise ValueError(msg)
 
-    # One epoch just uses `start`.
+    # One epoch just uses `start`, exactly.
     frac = _schedule_fraction(epoch_idx, num_epochs)
     log_start, log_stop = jnp.log(start), jnp.log(stop)
-    return jnp.exp(log_start + (log_stop - log_start) * frac)
+    annealed = jnp.exp(log_start + (log_stop - log_start) * frac)
+    return jnp.where(jnp.asarray(num_epochs) <= 1, jnp.asarray(start), annealed)
 
 
 def membership_rampup(

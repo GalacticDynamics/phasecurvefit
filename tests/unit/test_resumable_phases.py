@@ -347,6 +347,8 @@ def test_the_structure_of_the_state_does_not_change(variant):
         for x, y in zip(_leaves(later), _leaves(init), strict=True):
             assert jnp.shape(x) == jnp.shape(y)
             assert jnp.result_type(x) == jnp.result_type(y)
+            # A leaf that turned weakly typed would recompile a jitted phase.
+            assert getattr(x, "weak_type", False) == getattr(y, "weak_type", False)
 
 
 def test_the_plan_is_static_and_planned_holds_its_counts():
@@ -395,6 +397,15 @@ def test_width_ends_at_exactly_the_stop_and_the_start():
     assert bool(_init("membership").model.width.sigma_max == start)
     final, _ = _one_run("membership", "joint")
     assert bool(final.model.width.sigma_max == stop)
+
+
+@pytest.mark.parametrize("n", [0, 1])
+def test_a_ceiling_of_one_epoch_is_exactly_the_start(n):
+    """As in v0.5: ``start``, not ``exp(log(start))``, also for a traced length."""
+    kw = {"start": 0.05, "stop": 0.1}
+    assert bool(pcf.nn.sigma_ceiling(0, n, **kw) == 0.05)
+    traced = jax.jit(lambda m: pcf.nn.sigma_ceiling(0, m, **kw))(jnp.asarray(n))
+    assert bool(traced == 0.05)
 
 
 def test_width_stays_at_the_start_when_the_joint_plan_is_one_epoch_or_none():
