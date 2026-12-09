@@ -272,9 +272,16 @@ def test_velocity_errors_downweight_corrupted_velocities():
 
     A fifth of the stars get a velocity offset of 3 (the speed is about 1.5)
     and a large error. Fitted blind, the decoded velocity of the other stars is
-    pulled off the truth; given the errors it is not. Measured: the mean absolute
-    error of the clean stars, in standardized units, is 0.027 blind and 0.011
-    with the errors (0.05 on the clean stars, 5 on the others).
+    pulled off the truth; given the errors it is not. The errors are 0.05 on the
+    clean stars and 5 on the others.
+
+    The statistic is the mean absolute error of the clean stars' decoded
+    velocity, in standardized units. Over training keys 0-15 (macOS, Python
+    3.12) it is 0.060-0.140 blind and 0.003-0.023 with the errors, and the
+    ratio of the two is 0.03-0.18. Key 0 gives 0.081 and 0.0105. The informed
+    error depends on the training trajectory: the same key 0 gave 0.0246 on
+    CI's Python 3.12 runner. The thresholds are about twice the worst
+    measured value.
     """
     q, v, _ = _drifting_arc(0.0)
     bad = np.arange(N) % 5 == 0
@@ -314,5 +321,5 @@ def test_velocity_errors_downweight_corrupted_velocities():
 
     blind = clean_error(None)
     informed = clean_error(errors)
-    assert informed < 0.6 * blind  # measured 0.40
-    assert informed < 0.02  # measured 0.011
+    assert informed < 0.4 * blind  # measured at most 0.18 over keys 0-15
+    assert informed < 0.05  # measured at most 0.023 over keys 0-15; 0.0246 on CI
