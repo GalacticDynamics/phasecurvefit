@@ -18,7 +18,7 @@ run of $n_1 + n_2$ epochs, up to float rounding. Two things make that so.
 
 The structure of a `TrainState` does not change: every optimizer state exists
 from `init_train_state` on, as does the width net when membership is on, so
-``jax.jit`` compiles one program per phase and a traced ``done`` is fine.
+``eqx.filter_jit`` compiles one program per phase and a traced ``done`` is fine.
 """
 
 __all__: tuple[str, ...] = ("TrainState", "init_train_state", "run_phase")
