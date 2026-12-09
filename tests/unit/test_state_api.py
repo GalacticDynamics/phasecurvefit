@@ -5,6 +5,8 @@ split into chunks ends where one run does, ``project(params(state), ...)``
 orders new data, and the methods trace under ``jit`` and ``vmap``.
 """
 
+import warnings
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -168,6 +170,69 @@ def test_vmap(name):
         np.testing.assert_array_equal(batched[i], pcf.order(q, p, orderer).indices)
 
 
+def test_vmap_state_methods():
+    """``init``, ``run`` and ``project`` each vmap, not only inside ``order``."""
+    orderer = ORDERERS["mst|som"]
+    arcs = [_arc(), _arc(shift=1.0)]
+    pos = jax.tree.map(lambda *a: jnp.stack(a), *(a[0] for a in arcs))
+    vel = jax.tree.map(lambda *a: jnp.stack(a), *(a[1] for a in arcs))
+    n = orderer.num_steps(N)
+    states = jax.vmap(lambda q, p: orderer.init(None, q, p))(pos, vel)
+    states = jax.vmap(lambda s, q, p: orderer.run(s, q, p, n)[0])(states, pos, vel)
+    batched = jax.vmap(lambda s, q, p: orderer.project(s, q, p).indices)(
+        states, pos, vel
+    )
+    for i, (q, p) in enumerate(arcs):
+        np.testing.assert_array_equal(batched[i], pcf.order(q, p, orderer).indices)
+
+
+def test_state_methods_refuse_empty_data():
+    """The State methods give ``order``'s message for empty data, not plum's."""
+    walk = ORDERERS["walk"]
+    with pytest.raises(ValueError, match="cannot both be empty"):
+        walk.init(None, {}, {})
+
+
+def test_chain_holds_an_array_hyperparameter():
+    """A stage's array hyperparameter does not end up in a static field."""
+    pos, vel = _arc()
+    chain = ORDERERS["mst"] | pcf.orderers.LocalFlowOrderer(
+        metric_scale=jnp.asarray(1.0)  # type: ignore[arg-type]  # users pass arrays
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = pcf.order(pos, vel, chain)
+    assert int(result.n_visited) == N
+
+
+def test_partial_walk_has_finite_gradients():
+    """A walk stopped part way has finite chord gradients (the padding has none)."""
+    pos = {"x": jnp.arange(5.0), "y": jnp.zeros(5)}
+    vel = {"x": jnp.ones(5), "y": jnp.zeros(5)}
+    walk = pcf.orderers.LocalFlowOrderer(metric_scale=1.0, start_idx=0)
+
+    def loss(x):
+        q = {"x": x, "y": pos["y"]}
+        state = walk.init(None, q, vel)
+        state, _ = walk.run(state, q, vel, 2)
+        chord = walk.project(state, q, vel).chord
+        assert chord is not None
+        return jnp.nansum(chord)
+
+    grad = jax.grad(loss)(pos["x"])
+    assert bool(jnp.all(jnp.isfinite(grad)))
+
+
+def test_walk_both_counts_the_start_once():
+    """``OrderInfo.step`` for ``direction="both"`` is the number of tracers visited."""
+    walk = ORDERERS["walk-both"]
+    pos, vel = _arc()
+    state = walk.init(None, pos, vel)
+    state, info = walk.run(state, pos, vel, walk.num_steps(N))
+    result = walk.project(state, pos, vel)
+    assert int(info.step[-1]) == int(result.n_visited)
+
+
 def test_som_state_keeps_the_mixture_and_scale():
     """``SOMState`` holds ``pi``, ``s2`` and the learned ``metric_scale``."""
     pos, vel = _arc()
@@ -230,8 +295,12 @@ def test_order_rejects_prior_without_orderer():
         pcf.order(pos, vel, prior=prior)
 
 
-def test_ridge_key_changes_the_subsample():
-    """``key`` seeds the subsample past 10 000 samples, and only then."""
+def test_ridge_key_changes_nothing_below_the_subsample_size():
+    """Below 10 000 samples there is no subsample, so ``key`` changes nothing.
+
+    That ``key`` changes the subsample above it is checked by
+    ``test_ridge_orderer.py::TestRidgeOrderer::test_large_image_is_subsampled``.
+    """
     pos, vel = _arc()
     ridge = ORDERERS["ridge"]
     a = pcf.order(pos, vel, ridge, key=jax.random.key(0))
@@ -240,6 +309,6 @@ def test_ridge_key_changes_the_subsample():
 
 
 def test_orderers_with_static_config_hash():
-    """Static configuration hashes, so a chain of orderers is a static field."""
+    """Orderers with bare-number configuration hash."""
     for orderer in ORDERERS.values():
         hash(orderer)

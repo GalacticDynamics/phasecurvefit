@@ -207,16 +207,42 @@ def chord_along_ordering(
     gather = jnp.where(valid, indices, 0)
     comps = sorted(positions)
     q = jnp.stack([jnp.asarray(positions[c])[gather] for c in comps], axis=-1)
-    step = jnp.linalg.norm(jnp.diff(q, axis=0), axis=-1)
     # A step counts only between two genuinely visited observations, so the
-    # parked padding contributes nothing to the cumulative length.
-    step = jnp.where(valid[1:] & valid[:-1], step, 0.0)
+    # parked padding contributes nothing to the cumulative length. The padding
+    # repeats index 0, a zero-length step whose norm has a NaN gradient, so take
+    # the root only where the step is positive.
+    sq = jnp.sum(jnp.square(jnp.diff(q, axis=0)), axis=-1)
+    pos = (sq > 0) & valid[1:] & valid[:-1]
+    step = jnp.where(pos, jnp.sqrt(jnp.where(pos, sq, 1.0)), 0.0)
     s = jnp.concat([jnp.zeros(1, dtype=step.dtype), jnp.cumsum(step)])
     # Scatter back to input order. Unvisited entries are sent to a scratch slot
     # past the end, which is then dropped, so they cannot clobber index 0.
     scatter = jnp.where(valid, indices, n_obs)
     out = jnp.full(n_obs + 1, jnp.nan, dtype=s.dtype).at[scatter].set(s)
     return out[:n_obs]
+
+
+def _check_not_empty(positions: Any, velocities: Any, /) -> None:
+    if (isinstance(positions, dict) and not positions) and (
+        isinstance(velocities, dict) and not velocities
+    ):
+        # An empty dict satisfies both the plain-array and Quantity dispatch
+        # signatures equally, so plum cannot pick one and raises -- naming its
+        # own internals rather than the caller's mistake. Restricted to dicts
+        # specifically: ``not positions`` alone is also true for e.g. ``None``,
+        # a different mistake.
+        msg = (
+            "positions and velocities cannot both be empty; there is nothing to order."
+        )
+        raise ValueError(msg)
+
+
+def _strip(
+    positions: Any, velocities: Any, metadata: StateMetadata | None, /
+) -> tuple[dict[str, Array], dict[str, Array], Any]:
+    """Every public call's entry: refuse empty data, then strip units."""
+    _check_not_empty(positions, velocities)
+    return strip_units(positions, velocities, metadata)
 
 
 class AbstractOrderer(ReprMixin, eqx.Module):
@@ -329,7 +355,7 @@ class AbstractOrderer(ReprMixin, eqx.Module):
         as ``RidgeOrderer``'s subsample. ``prior`` is a previous stage's result.
         The errors are accepted for a uniform signature and not used.
         """
-        q, p, usys = strip_units(positions, velocities, metadata)
+        q, p, usys = _strip(positions, velocities, metadata)
         weights = None if weights is None else check_weights(weights, _n_obs(q))
         key = jr.key(0) if key is None else key
         return self._with_usys(usys)._init(key, q, p, prior, weights)  # noqa: SLF001
@@ -347,7 +373,7 @@ class AbstractOrderer(ReprMixin, eqx.Module):
         metadata: StateMetadata | None = None,
     ) -> tuple[State, OrderInfo]:
         """Advance ``state`` by one step, with the same data it was started on."""
-        q, p, usys = strip_units(positions, velocities, metadata)
+        q, p, usys = _strip(positions, velocities, metadata)
         weights = None if weights is None else check_weights(weights, _n_obs(q))
         return self._with_usys(usys)._step(state, q, p, weights)  # noqa: SLF001
 
@@ -369,7 +395,7 @@ class AbstractOrderer(ReprMixin, eqx.Module):
         Equal to ``num_steps`` calls of ``step``, so a run split into chunks
         ends where one run would. The info is stacked along a leading axis.
         """
-        q, p, usys = strip_units(positions, velocities, metadata)
+        q, p, usys = _strip(positions, velocities, metadata)
         weights = None if weights is None else check_weights(weights, _n_obs(q))
         return self._with_usys(usys)._run(state, q, p, num_steps, weights)  # noqa: SLF001
 
@@ -393,7 +419,7 @@ class AbstractOrderer(ReprMixin, eqx.Module):
         :func:`~phasecurvefit.order` returns. With ``params(state)``, any
         tracers are ordered by projecting them onto what was learned.
         """
-        q, p, usys = strip_units(positions, velocities, metadata)
+        q, p, usys = _strip(positions, velocities, metadata)
         n = _n_obs(q)
         weights = None if weights is None else check_weights(weights, n)
         position_errors = check_position_errors(position_errors, positions)
@@ -513,16 +539,7 @@ def order(
     Array([1., 2., 1.], dtype=float32)
 
     """
-    msg = "positions and velocities cannot both be empty; there is nothing to order."
-    if (isinstance(positions, dict) and not positions) and (
-        isinstance(velocities, dict) and not velocities
-    ):
-        # An empty dict satisfies both the plain-array and Quantity dispatch
-        # signatures equally, so plum cannot pick one and raises before any
-        # orderer's own body runs -- naming its own internals rather than the
-        # caller's mistake. Restricted to dicts specifically: ``not positions``
-        # alone is also true for e.g. ``None``, a different mistake.
-        raise ValueError(msg)
+    _check_not_empty(positions, velocities)
     kw: dict[str, Any] = {"weights": weights, "metadata": metadata}
     if orderer is None:
         # Lazy import: default_pipeline imports the orderers, which import

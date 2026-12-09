@@ -350,12 +350,15 @@ class TestLocalFlowOrdererRegression:
         assert res.gamma_range == direct.gamma_range
         assert jnp.array_equal(res.positions["x"], direct.positions["x"])
 
-    def test_order_facade_matches_method(self, data):
-        """Order facade matches method."""
+    def test_order_facade_matches_the_state_methods(self, data):
+        """``pcf.order`` is ``init``, ``run`` to the end, then ``project``."""
         q, p = data
         orderer = pcf.orderers.LocalFlowOrderer(metric_scale=1.0, start_idx=0)
+        state = orderer.init(None, q, p)
+        n = int(next(iter(q.values())).shape[0])
+        state, _ = orderer.run(state, q, p, orderer.num_steps(n))
         assert jnp.array_equal(
-            pcf.order(q, p, orderer).indices, pcf.order(q, p, orderer).indices
+            pcf.order(q, p, orderer).indices, orderer.project(state, q, p).indices
         )
 
 

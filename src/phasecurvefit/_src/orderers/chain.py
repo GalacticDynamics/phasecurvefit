@@ -57,7 +57,10 @@ class ChainOrderer(AbstractOrderer):
 
     """
 
-    stages: tuple[AbstractOrderer, ...] = eqx.field(static=True)
+    # A pytree field, not static: a stage may hold an array or Quantity
+    # hyperparameter (``LocalFlowOrderer.metric_scale``), and equinox warns on
+    # arrays in a static field.
+    stages: tuple[AbstractOrderer, ...]
 
     def __init__(self, *stages: AbstractOrderer) -> None:
         flat = tuple(

@@ -258,7 +258,8 @@ class LocalFlowOrderer(AbstractOrderer):
             counts.append(jnp.minimum(h.step + jnp.arange(1, num_steps + 1), end.step))
         halves = tuple(out)
         new = LocalFlowState(halves=halves, backbone=self._backbone(halves, q, p))
-        return new, OrderInfo(step=functools.reduce(operator.add, counts))
+        total = functools.reduce(operator.add, counts) - (len(halves) - 1)
+        return new, OrderInfo(step=total)
 
     def _combined(
         self, halves: tuple[WalkHalf, ...], q: dict[str, Array], p: dict[str, Array], /
@@ -354,7 +355,8 @@ class LocalFlowState(eqx.Module):
 
 
 def _total_steps(halves: tuple[WalkHalf, ...], /) -> Int[Array, ""]:
-    return jnp.sum(jnp.stack([h.step for h in halves]))
+    # Each half counts the shared start, so count it once.
+    return jnp.sum(jnp.stack([h.step for h in halves])) - (len(halves) - 1)
 
 
 def _continues(half: WalkHalf, /, *, opts: WalkOptions) -> Array:
