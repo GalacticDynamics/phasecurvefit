@@ -170,7 +170,8 @@ def _callbacks(jaxpr):
     for eqn in jaxpr.eqns:
         name = eqn.primitive.name
         if name in ("debug_callback", "io_callback") or (
-            name == "pure_callback" and "_errors.py" not in summarize(eqn.source_info)
+            name == "pure_callback"
+            and "equinox/_errors.py" not in summarize(eqn.source_info)
         ):
             found.append(name)
         for sub in _subjaxprs(eqn):

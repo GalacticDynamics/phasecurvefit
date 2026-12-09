@@ -68,8 +68,7 @@ class PhaseConfig:
 
     ``None`` (the default) shows one when the fit runs eagerly and none when it
     is traced (``jit``/``vmap``): a bar is a host callback, and the traced path
-    has none. ``True`` forces the bar even when traced (under ``vmap`` each
-    mapped fit reports on its own); ``False`` never shows one.
+    has none. ``True`` forces the bar even when traced; ``False`` never shows one.
     """
 
 
