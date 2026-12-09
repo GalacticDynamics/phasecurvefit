@@ -20,7 +20,7 @@ import jax.random as jr
 import numpy as np
 import optax
 import pytest
-from test_jit_entry_points import _callbacks
+from jax.extend.source_info_util import summarize
 
 import phasecurvefit as pcf
 from phasecurvefit._src.nn.autoencoder import (
@@ -275,13 +275,44 @@ def test_no_joint_epochs_leave_a_joint_optimizer_state_of_the_trained_model():
     _assert_same(opt_states["both"], eqx.filter(bare, spec))
 
 
+def _subjaxprs(eqn, /):
+    """Yield the jaxprs an equation carries (branches, bodies), closed or open."""
+    for v in eqn.params.values():
+        for x in v if isinstance(v, (list, tuple)) else (v,):
+            if hasattr(x, "eqns"):
+                yield x
+            elif hasattr(getattr(x, "jaxpr", None), "eqns"):
+                yield x.jaxpr
+
+
+def _callbacks(jaxpr, /, *, in_cond=False):
+    """List the host callbacks in ``jaxpr`` that run on a successful call.
+
+    The same walker as ``test_jit_entry_points._callbacks`` (tests cannot import each
+    other): ``eqx.error_if`` puts a ``pure_callback`` on the failing branch of a
+    ``cond``, which a call whose checks pass never takes, so one made by
+    ``equinox/_errors.py`` under a ``cond`` is not counted. Any other callback is.
+    """
+    found = []
+    for eqn in jaxpr.eqns:
+        name = eqn.primitive.name
+        where = summarize(eqn.source_info).replace("\\", "/")
+        is_error_branch = in_cond and "equinox/_errors.py" in where
+        if name in ("debug_callback", "io_callback") or (
+            name == "pure_callback" and not is_error_branch
+        ):
+            found.append(name)
+        for sub in _subjaxprs(eqn):
+            found += _callbacks(sub, in_cond=in_cond or name == "cond")
+    return found
+
+
 @pytest.mark.parametrize("variant", VARIANTS)
 @pytest.mark.parametrize("phase", PHASES)
 def test_run_phase_has_no_host_callbacks(variant, phase):
     """The traced path has no callback that runs on a successful call.
 
-    This uses the walker of ``test_jit_entry_points``: it lets the failing branch of
-    an ``eqx.error_if`` check stand and counts any other callback.
+    The failing branch of an ``eqx.error_if`` check stands; any other callback counts.
     """
     s = _setup(variant)
     # The default progress-bar setting, which must add no callback when traced.
