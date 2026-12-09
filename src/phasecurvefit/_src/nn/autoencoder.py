@@ -1494,8 +1494,10 @@ def _with_final_sigma_max(
     """
     start, stop = membership.sigma_ceiling
     last = jnp.maximum(jnp.asarray(done) - 1, 0)
-    ceiling = sigma_ceiling(last, planned, start=start, stop=stop)
     width = cast("WidthNet", model.width)
+    ceiling = sigma_ceiling(last, planned, start=start, stop=stop)
+    # Keep the width's own float type (the ceiling is float64 under x64).
+    ceiling = ceiling.astype(width.mlp.layers[-1].weight.dtype)
     width = eqx.tree_at(
         lambda w: w.sigma_max, width, ceiling, is_leaf=lambda x: x is None
     )
