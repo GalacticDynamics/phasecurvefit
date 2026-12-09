@@ -279,9 +279,9 @@ class TestBandwidthEstimate:
     def test_large_image_is_subsampled(self, monkeypatch):
         """Past 10 000 pixels the backbone uses a subsample; every pixel is ordered.
 
-        The error depends on which pixels the subsample draws (std ~0.003 across
-        draws, up to ~0.027), so the threshold applies to the median over a few
-        seeds rather than to one lucky or unlucky draw.
+        The error depends on which pixels the subsample draws (over seeds 0-36:
+        0.0073 to 0.0241, std 0.0044), so the threshold applies to the median
+        over a few seeds rather than to one lucky or unlucky draw.
         """
         g = jnp.linspace(-1.5, 1.5, 301)
         X, Y = jnp.meshgrid(g, g)
