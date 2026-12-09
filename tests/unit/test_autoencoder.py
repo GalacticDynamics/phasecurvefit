@@ -1617,8 +1617,9 @@ class TestPartialOrderingMask:
         encode_all = ae_mod._encode_all
 
         def spy_encode(*args):
-            seen["prob"] = encode_all(*args)[1]
-            return encode_all(*args)
+            out = encode_all(*args)
+            seen["prob"] = out[1]
+            return out
 
         def spy_track(*args, **kw):
             seen["mask"] = kw["mask"]
@@ -1634,6 +1635,6 @@ class TestPartialOrderingMask:
         members = seen["prob"] > cfg.member_threshold
         ordered = jnp.zeros(self.N, bool).at[10:30].set(True)
         assert jnp.array_equal(seen["mask"], members & ordered)
-        # The per-slot mask the code used to apply, which this test must tell
-        # apart: it keeps tracers 0..19, not the ordered 10..29.
-        assert not jnp.array_equal(members & (self.INDICES >= 0), members & ordered)
+        # This ordering tells slots from tracers: the per-slot mask the code used
+        # to apply keeps tracers 0..19, not the ordered 10..29.
+        assert not jnp.array_equal(self.INDICES >= 0, ordered)

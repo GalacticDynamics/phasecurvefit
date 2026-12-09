@@ -145,7 +145,7 @@ def test_fit_track_traces_with_a_mixture_membership(epochs):
 # --- no host callbacks on the traced path -----------------------------------
 
 
-def _subjaxprs(eqn):
+def _subjaxprs(eqn, /):
     """Yield the jaxprs an equation carries (branches, bodies), closed or open."""
     for v in eqn.params.values():
         for x in v if isinstance(v, (list, tuple)) else (v,):
@@ -155,7 +155,7 @@ def _subjaxprs(eqn):
                 yield x.jaxpr
 
 
-def _callbacks(jaxpr, *, in_cond=False):
+def _callbacks(jaxpr, /, *, in_cond=False):
     """List the host callbacks in ``jaxpr`` that run on a successful call.
 
     ``eqx.error_if`` puts a ``pure_callback`` on the *failing* branch of a
@@ -192,6 +192,15 @@ def test_callback_walker_counts_a_pure_callback_under_a_cond():
         )
 
     assert _callbacks(jax.make_jaxpr(f)(1.0).jaxpr) == ["pure_callback"]
+
+
+def test_callback_walker_exempts_an_equinox_error_check():
+    """An ``eqx.error_if`` check is not a callback on a passing call."""
+
+    def f(x):
+        return eqx.error_if(x, x < -1, "negative")
+
+    assert _callbacks(jax.make_jaxpr(f)(1.0).jaxpr) == []
 
 
 def test_order_has_no_host_callbacks():
@@ -252,7 +261,7 @@ MEMBERSHIPS = [
 ]
 
 
-def _check_batch(out, n):
+def _check_batch(out, n, /):
     """Check a batch of ``n`` fits: finite throughout, each with its own track."""
     _, res, _ = out
     assert res.gamma.shape == (n, N)
