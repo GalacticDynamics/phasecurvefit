@@ -20,6 +20,7 @@ import jax.random as jr
 import numpy as np
 import optax
 import pytest
+from test_jit_entry_points import _callbacks
 
 import phasecurvefit as pcf
 from phasecurvefit._src.nn.autoencoder import (
@@ -274,23 +275,18 @@ def test_no_joint_epochs_leave_a_joint_optimizer_state_of_the_trained_model():
     _assert_same(opt_states["both"], eqx.filter(bare, spec))
 
 
-def _primitives(jaxpr):
-    for eqn in jaxpr.eqns:
-        yield eqn.primitive.name
-        for v in eqn.params.values():
-            for x in v if isinstance(v, (list, tuple)) else (v,):
-                inner = getattr(x, "jaxpr", x)
-                if hasattr(inner, "eqns"):
-                    yield from _primitives(inner)
-
-
+@pytest.mark.parametrize("variant", VARIANTS)
 @pytest.mark.parametrize("phase", PHASES)
-def test_run_phase_has_no_host_callbacks(phase):
-    """The traced path has no ``io_callback`` or ``debug_callback``."""
-    s = _setup("plain")
+def test_run_phase_has_no_host_callbacks(variant, phase):
+    """The traced path has no callback that runs on a successful call.
+
+    This uses the walker of ``test_jit_entry_points``: it lets the failing branch of
+    an ``eqx.error_if`` check stand and counts any other callback.
+    """
+    s = _setup(variant)
     # The default progress-bar setting, which must add no callback when traced.
     cfg = dataclasses.replace(s.cfg, show_pbar=None)
-    dyn, static = eqx.partition(_before("plain", phase), eqx.is_array)
+    dyn, static = eqx.partition(_before(variant, phase), eqx.is_array)
 
     def program(dyn):
         state, losses = pcf.nn.run_phase(
@@ -303,10 +299,7 @@ def test_run_phase_has_no_host_callbacks(phase):
         )
         return eqx.filter(state, eqx.is_array), losses
 
-    jaxpr = jax.make_jaxpr(program)(dyn).jaxpr
-    names = set(_primitives(jaxpr))
-    assert "io_callback" not in names
-    assert "debug_callback" not in names
+    assert _callbacks(jax.make_jaxpr(program)(dyn).jaxpr) == []
 
 
 # --- the state ----------------------------------------------------------------
