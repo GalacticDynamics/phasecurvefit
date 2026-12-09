@@ -139,3 +139,142 @@ def test_fit_track_traces_with_a_mixture_membership(epochs):
     )
     # The width ceiling the fit ended with is a static float, equal in both.
     assert traced.model.width.sigma_max == eager.model.width.sigma_max
+
+
+# --- no host callbacks on the traced path -----------------------------------
+
+
+def _subjaxprs(eqn):
+    """Yield the jaxprs an equation carries (branches, bodies), closed or open."""
+    for v in eqn.params.values():
+        for x in v if isinstance(v, (list, tuple)) else (v,):
+            if hasattr(x, "eqns"):
+                yield x
+            elif hasattr(getattr(x, "jaxpr", None), "eqns"):
+                yield x.jaxpr
+
+
+def _callbacks(jaxpr, *, in_cond=False):
+    """List the host callbacks in ``jaxpr`` that run on a successful call.
+
+    ``eqx.error_if`` puts a ``pure_callback`` on the *failing* branch of a
+    ``cond``, which a call whose checks pass never takes, so those are not
+    counted. Any ``debug_callback`` or ``io_callback``, and a ``pure_callback``
+    outside a ``cond``, is.
+    """
+    found = []
+    for eqn in jaxpr.eqns:
+        name = eqn.primitive.name
+        if name in ("debug_callback", "io_callback") or (
+            name == "pure_callback" and not in_cond
+        ):
+            found.append(name)
+        for sub in _subjaxprs(eqn):
+            found += _callbacks(sub, in_cond=in_cond or name == "cond")
+    return found
+
+
+def test_order_has_no_host_callbacks():
+    jaxpr = jax.make_jaxpr(pcf.order)(POS, VEL)
+    assert _callbacks(jaxpr.jaxpr) == []
+
+
+def _fit_cfg(**kw):
+    return pcf.nn.TrainingConfig(
+        n_epochs_encoder=2, n_epochs_decoder=2, n_epochs_both=2, **kw
+    )
+
+
+@pytest.mark.parametrize("show_pbar", [None, False])
+def test_fit_track_has_no_host_callbacks(show_pbar):
+    """The default (``show_pbar=None``) adds no progress-bar callback when traced."""
+    cfg = _fit_cfg(show_pbar=show_pbar)
+    jaxpr, *_ = eqx.filter_make_jaxpr(
+        lambda q, p, k: pcf.fit_track(q, p, key=k, training_config=cfg)
+    )(POS, VEL, jax.random.key(0))
+    assert _callbacks(jaxpr.jaxpr) == []
+
+
+def test_bootstrap_track_has_no_host_callbacks():
+    cfg = _fit_cfg()
+    jaxpr, *_ = eqx.filter_make_jaxpr(
+        lambda q, p, k: pcf.bootstrap_track(
+            q, p, key=k, n_samples=2, training_config=cfg
+        )
+    )(POS, VEL, jax.random.key(0))
+    assert _callbacks(jaxpr.jaxpr) == []
+
+
+def test_show_pbar_true_still_adds_its_callback_when_traced():
+    """The bar is on request only; this keeps the walker above honest."""
+    cfg = _fit_cfg(show_pbar=True)
+    jaxpr, *_ = eqx.filter_make_jaxpr(
+        lambda q, p, k: pcf.fit_track(q, p, key=k, training_config=cfg)
+    )(POS, VEL, jax.random.key(0))
+    assert "debug_callback" in _callbacks(jaxpr.jaxpr)
+
+
+# --- vmap -------------------------------------------------------------------
+
+MEMBERSHIPS = [
+    pytest.param(None, id="plain"),
+    pytest.param(pcf.nn.MixtureMembershipConfig(), id="membership"),
+]
+
+
+def _check_batch(out, n):
+    """Check a batch of ``n`` fits: finite throughout, each with its own track."""
+    _, res, _ = out
+    assert res.gamma.shape == (n, N)
+    floats = jax.tree.leaves(eqx.filter(out, eqx.is_inexact_array))
+    assert all(jnp.isfinite(x).all() for x in floats)
+    lo, hi = res.track_range
+    assert lo.shape == hi.shape == (n,)
+    assert jnp.all(res.gamma_range[0] <= lo)
+    assert jnp.all(lo < hi)
+
+
+@pytest.mark.heavy
+@pytest.mark.parametrize("membership", MEMBERSHIPS)
+def test_fit_track_vmaps_over_keys(membership):
+    cfg = _fit_cfg(show_pbar=False, membership=membership)
+    keys = jax.random.split(jax.random.key(0), 2)
+
+    def run(k):
+        return pcf.fit_track(POS, VEL, key=k, training_config=cfg)
+
+    out = eqx.filter_vmap(run)(keys)
+    _check_batch(out, 2)
+    # Each lane is the fit its key gives on its own.
+    _, one, _ = run(keys[1])
+    assert jnp.allclose(out[1].gamma[1], one.gamma, atol=1e-3)
+
+
+@pytest.mark.heavy
+@pytest.mark.parametrize("membership", MEMBERSHIPS)
+def test_fit_track_vmaps_over_bootstrap_resamples(membership):
+    """Resamples of the data, stacked on a leading axis, fit in one program."""
+    cfg = _fit_cfg(show_pbar=False, membership=membership)
+    key = jax.random.key(0)
+    draws = jax.random.randint(jax.random.key(5), (2, N), 0, N)
+
+    def run(rows):
+        q = {k: v[rows] for k, v in POS.items()}
+        p = {k: v[rows] for k, v in VEL.items()}
+        return pcf.fit_track(q, p, key=key, training_config=cfg)
+
+    _check_batch(eqx.filter_vmap(run)(draws), 2)
+
+
+@pytest.mark.heavy
+def test_bootstrap_track_vmaps_over_keys():
+    cfg = _fit_cfg(show_pbar=False)
+    keys = jax.random.split(jax.random.key(1), 2)
+
+    def run(k):
+        return pcf.bootstrap_track(POS, VEL, key=k, n_samples=2, training_config=cfg)
+
+    out = eqx.filter_vmap(run)(keys)
+    floats = jax.tree.leaves(eqx.filter(out, eqx.is_inexact_array))
+    assert all(jnp.isfinite(x).all() for x in floats)
+    assert out.reference.gamma.shape == (2, N)

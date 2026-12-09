@@ -481,8 +481,10 @@ def train_ordering_net(
     last = jnp.maximum(n_ord - 1, 0)  # index of the last ordered tracer
 
     # Compute phase-space bounds for random sampling
-    ws_min = jnp.min(jnp.where(is_ordered[:, None], all_ws, jnp.inf), axis=0)
-    ws_max = jnp.max(jnp.where(is_ordered[:, None], all_ws, -jnp.inf), axis=0)
+    # Over the gathered rows: `is_ordered` is per ordering slot and `all_ws` is per
+    # tracer, so masking one with the other picks the wrong tracers.
+    ws_min = jnp.min(jnp.where(ordered_mask[:, None], ordered_ws, jnp.inf), axis=0)
+    ws_max = jnp.max(jnp.where(ordered_mask[:, None], ordered_ws, -jnp.inf), axis=0)
 
     # Edge case: if the curve is degenerate (e.g., 1D line), some dimensions
     # will have min=max. Expand bounds to avoid random samples landing on curve.

@@ -68,7 +68,7 @@ from phasecurvefit._src.checks import (
     value_error_if,
 )
 from phasecurvefit._src.custom_types import FLikeSz0, FSz0, FSzN, VectorComponents
-from phasecurvefit._src.orderers.result import OrderingResult
+from phasecurvefit._src.orderers.result import OrderingResult, _visited_mask
 
 
 class PathAutoencoder(AbstractAutoencoder):
@@ -279,8 +279,8 @@ class TrainingConfig:
     batch_size: int = PhaseConfig.batch_size
     """Batch size for training."""
 
-    show_pbar: bool = PhaseConfig.show_pbar
-    """Show an epoch progress bar via `tqdm`."""
+    show_pbar: bool | None = PhaseConfig.show_pbar
+    """Show an epoch progress bar via `tqdm`; see `PhaseConfig.show_pbar`."""
 
     member_threshold: float = EncoderDecoderTrainingConfig.member_threshold
     """Membership p > threshold for identifying track members."""
@@ -1605,7 +1605,11 @@ def train_autoencoder(
         gamma_seq.astype(prob.dtype), mode="drop"
     )
     # Only ordered members train the decoder; unvisited tracers are gaps to fill.
-    decoder_mask = is_member & visited
+    # `visited` is per ordering slot and `is_member` per tracer, so the tracers the
+    # slots name are scattered into a per-tracer mask; ANDing the two would agree
+    # only on a full ordering.
+    is_ordered = _visited_mask(ordering_indices)
+    decoder_mask = is_member & is_ordered
 
     D = all_ws.shape[1] // 2
     all_qs = all_ws[:, :D]

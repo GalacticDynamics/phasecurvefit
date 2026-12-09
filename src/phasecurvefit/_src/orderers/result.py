@@ -31,6 +31,22 @@ from phasecurvefit._src.checks import value_error_if
 from phasecurvefit._src.custom_types import BSzN, FSzN, ISz0, ISzN, VectorComponents
 
 
+def _visited_mask(indices: Int[Array, " N"], /) -> BSzN:
+    """Per-tracer mask of the tracers `indices` names.
+
+    ``indices`` has one entry per ordering *slot*, with ``-1`` on the slots that
+    hold nothing. Slot ``i`` is not tracer ``i``, so ``indices >= 0`` is a
+    per-slot mask and cannot be combined with a per-tracer one. This scatters the
+    named tracers instead; the padding goes out of range and is dropped.
+    """
+    n_obs = indices.shape[0]
+    return (
+        jnp.zeros(n_obs, bool)
+        .at[jnp.where(indices >= 0, indices, n_obs)]
+        .set(True, mode="drop")
+    )
+
+
 class OrderingResult(AbstractResult):
     r"""Unified result of an ordering algorithm.
 
@@ -213,7 +229,7 @@ class OrderingResult(AbstractResult):
     @property
     def visited(self) -> BSzN:
         """Boolean array indicating which observations were visited."""
-        return self.indices >= 0
+        return _visited_mask(self.indices)
 
     @property
     def n_visited(self) -> ISz0:
@@ -238,7 +254,7 @@ class OrderingResult(AbstractResult):
     @property
     def ordering(self) -> Int[Array, " n_visited"]:
         """Indices of visited observations in the order they were visited."""
-        return self.indices[self.visited]
+        return self.indices[self.indices >= 0]
 
     @property
     def ordered(self) -> tuple[VectorComponents, VectorComponents]:

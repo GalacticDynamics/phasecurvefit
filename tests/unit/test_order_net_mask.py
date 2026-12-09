@@ -75,3 +75,19 @@ def test_no_ordered_tracers_raises_under_jit():
     idx = -jnp.ones(N, int)
     with pytest.raises(Exception, match="no ordered tracers"):
         jax.block_until_ready(jax.jit(lambda i: _train(ws, i, t))(idx))
+
+
+def test_relabelling_the_tracers_leaves_the_training_unchanged():
+    """The negatives' bounds come from the ordered tracers, wherever they sit.
+
+    The same ordered rows, in the same order, under a different tracer labelling
+    (unordered rows shuffled in around them) is the same training problem.
+    """
+    ws, idx, t = _data(28)
+    perm = jr.permutation(jr.key(7), N)  # new label of tracer i is perm[i]
+    ws2 = jnp.zeros_like(ws).at[perm].set(ws)
+    t2 = jnp.zeros_like(t).at[perm].set(t)
+    idx2 = jnp.where(idx >= 0, perm[jnp.maximum(idx, 0)], -1)
+    np.testing.assert_allclose(
+        _train(ws, idx, t), _train(ws2, idx2, t2), rtol=1e-4, atol=1e-5
+    )
