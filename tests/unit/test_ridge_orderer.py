@@ -276,8 +276,13 @@ class TestBandwidthEstimate:
         np.testing.assert_array_equal(sub_pts, pts[[1, 3, 6]])
         np.testing.assert_array_equal(sub_w, [1.0, 2.0, 3.0])
 
-    def test_large_image_is_subsampled(self):
-        """Past 10 000 pixels the backbone uses a subsample; every pixel is ordered."""
+    def test_large_image_is_subsampled(self, monkeypatch):
+        """Past 10 000 pixels the backbone uses a subsample; every pixel is ordered.
+
+        The error depends on which pixels the subsample draws (over seeds 0-36:
+        0.0073 to 0.0241, std 0.0044), so the threshold applies to the median
+        over a few seeds rather than to one lucky or unlucky draw.
+        """
         g = jnp.linspace(-1.5, 1.5, 301)
         X, Y = jnp.meshgrid(g, g)
         R = jnp.hypot(X, Y)
@@ -286,10 +291,20 @@ class TestBandwidthEstimate:
         assert int(keep.sum()) > 10_000
         pos = {"x": X.ravel()[keep], "y": Y.ravel()[keep]}
         vel = jax.tree.map(jnp.zeros_like, pos)
-        result = pcf.orderers.RidgeOrderer().order(pos, vel, weights=image[keep])
-        assert result.chord is not None
-        assert result.chord.shape == (int(keep.sum()),)
-        assert float(np.median(_radius_err(result.backbone))) < 0.03
+        default_rng = np.random.default_rng
+        errs = []
+        for seed in range(5):
+            # _subsample draws with default_rng(0); swap in other seeds.
+            monkeypatch.setattr(
+                np.random, "default_rng", lambda _, s=seed: default_rng(s)
+            )
+            result = pcf.orderers.RidgeOrderer().order(pos, vel, weights=image[keep])
+            assert result.chord is not None
+            assert result.chord.shape == (int(keep.sum()),)
+            errs.append(float(np.median(_radius_err(result.backbone))))
+        # Distinct draws: fails if _subsample stops using np.random.default_rng.
+        assert len(set(errs)) > 1
+        assert np.median(errs) < 0.03
 
     def test_soft_mask(self):
         """A widening, noisy probability map still finds the arc by default."""
