@@ -38,32 +38,27 @@ Pluggable ordering stages, composable with `|`. See the
 ```
 
 ```{autoclass} AbstractOrderer
-:members: order
+:members: init, step, run, project, params, num_steps
 :show-inheritance:
 ```
 
 ```{autoclass} LocalFlowOrderer
-:members: order
 :show-inheritance:
 ```
 
 ```{autoclass} MSTOrderer
-:members: order
 :show-inheritance:
 ```
 
 ```{autoclass} SOMOrderer
-:members: order
 :show-inheritance:
 ```
 
 ```{autoclass} RidgeOrderer
-:members: order
 :show-inheritance:
 ```
 
 ```{autoclass} ChainOrderer
-:members: order
 :show-inheritance:
 ```
 
@@ -71,6 +66,32 @@ Pluggable ordering stages, composable with `|`. See the
 :members:
 :special-members: __call__
 :show-inheritance:
+```
+
+### States
+
+What a fit learns, passed between `init`, `step`, `run` and `project`.
+
+```{autoclass} MSTState
+```
+
+```{autoclass} SOMState
+```
+
+```{autoclass} RidgeState
+```
+
+```{autoclass} LocalFlowState
+```
+
+```{autoclass} ChainState
+```
+
+```{autoclass} Polyline
+:members: stacked
+```
+
+```{autoclass} OrderInfo
 ```
 
 ```{currentmodule} phasecurvefit

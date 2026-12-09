@@ -35,7 +35,7 @@ through them exactly as through any other data-dependent gather (e.g.
 (integer, non-differentiable) index that picked them.
 """
 
-__all__: tuple[str, ...] = ("MSTOrderer",)
+__all__: tuple[str, ...] = ("MSTOrderer", "MSTState")
 
 import functools
 import warnings
@@ -48,7 +48,7 @@ import jax.numpy as jnp
 import numpy as np
 import plum
 from jaxknn import bucket, far_rows, pow2_scale, tree as _kd
-from jaxtyping import Array, Float
+from jaxtyping import Array, Bool, Float, PRNGKeyArray
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import (
     connected_components,
@@ -57,20 +57,20 @@ from scipy.sparse.csgraph import (
 )
 from scipy.spatial import cKDTree
 
-from .base import _NOT_CALLER, AbstractOrderer, chord_along_ordering
-from .result import OrderingResult
+from .base import (
+    _NOT_CALLER,
+    AbstractOrderer,
+    check_fitted_size,
+    chord_along_ordering,
+)
+from .result import OrderingResult, Polyline
 from phasecurvefit._src import graph as _graph
 from phasecurvefit._src.abstract_result import AbstractResult
-from phasecurvefit._src.algorithm import NanPolicy, StateMetadata
+from phasecurvefit._src.algorithm import NanPolicy
 from phasecurvefit._src.checks import (
-    check_matching_keys,
     check_nan_policy,
-    check_position_errors,
     check_velocities,
-    check_velocity_errors,
-    check_weights,
 )
-from phasecurvefit._src.custom_types import VectorComponents
 from phasecurvefit._src.neighbors import (
     SCIPY_TRACED,
     AbstractNeighborSearch,
@@ -512,43 +512,44 @@ def _orient_backbone[XA: (np.ndarray, jax.Array)](
 
 def _finish_numpy(
     P: np.ndarray,
-    full: np.ndarray,
-    blen: np.int32,
+    cb: np.ndarray,
     in_comp: np.ndarray,
     flip: np.bool_,
     workers: int,
     /,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Stage (c) in NumPy (the eager scipy path): projection and ordering."""
+) -> np.ndarray:
+    """Order by arc length along the backbone, in NumPy (the eager scipy path).
+
+    ``cb`` is the backbone's real vertices in the order the graph found them,
+    before any flip.
+    """
     P = np.asarray(P, np.float64)  # float32 segment lengths overflow (~1.8e19)
+    cb = np.asarray(cb, np.float64)
     n = P.shape[0]
-    cb = P[full[:blen]]
     seg = np.linalg.norm(np.diff(cb, axis=0), axis=1)
     s_bb = np.concat([[0.0], np.cumsum(seg)])
     _, near = cKDTree(cb).query(P, workers=workers)
     primary, secondary = _order_keys(s_bb[near], in_comp, flip, n, np)
     order = np.lexsort((secondary, primary)).astype(np.int32)
-    idx = np.where(np.arange(n) < in_comp.sum(), order, -1)  # int32 (NumPy 2)
-    return idx, _orient_backbone(full, blen, flip, np)
+    return np.where(np.arange(n) < in_comp.sum(), order, -1)  # int32 (NumPy 2)
 
 
 def _finish_jax(
     P: jax.Array,
-    full: jax.Array,
-    blen: jax.Array,
+    cb: jax.Array,
     in_comp: jax.Array,
     flip: jax.Array,
     neighbors: AbstractNeighborSearch,
     /,
-) -> tuple[jax.Array, jax.Array]:
-    """Stage (c) in JAX: arc-length projection onto the backbone, then ordering.
+) -> jax.Array:
+    """Order by arc length along the backbone, in JAX.
 
-    The padded backbone tail repeats the last real vertex: a tie with it goes
-    to the real one (lower index), and either way the tail's arc length equals
+    ``cb`` is the padded backbone in the order the graph found it, before any
+    flip. The padded tail repeats the last real vertex: a tie with it goes to
+    the real one (lower index), and either way the tail's arc length equals
     the last vertex's, so the k=1 query needs no masking.
     """
     n = P.shape[0]
-    cb = P[full]
     # Arc lengths in units of an exact power of two: the order keys only need
     # their ratios, and neither the segments nor their sum can overflow.
     scale = pow2_scale(P, None)
@@ -557,8 +558,7 @@ def _finish_jax(
     near = neighbors.knn(cb, 1, queries=P)[0][:, 0]
     primary, secondary = _order_keys(s_bb[near], in_comp, flip, n, jnp)
     order = jnp.lexsort((secondary, primary)).astype(jnp.int32)
-    idx = jnp.where(jnp.arange(n) < in_comp.sum(), order, -1)
-    return idx, _orient_backbone(full, blen, flip, jnp)
+    return jnp.where(jnp.arange(n) < in_comp.sum(), order, -1)
 
 
 def _backbone_chord(
@@ -751,8 +751,8 @@ def _graph_and_order(
     *,
     orderer: "MSTOrderer",
     traced: bool,
-) -> tuple[Array, Array, Array]:
-    """Stages (b)-(c) for the host SciPy backend: NumPy graph, NumPy ordering.
+) -> tuple[Array, Array, Array, Array]:
+    """Stage (b) for the host SciPy backend: the NumPy graph.
 
     Eager only. Checks ``traced`` (P *or* V) rather than relying on
     ``SciPy.knn``: under grad w.r.t. velocities alone, P is concrete and the
@@ -764,8 +764,7 @@ def _graph_and_order(
     workers = neighbors.workers
     opts = {key: getattr(orderer, key) for key in _HOST_OPTIONS}
     full, blen, in_comp, flip = _host_graph(Pn, Vn, *knn, **opts, workers=workers)
-    idx, bb = _finish_numpy(Pn, full, blen, in_comp, flip, workers)
-    return jnp.asarray(idx), jnp.asarray(bb), jnp.asarray(blen)
+    return tuple(map(jnp.asarray, (full, blen, in_comp, flip)))
 
 
 @plum.dispatch
@@ -780,11 +779,13 @@ def _graph_and_order(
     *,
     orderer: "MSTOrderer",
     traced: bool,
-) -> tuple[Array, Array, Array]:
-    """Stages (b)-(c) for a JAX backend: pure-JAX graph, JAX ordering. Traceable.
+) -> tuple[Array, Array, Array, Array]:
+    """Stage (b) for a JAX backend: the pure-JAX graph. Traceable.
 
-    No host callback: the graph stage is ``_jax_graph``, padded to a size
-    bucket when eager; the ordering stage uses ``neighbors`` itself.
+    No host callback: ``_jax_graph``, padded to a size bucket when eager.
+    Returns ``(full, blen, in_comp, flip)``: the backbone's tracer indices
+    (padded by repeating the last), its length, the tracers kept, and whether
+    to flip.
     """
     n = P.shape[0]
     opts = {key: getattr(orderer, key) for key in _GRAPH_STATIC if key != "connect"}
@@ -853,8 +854,7 @@ def _graph_and_order(
             if orderer.on_disconnected == "raise":
                 raise ValueError(msg)
             warnings.warn(msg, skip_file_prefixes=_NOT_CALLER)
-    idx_full, backbone_idx = _finish_jax(P, full, blen, in_comp, flip, neighbors)
-    return idx_full, backbone_idx, blen
+    return full, blen, in_comp, flip
 
 
 class MSTOrderer(AbstractOrderer):
@@ -1084,62 +1084,55 @@ class MSTOrderer(AbstractOrderer):
         )
         return " and ".join(name for name, enabled in on if enabled)
 
-    @plum.dispatch
-    def order(
+    def _resolve_neighbors(self, traced: bool, /) -> AbstractNeighborSearch:  # noqa: FBT001
+        """Pick the backend: host SciPy when concrete, the JAX kd-tree when traced."""
+        if self.neighbors is not None:
+            return self.neighbors
+        return BucketKDTree() if traced else SciPy()
+
+    def _init(
         self,
-        positions: VectorComponents,
-        velocities: VectorComponents,
-        *,
-        metadata: StateMetadata | None = None,  # noqa: ARG002
-        init: AbstractResult | None = None,  # noqa: ARG002
-        weights: Float[Array, " n_obs"] | None = None,
-        position_errors: VectorComponents | None = None,
-        velocity_errors: VectorComponents | None = None,
-    ) -> OrderingResult:
-        """Order tracers along the MST backbone.
+        key: PRNGKeyArray,  # noqa: ARG002
+        q: dict[str, Array],
+        p: dict[str, Array],
+        prior: AbstractResult | None,  # noqa: ARG002
+        weights: Float[Array, " N"] | None,  # noqa: ARG002
+        /,
+    ) -> "MSTState":
+        """Build the tree and find its backbone: stages (a) and (b).
 
-        ``weights`` and ``position_errors`` do not change the tree, which is
-        built from geometry alone; they are validated and carried through on
-        the result.
+        ``weights`` do not change the tree, which is built from geometry alone.
 
-        Three stages. (a) The kNN runs in the ``neighbors`` backend (by
-        default SciPy when the inputs are concrete, ``BucketKDTree`` when
-        traced). (b) The graph algorithms (MST, components, diameter,
-        edge-clip, bridging) and (c) the arc-length projection and ordering run
-        in pure JAX for ``BucketKDTree``, ``BruteForce`` and ``JaxKD``, so
-        ``order()`` traces under ``jax.jit``/``vmap``/``grad`` with no host
-        callback. With ``SciPy`` every stage runs eagerly in NumPy/SciPy, and a
-        traced call raises ``TypeError``.
+        (a) The kNN runs in the ``neighbors`` backend (by default SciPy when
+        the inputs are concrete, ``BucketKDTree`` when traced). (b) The graph
+        algorithms (MST, components, diameter, edge-clip, bridging) run in pure
+        JAX for ``BucketKDTree``, ``BruteForce`` and ``JaxKD``, so they trace
+        under ``jax.jit``/``vmap``/``grad`` with no host callback. With
+        ``SciPy`` they run eagerly in NumPy/SciPy, and a traced call raises
+        ``TypeError``.
 
         ``on_disconnected="raise"`` raises ``ValueError`` when called eagerly;
-        under tracing it is a runtime check (``equinox.error_if``) whose message
-        says "multiple components" instead of the count. ``"warn"`` warns in
-        both cases (through ``jax.debug.callback`` when traced). Velocity
-        checks (``nan_policy``) behave the same way.
+        under tracing it is a runtime check (``equinox.error_if``) whose
+        message says "multiple components" instead of the count. ``"warn"``
+        warns in both cases (through ``jax.debug.callback`` when traced).
+        Velocity checks (``nan_policy``) behave the same way.
         """
-        check_matching_keys(positions=positions, velocities=velocities)
-
-        comps = sorted(positions)
-        P = _as_float(jnp.stack([jnp.asarray(positions[c]) for c in comps], axis=1))
-        V = _as_float(jnp.stack([jnp.asarray(velocities[c]) for c in comps], axis=1))
+        comps = sorted(q)
+        P = _as_float(jnp.stack([q[c] for c in comps], axis=1))
+        V = _as_float(jnp.stack([p[c] for c in comps], axis=1))
         n = P.shape[0]
-        if weights is not None:
-            weights = check_weights(weights, n)
-        position_errors = check_position_errors(position_errors, positions)
-        velocity_errors = check_velocity_errors(velocity_errors, velocities)
         traced = _traced(P, V)
-        neighbors = self.neighbors
-        if neighbors is None:  # host SciPy when concrete; the JAX kd-tree when traced
-            neighbors = BucketKDTree() if traced else SciPy()
+        neighbors = self._resolve_neighbors(traced)
 
         if n < 2:  # nothing to connect: identity ordering and backbone
-            idx_full = jnp.arange(n, dtype=jnp.int32)
-            backbone_idx = jnp.arange(n, dtype=jnp.int32)
-            backbone_len = jnp.asarray(n, jnp.int32)
+            full = jnp.arange(n, dtype=jnp.int32)
+            blen = jnp.asarray(n, jnp.int32)
+            in_comp = jnp.ones(n, bool)
+            flip = jnp.zeros((), bool)
         else:
             # The selection is discrete, so the kNN and graph stages see only
-            # stop-gradiented values; gradient flows through the backbone gather
-            # below, from the original P.
+            # stop-gradiented values; gradient flows through the backbone
+            # gather below, from the original P.
             P_s = jax.lax.stop_gradient(P)
             V_s = jax.lax.stop_gradient(V)
             if used := self._velocity_users:  # a mechanism reads velocities
@@ -1156,30 +1149,101 @@ class MSTOrderer(AbstractOrderer):
             nbr_dir, leaf = nbr, nbr[:, 0]  # placeholders: unused unless split
             if self._splits_directionless:
                 nbr_dir, leaf = _directed_knn(P_s, V_s, k_eff, neighbors)
-            # The graph and ordering stages depend on the backend: dispatched.
-            idx_full, backbone_idx, backbone_len = _graph_and_order(
+            # The graph stage depends on the backend: dispatched.
+            full, blen, in_comp, flip = _graph_and_order(
                 neighbors, P_s, V_s, nbr, nbr_dir, leaf, orderer=self, traced=traced
             )
-
-        backbone_full = P[backbone_idx]  # JAX gather: gradient flows via P
-        backbone = {c: backbone_full[:, i] for i, c in enumerate(comps)}
-        qs = {key: jnp.asarray(val) for key, val in positions.items()}
-        return OrderingResult(
-            positions=qs,
-            velocities={key: jnp.asarray(val) for key, val in velocities.items()},
-            indices=idx_full,
-            gamma_range=(-1.0, 1.0),
-            backbone=backbone,
-            backbone_size=backbone_len,
-            chord=(
-                chord_along_ordering(qs, idx_full)
-                if n < 2
-                else _backbone_chord(P, backbone_full, idx_full, neighbors)
+        # The oriented backbone. A JAX gather: gradient flows via P.
+        cb = P[_orient_backbone(full, blen, flip, jnp)]
+        return MSTState(
+            backbone=Polyline(
+                vertices={c: cb[:, i] for i, c in enumerate(comps)},
+                size=jnp.asarray(blen, jnp.int32),
             ),
-            weights=weights,
-            position_errors=position_errors,
-            velocity_errors=velocity_errors,
+            flipped=jnp.asarray(flip),
+            visited=jnp.asarray(in_comp),
+        )
+
+    def _project(
+        self,
+        state: "MSTState",
+        q: dict[str, Array],
+        p: dict[str, Array],
+        prior: AbstractResult | None,  # noqa: ARG002
+        weights: Float[Array, " N"] | None,  # noqa: ARG002
+        /,
+    ) -> OrderingResult:
+        """Order tracers by arc length along the backbone: stage (c).
+
+        With the State, the tracers the fit dropped (``edge_clip_sigma``,
+        ``on_disconnected="largest"``) stay unvisited; with
+        ``params(state)``, every tracer is ordered by its nearest vertex.
+        """
+        comps = sorted(q)
+        P = _as_float(jnp.stack([q[c] for c in comps], axis=1))
+        n = P.shape[0]
+        check_fitted_size(state.visited, n)
+        in_comp = jnp.ones(n, bool) if state.visited is None else state.visited
+        cb = state.backbone.stacked().astype(P.dtype)  # oriented
+        blen, flip = state.backbone.size, state.flipped
+        traced = _traced(P, cb, blen, flip, in_comp)
+        neighbors = self._resolve_neighbors(traced)
+        if isinstance(neighbors, SciPy) and traced:
+            raise TypeError(SCIPY_TRACED)
+
+        if n < 2:  # nothing to connect: identity ordering
+            idx = jnp.arange(n, dtype=jnp.int32)
+            chord = chord_along_ordering(q, idx)
+        else:
+            # The ordering keys are taken along the backbone as the graph
+            # found it, then flipped, so ties break exactly as they did.
+            P_s, cb_s = jax.lax.stop_gradient((P, cb))
+            raw = _orient_backbone(cb_s, blen, flip, jnp)
+            if isinstance(neighbors, SciPy):
+                b = int(blen)
+                idx = jnp.asarray(
+                    _finish_numpy(
+                        np.asarray(P_s),
+                        np.asarray(raw)[:b],
+                        np.asarray(in_comp),
+                        np.bool_(flip),
+                        neighbors.workers,
+                    )
+                )
+            else:
+                idx = _finish_jax(P_s, raw, in_comp, flip, neighbors)
+            chord = _backbone_chord(P, cb, idx, neighbors)
+        return OrderingResult(
+            positions=q,
+            velocities=p,
+            indices=idx,
+            gamma_range=(-1.0, 1.0),
+            backbone={c: cb[:, i] for i, c in enumerate(comps)},
+            backbone_size=blen,
+            chord=chord,
             # ``orient_by_velocity`` only picks a direction; it does not make
             # the ordering itself velocity-aware.
             velocity_aware=self._splits_directionless,
         )
+
+
+class MSTState(eqx.Module):
+    """What an :class:`MSTOrderer` fit learns.
+
+    Attributes
+    ----------
+    backbone
+        The tree's longest path through the tracers, oriented, padded to one
+        vertex per tracer by repeating its last real vertex.
+    flipped
+        Whether the backbone was reversed from the order the graph found it
+        (``orient_by_velocity``).
+    visited
+        Which tracers the fit kept, in input order, or ``None`` (from
+        ``params``): every tracer.
+
+    """
+
+    backbone: Polyline
+    flipped: Bool[Array, ""]
+    visited: Bool[Array, " N"] | None = None

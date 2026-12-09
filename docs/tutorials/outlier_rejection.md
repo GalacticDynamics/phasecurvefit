@@ -420,9 +420,12 @@ qs = {"x": u.Q(QS[:, 0], "kpc"), "y": u.Q(QS[:, 1], "kpc")}
 ps = {"x": u.Q(VS[:, 0], "kpc/Myr"), "y": u.Q(VS[:, 1], "kpc/Myr")}
 
 # 1. Order the stars. The orderer has no reject option: the outliers get a gamma too.
-walkresult = pcf.orderers.MSTOrderer(
-    k=16, orient_by_velocity=True, on_disconnected="largest"
-).order(qs, ps, metadata=pcf.StateMetadata(usys=usys))
+walkresult = pcf.order(
+    qs,
+    ps,
+    pcf.orderers.MSTOrderer(k=16, orient_by_velocity=True, on_disconnected="largest"),
+    metadata=pcf.StateMetadata(usys=usys),
+)
 
 # 2. Build the autoencoder and train it with mixture-model membership.
 model_key, train_key = jr.split(jr.key(0))

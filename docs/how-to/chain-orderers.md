@@ -13,7 +13,7 @@ previous stage's ordering.
 
 ## Chain with `|`
 
-Join orderers with `|`. Each stage receives the previous stage's result as `init`.
+Join orderers with `|`. Each stage receives the previous stage's result as `prior`.
 A stage that can use a prior ordering does, and one that cannot ignores it.
 
 ```{code-cell} python
@@ -41,9 +41,19 @@ chain = pcf.orderers.ChainOrderer(
 assert len(chain.stages) == 2
 ```
 
-A custom orderer written without an `init` parameter can lead a chain, but raises
-`TypeError` if it is placed after another stage, rather than silently dropping the
-ordering it was handed.
+A chain is an orderer like any other, so it also runs step by step: `init` fits every
+stage but the last and starts the last, `run` advances the last, and `project` orders
+the samples through every stage. `pcf.order` is those three calls:
+
+```{code-cell} python
+chain = pcf.orderers.MSTOrderer(k=8, jump_cap=3.0) | pcf.orderers.SOMOrderer(
+    n_prototypes=12
+)
+state = chain.init(None, pos, vel)
+state, info = chain.run(state, pos, vel, chain.num_steps(60))
+stepped = chain.project(state, pos, vel)
+assert bool(jnp.all(stepped.indices == pcf.order(pos, vel, chain).indices))
+```
 
 ## Tune the default pipeline
 
@@ -122,15 +132,15 @@ From index 0, a random point after shuffling, the walk runs to one end and then
 jumps back to cover the rest. From the MST's end it runs from one end to the other.
 
 An explicit `start_idx` always wins. The default, `start_idx=None`, means "take the
-start from `init`, or else start at index 0".
+start from `prior`, or else start at index 0".
 
 ## Keep rejections through a chain
 
-Every stage is handed all of the positions and velocities; `init` is extra context.
+Every stage is handed all of the positions and velocities; `prior` is extra context.
 So a stage does not inherit an earlier stage's rejections unless it is written to.
 A sample that the MST's `edge_clip_sigma` dropped is visited again by a following
 {class}`~phasecurvefit.orderers.LocalFlowOrderer`, which reads only its start index
-from `init`.
+from `prior`.
 
 {class}`~phasecurvefit.orderers.SOMOrderer` is different: it works on exactly the
 samples the previous stage visited, so rejections stick through it. Check

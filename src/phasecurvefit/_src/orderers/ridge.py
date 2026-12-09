@@ -42,21 +42,13 @@ import jax.numpy as jnp
 import jax.random as jr
 import jaxknn
 import numpy as np
-import plum
 from jax.scipy.special import ndtr
 from jaxtyping import Array, Bool, Float, Int, PRNGKeyArray
 
-from .base import AbstractOrderer
-from .result import OrderingResult
+from .base import AbstractOrderer, static_scalar, ustrip_scalar
+from .result import OrderingResult, Polyline
 from phasecurvefit._src.abstract_result import AbstractResult
-from phasecurvefit._src.algorithm import StateMetadata
-from phasecurvefit._src.checks import (
-    check_matching_keys,
-    check_position_errors,
-    check_velocity_errors,
-    check_weights,
-)
-from phasecurvefit._src.custom_types import FSz0, FSzN, VectorComponents
+from phasecurvefit._src.custom_types import FSz0
 from phasecurvefit._src.graph._clip import _median
 from phasecurvefit._src.neighbors import BucketKDTree
 
@@ -74,9 +66,6 @@ _N_ESTIMATE = 2000
 _N_BACKBONE = 512
 # Rows of the density computed at once: bounds memory at _BLOCK * m.
 _BLOCK = 256
-# Seed of the subsample draw. It enters the compiled code as an argument, so a
-# test can change it without recompiling.
-_SUBSAMPLE_SEED = 0
 
 
 class RidgeOrderer(AbstractOrderer):
@@ -149,7 +138,7 @@ class RidgeOrderer(AbstractOrderer):
 
     """
 
-    bandwidth: float | FSz0 | None = None
+    bandwidth: float | FSz0 | None = eqx.field(default=None, converter=static_scalar)
     k: int = eqx.field(static=True, default=8)
     core: float = eqx.field(static=True, default=0.2)
     trim: float = eqx.field(static=True, default=0.5)
@@ -176,84 +165,134 @@ class RidgeOrderer(AbstractOrderer):
                 msg = f"{name} must be in (0, 1], got {getattr(self, name)}."
                 raise ValueError(msg)
 
-    @plum.dispatch
-    def order(
+    def _with_usys(self, usys: object, /) -> "RidgeOrderer":
+        if self.bandwidth is None:
+            return self
+        return eqx.tree_at(
+            lambda o: o.bandwidth, self, ustrip_scalar(self.bandwidth, usys)
+        )
+
+    def _init(
         self,
-        positions: VectorComponents,
-        velocities: VectorComponents,
-        *,
-        metadata: StateMetadata | None = None,  # noqa: ARG002
-        init: AbstractResult | None = None,  # noqa: ARG002
-        weights: FSzN | None = None,
-        position_errors: VectorComponents | None = None,
-        velocity_errors: VectorComponents | None = None,
-    ) -> OrderingResult:
-        """Order samples along the ridge of their weighted density.
-
-        ``position_errors`` and ``velocity_errors`` do not change the ridge;
-        they are validated and carried through on the result.
-        """
-        check_matching_keys(positions=positions, velocities=velocities)
-        comps = sorted(positions)
-        # The positions' float dtype: float32 positions stay float32 under
-        # 64-bit JAX, and integer positions (pixel indices) become floats so the
-        # chord is not truncated.
-        dtype = jnp.result_type(*(jnp.asarray(v) for v in positions.values()), float)
-        pts = jnp.stack([jnp.asarray(positions[c], dtype=dtype) for c in comps], 1)
-        n = pts.shape[0]
-        if weights is not None:
-            weights = check_weights(weights, n)
-        position_errors = check_position_errors(position_errors, positions)
-        velocity_errors = check_velocity_errors(velocity_errors, velocities)
+        key: PRNGKeyArray,
+        q: dict[str, Array],
+        p: dict[str, Array],  # noqa: ARG002
+        prior: AbstractResult | None,  # noqa: ARG002
+        weights: Float[Array, " N"] | None,
+        /,
+    ) -> "RidgeState":
+        """Find the backbone (steps 1-5 of the module docstring)."""
+        comps, pts = _stack(q)
+        n, dtype = pts.shape[0], pts.dtype
         w = jnp.ones(n, dtype) if weights is None else weights.astype(dtype)
-
-        if n < 2:  # nothing to connect: identity ordering, as MSTOrderer
-            backbone, chord = pts, jnp.zeros(n, dtype)
+        if n < 2:  # nothing to connect: the backbone is the samples themselves
+            bb, h = pts, jnp.ones((), dtype)
         else:
             # Pad to a size bucket with far, weightless samples, so a new n in
             # the same bucket reuses the compiled ridge kernel. ponytail: the
             # few padding ops still compile per n; jit them on m if that shows.
-            # Work at unit scale: in float32 the far padding's squared
-            # distances overflow for data near 1e17, and h**2 underflows near
-            # 1e-19. The centre and scale are constants, so the gradient of
-            # the chord is still the unit tangent.
-            fixed = jax.lax.stop_gradient(pts)
-            centre = jnp.mean(fixed, axis=0)
-            scale = jnp.max(jnp.max(fixed, axis=0) - jnp.min(fixed, axis=0))
-            scale = jnp.where(scale > 0, scale, 1.0)
+            # Work at unit scale (see _unit_scale).
+            centre, scale = _unit_scale(pts)
             x = (pts - centre) / scale
             m = jaxknn.bucket(n)
             pad = jaxknn.far_rows(jax.lax.stop_gradient(x), m - n)
-            valid = jnp.arange(m) < n
-            h = (
+            bw = (
                 None
                 if self.bandwidth is None
                 else jnp.asarray(self.bandwidth, dtype) / scale
             )
-            backbone, chord = _ridge(
+            bb, h = _ridge(
                 jnp.concat([x, pad]),
                 jnp.concat([w, jnp.zeros(m - n, dtype)]),
-                valid,
-                h,
-                jr.key(_SUBSAMPLE_SEED),
+                jnp.arange(m) < n,
+                bw,
+                key,
                 k=self.k,
                 core=self.core,
                 trim=self.trim,
             )
-            backbone, chord = backbone * scale + centre, chord[:n] * scale
+            bb, h = bb * scale + centre, h * scale
+        backbone = Polyline(
+            vertices={c: bb[:, i] for i, c in enumerate(comps)},
+            size=jnp.asarray(bb.shape[0], jnp.int32),
+        )
+        return RidgeState(backbone=backbone, bandwidth=h)
+
+    def _project(
+        self,
+        state: "RidgeState",
+        q: dict[str, Array],
+        p: dict[str, Array],
+        prior: AbstractResult | None,  # noqa: ARG002
+        weights: Float[Array, " N"] | None,  # noqa: ARG002
+        /,
+    ) -> OrderingResult:
+        """Order samples by their arc length along the backbone (``chord``)."""
+        comps, pts = _stack(q)
+        n = pts.shape[0]
+        bb = state.backbone.stacked().astype(pts.dtype)
+        if bb.shape[0] < 2:  # static: a backbone of at most one vertex
+            chord = jnp.zeros(n, pts.dtype)
+        else:
+            centre, scale = _unit_scale(bb)
+            x = (pts - centre) / scale
+            m = jaxknn.bucket(n)
+            pad = jaxknn.far_rows(jax.lax.stop_gradient(x), m - n)
+            chord = _project_onto((bb - centre) / scale, jnp.concat([x, pad]))[0]
+            chord = chord[:n] * scale
         indices = jnp.argsort(chord, stable=True).astype(jnp.int32)
         return OrderingResult(
-            positions=dict(positions),
-            velocities=dict(velocities),
+            positions=q,
+            velocities=p,
             indices=indices,
             gamma_range=(-1.0, 1.0),
-            backbone={c: backbone[:, i] for i, c in enumerate(comps)},
+            backbone={c: bb[:, i] for i, c in enumerate(comps)},
             chord=chord,
-            weights=weights,
-            position_errors=position_errors,
-            velocity_errors=velocity_errors,
             velocity_aware=False,
         )
+
+
+class RidgeState(eqx.Module):
+    """What a :class:`RidgeOrderer` fit learns.
+
+    Attributes
+    ----------
+    backbone
+        The ridge, 512 vertices evenly spaced in arc length (as many as there
+        are samples, when fewer than 2).
+    bandwidth
+        The bandwidth used, estimated or given.
+
+    """
+
+    backbone: Polyline
+    bandwidth: FSz0
+
+
+def _stack(q: dict[str, Array], /) -> tuple[list[str], Float[Array, "n d"]]:
+    """Sorted component names and the positions as an ``(n, d)`` float array.
+
+    The positions' float dtype: float32 positions stay float32 under 64-bit
+    JAX, and integer positions (pixel indices) become floats so the chord is
+    not truncated.
+    """
+    comps = sorted(q)
+    dtype = jnp.result_type(*(q[c] for c in comps), float)
+    return comps, jnp.stack([jnp.asarray(q[c], dtype) for c in comps], 1)
+
+
+def _unit_scale(
+    pts: Float[Array, "n d"], /
+) -> tuple[Float[Array, " d"], Float[Array, ""]]:
+    """The centre and largest extent of ``pts``, to work at unit scale.
+
+    In float32 the far padding's squared distances overflow for data near
+    1e17, and ``h**2`` underflows near 1e-19. Both are constants (no
+    gradient), so the chord's gradient is still the unit tangent.
+    """
+    fixed = jax.lax.stop_gradient(pts)
+    scale = jnp.max(jnp.max(fixed, axis=0) - jnp.min(fixed, axis=0))
+    return jnp.mean(fixed, axis=0), jnp.where(scale > 0, scale, 1.0)
 
 
 @partial(jax.jit, static_argnames=("k", "core", "trim"))
@@ -268,14 +307,13 @@ def _ridge(
     k: int,
     core: float,
     trim: float,
-) -> tuple[Float[Array, "B d"], Float[Array, " m"]]:
-    """Backbone of ``pts`` and the chord of every sample along it.
+) -> tuple[Float[Array, "B d"], Float[Array, ""]]:
+    """Backbone of ``pts`` and the bandwidth it was found with.
 
     ``valid`` marks the real samples; the rest are bucket padding (far away and
     weightless). ``bandwidth=None`` estimates it. ``key`` draws the subsamples.
     Jitted once per bucket size.
     """
-    targets = pts  # the projection keeps the gradient
     pts, w, bandwidth = jax.lax.stop_gradient((pts, w, bandwidth))
     h = (
         _estimate_bandwidth(pts, w, valid, key, k=k, core=core, trim=trim)
@@ -284,10 +322,8 @@ def _ridge(
     )
     sub, sw, sub_valid = _subsample(pts, w, _N_RIDGE, valid, key)
     graph = _knn(sub, min(k, sub.shape[0] - 1))
-    bb, chord, _ = _backbone(
-        sub, sw, sub_valid, h, targets, graph, core=core, trim=trim
-    )
-    return bb, chord
+    bb = _backbone(sub, sw, sub_valid, h, graph, core=core, trim=trim)
+    return bb, h
 
 
 def _subsample(
@@ -459,20 +495,14 @@ def _smooth(
     return raw + conv[:n]
 
 
-def _smooth_and_project(
-    raw: Float[Array, "m d"],
-    size: Int[Array, ""],
-    h: Float[Array, ""],
-    targets: Float[Array, "t d"],
-    /,
-) -> tuple[Float[Array, "B d"], Float[Array, " t"], Float[Array, " t"]]:
-    """Smooth the path ``raw[:size]`` into a backbone, and project ``targets``.
+def _smooth_path(
+    raw: Float[Array, "m d"], size: Int[Array, ""], h: Float[Array, ""], /
+) -> Float[Array, "B d"]:
+    """Smooth the path ``raw[:size]`` into a backbone.
 
-    ``raw`` is padded past ``size`` by repeating its last vertex. Returns the
-    backbone (``_N_BACKBONE`` vertices, evenly spaced in arc length), each
-    target's arc length along it (the arc length to its nearest vertex plus its
-    offset along the tangent there), and its distance from that vertex. A path
-    of one vertex gives a backbone of that vertex and every chord 0.
+    ``raw`` is padded past ``size`` by repeating its last vertex. Returns
+    ``_N_BACKBONE`` vertices, evenly spaced in arc length. A path of one vertex
+    gives a backbone of that vertex.
     """
     ar = jnp.arange(raw.shape[0])
     step = jnp.linalg.norm(raw[1:] - raw[:-1], axis=1)
@@ -488,15 +518,31 @@ def _smooth_and_project(
     seg = jnp.linalg.norm(smooth[1:] - smooth[:-1], axis=1)
     s = jnp.concat([jnp.zeros(1, seg.dtype), jnp.cumsum(seg)])
     u = jnp.linspace(0.0, 1.0, _N_BACKBONE, dtype=s.dtype) * s[-1]
-    bb = jax.vmap(lambda c: jnp.interp(u, s, c), in_axes=1, out_axes=1)(smooth)
+    return jax.vmap(lambda c: jnp.interp(u, s, c), in_axes=1, out_axes=1)(smooth)
 
+
+@jax.jit
+def _project_onto(
+    bb: Float[Array, "B d"], targets: Float[Array, "t d"], /
+) -> tuple[Float[Array, " t"], Float[Array, " t"]]:
+    """Each target's arc length along ``bb``, and its distance from it.
+
+    The arc length to the nearest vertex plus the offset along the tangent
+    there, so its gradient with respect to the target is that unit tangent. A
+    backbone whose vertices all coincide gives every chord 0.
+    """
+    # Coincident vertices (a one-vertex path) would give a NaN gradient
+    # through a norm, so take the root only where the segment is positive.
+    sq = jnp.sum(jnp.square(bb[1:] - bb[:-1]), axis=1)
+    seg = jnp.where(sq > 0, jnp.sqrt(jnp.where(sq > 0, sq, 1.0)), 0.0)
+    u = jnp.concat([jnp.zeros(1, seg.dtype), jnp.cumsum(seg)])
     tangent: Array = jnp.gradient(bb, axis=0)  # type: ignore[assignment]  # one axis: one array
     norm = jnp.linalg.norm(tangent, axis=1, keepdims=True)
-    tangent = tangent / jnp.maximum(norm, jnp.finfo(raw.dtype).tiny)  # type: ignore[no-untyped-call]
+    tangent = tangent / jnp.maximum(norm, jnp.finfo(bb.dtype).tiny)  # type: ignore[no-untyped-call]
     near, dist = BucketKDTree().knn(bb, 1, queries=targets)
     near, dist = near[:, 0], dist[:, 0]
     chord = u[near] + jnp.sum((targets - bb[near]) * tangent[near], -1)
-    return bb, chord, dist
+    return chord, dist
 
 
 def _backbone(
@@ -504,14 +550,13 @@ def _backbone(
     w: Float[Array, " m"],
     valid: Bool[Array, " m"],
     h: Float[Array, ""],
-    targets: Float[Array, "t d"],
     graph: tuple[Float[Array, "m k"], Int[Array, "m k"]],
     /,
     *,
     core: float,
     trim: float,
-) -> tuple[Float[Array, "B d"], Float[Array, " t"], Float[Array, " t"]]:
-    """Run steps 1-5 of the module docstring on ``pts``, projecting ``targets``.
+) -> Float[Array, "B d"]:
+    """Run steps 1-5 of the module docstring on ``pts``.
 
     ``valid`` marks the real samples. Padding gets the floor depth, so it never
     joins the dense core, however wide ``h`` is.
@@ -524,7 +569,7 @@ def _backbone(
     first = jnp.argmax(inside)
     last = jnp.max(jnp.where(inside, ar, -1))
     raw = pts[path[jnp.minimum(first + ar, last)]]
-    return _smooth_and_project(raw, last - first + 1, h, targets)
+    return _smooth_path(raw, last - first + 1, h)
 
 
 def _estimate_bandwidth(
@@ -564,7 +609,8 @@ def _estimate_bandwidth(
 
     def body(c: tuple[Array, Array, Array]) -> tuple[Array, Array, Array]:
         h, _, it = c
-        _, _, dist = _backbone(sub, ws, sub_valid, h, sub, graph, core=core, trim=trim)
+        bb = _backbone(sub, ws, sub_valid, h, graph, core=core, trim=trim)
+        _, dist = _project_onto(bb, sub)
         h_new = jnp.sqrt(jnp.sum(ws * dist**2) / jnp.sum(ws))
         return jnp.maximum(h_new, spacing), h, it + 1
 

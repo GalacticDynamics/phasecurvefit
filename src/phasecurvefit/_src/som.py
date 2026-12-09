@@ -801,38 +801,67 @@ def fit(
         velocities=velocities,
     )
     _check_symmetric(metric)
-    keys = tuple(sorted(proto_positions))
     n_prototypes = _n_rows(proto_positions)
     start = _check_schedule(n_prototypes, n_epochs, sigma_start, sigma_end)
+    d = _prepare(positions, velocities, weights, mask, outlier_mixture)
+    init_q = jt.map(jnp.asarray, proto_positions)
+    init_p = jt.map(jnp.asarray, proto_velocities)
+    pi, s2 = _init_mixture(init_q, init_p, d)
 
+    def epoch(
+        carry: tuple[VectorComponents, VectorComponents, Array, Array], step: Array
+    ) -> tuple[tuple[VectorComponents, VectorComponents, Array, Array], None]:
+        new = _epoch(
+            *carry,
+            step,
+            d,
+            metric=metric,
+            metric_scale=metric_scale,
+            n_epochs=n_epochs,
+            sigma_start=start,
+            sigma_end=sigma_end,
+        )
+        return new, None
+
+    (trained_q, trained_p, pi, s2), _ = jax.lax.scan(
+        epoch, (init_q, init_p, pi, s2), jnp.arange(n_epochs)
+    )
+    kept, resp = _membership(trained_q, pi, s2, d)
+    return FitResult(trained_q, trained_p, kept, resp)
+
+
+class _Prepared(NamedTuple):
+    """What every epoch of :func:`fit` needs from the data, computed once."""
+
+    keys: tuple[str, ...]
+    data_q: VectorComponents
+    data_p: VectorComponents
+    data_qs: Array  # (N, D) positions
+    omega: Array  # (N,) weights, 0 where masked
+    member: Array  # (N,) the mask, all True without one
+    present: Array  # (N, 2D) which values are finite (positions always)
+    clean: Array  # (N, 2D) the data, non-finite velocities zeroed
+    use_mix: bool
+    log_bg: Array
+    s2_floor: Array
+    total_w: Array
+
+
+def _prepare(
+    positions: VectorComponents,
+    velocities: VectorComponents,
+    weights: Float[Array, " N"] | None,
+    mask: Bool[Array, " N"] | None,
+    outlier_mixture: "SOMMixture | None",
+    /,
+) -> _Prepared:
+    """Set up :func:`fit`'s per-datum arrays and the mixture's constants."""
+    keys = tuple(sorted(positions))
     data_q = jt.map(jnp.asarray, positions)
     data_p = jt.map(jnp.asarray, velocities)
-    ratio = sigma_end / start
-    # The outlier mixture's widening anneals from at least the standalone
-    # starting width, even when the lattice itself starts narrow, as it does
-    # chained. Tied to the lattice's own width instead, a chained SOM got no
-    # widening at all, and on a near-closed three-lobed loop with 15
-    # prototypes the bin-mean lattice it starts from cut inside the lobes:
-    # 306 of 450 members were rejected.
-    start_t = max(start, n_prototypes / 4.0)
-    ratio_t = sigma_end / start_t
-    span = max(n_epochs - 1, 1)
-
-    # The neighbourhood is evaluated on the (K, K) lattice, not an (N, K)
-    # array, using
-    #     h[n, k] = hkk[bmu[n], k]   =>   sum_n h[n,k] w_n
-    #                                   = sum_c hkk[c,k] (sum_{bmu(n)=c} w_n)
-    # Exact, not an approximation, and combines K partial sums rather than N.
-    # `check_matching_keys` made both dicts share ``keys``.
     n_pos = len(keys)
     stacked = _pack(data_q, data_p, keys)
     dtype = stacked.dtype
-    # Cast before squaring, not after: the integer square would overflow int32
-    # past K = 46342, and casting the (K,) lattice is cheaper than casting the
-    # (K, K) result. Exact integers stop at 2**24, but those entries are far
-    # off-diagonal and their Gaussian underflows to zero regardless.
-    lat = jnp.arange(n_prototypes).astype(dtype)
-    lattice_sq = (lat[:, None] - lat[None, :]) ** 2
     omega = (
         jnp.ones(stacked.shape[0], dtype=dtype)
         if weights is None
@@ -840,6 +869,11 @@ def fit(
     )
     if mask is not None:
         omega = jnp.where(mask, omega, 0.0)
+    member = (
+        jnp.ones(stacked.shape[0], dtype=bool)
+        if mask is None
+        else jnp.asarray(mask, bool)
+    )
     # A non-finite velocity (common in catalogues: no radial velocity) is left
     # out of that component's averages rather than summed in: one NaN would
     # otherwise reach every prototype through the neighbourhood and make every
@@ -851,8 +885,8 @@ def fit(
     data_qs = stacked[:, :n_pos]
 
     # The mixture lives in position space, like the autoencoder's. Its setup is
-    # a few reductions; the scan carries its two scalars either way, and
-    # ``use_mix`` (static) keeps them out of the update when it is off.
+    # a few reductions; ``use_mix`` (static) keeps it out of the update when it
+    # is off.
     use_mix = outlier_mixture is not None
     mix = SOMMixture() if outlier_mixture is None else outlier_mixture
     rho_bg: float | Array
@@ -867,91 +901,154 @@ def fit(
     extent = jnp.max(data_qs, axis=0) - jnp.min(data_qs, axis=0)
     s2_floor = 1e-12 * jnp.sum(jnp.where(extent > 0, extent, 1.0) ** 2)
     total_w = jnp.maximum(jnp.sum(omega), jnp.finfo(dtype).tiny)  # type: ignore[no-untyped-call]  # jnp.finfo is untyped
-    pi_bounds = (jnp.asarray(1e-6, dtype), jnp.asarray(1.0 - 1e-6, dtype))
+    return _Prepared(
+        keys,
+        data_q,
+        data_p,
+        data_qs,
+        omega,
+        member,
+        present,
+        clean,
+        use_mix,
+        log_bg,
+        s2_floor,
+        total_w,
+    )
 
+
+def _width_m_step(wr: Array, msd: Array, s2_old: Array, d: _Prepared, /) -> Array:
+    """Fit the tube's squared width by its closed-form M-step."""
     # The tube scatters members across the curve, in D - 1 dimensions; a 1-D
     # field has none, and its width only shapes the curve's two ends.
-    n_cross = max(n_pos - 1, 1)
+    n_cross = max(len(d.keys) - 1, 1)
+    # Weighted by omega * r, like every other sum: a weight counts copies.
+    mass = jnp.sum(wr)
+    s2 = jnp.sum(wr * msd) / (n_cross * jnp.where(mass > 0, mass, 1.0))
+    return jnp.maximum(jnp.where(mass > 0, s2, s2_old), d.s2_floor)
 
-    def width_m_step(wr: Array, msd: Array, s2_old: Array) -> Array:
-        # Weighted by omega * r, like every other sum: a weight counts copies.
-        mass = jnp.sum(wr)
-        s2 = jnp.sum(wr * msd) / (n_cross * jnp.where(mass > 0, mass, 1.0))
-        return jnp.maximum(jnp.where(mass > 0, s2, s2_old), s2_floor)
 
-    def epoch(
-        carry: tuple[VectorComponents, VectorComponents, Array, Array], step: Array
-    ) -> tuple[tuple[VectorComponents, VectorComponents, Array, Array], None]:
-        pq, pp, pi, s2 = carry
-        bmu = jnp.argmin(
-            _distance_matrix(metric, metric_scale, data_q, data_p, pq, pp), axis=1
-        )
-        # `step` comes from `arange(n_epochs)`, which is int64 under x64; left
-        # alone the division promotes sigma -- and the whole update with it --
-        # to float64, and the scan carry no longer matches its float32 input.
-        sigma = start * ratio ** (step.astype(dtype) / span)
-        if use_mix:
-            # Early on, the lattice is a rough copy of the curve: smoothed on
-            # the scale of sigma * spacing while the neighbourhood is wide, or
-            # the bin means it was seeded with. The data scatter about it more
-            # widely than about the final lattice. Without widening the curve
-            # for it, members the early lattice misses are called background,
-            # stop pulling it, and stay lost: on a clean arc trained 40 epochs,
-            # 256 of 300. The widening falls to zero by the last epoch.
-            proto_qs = _stack(pq, keys)
-            spacing = jnp.sum(_safe_norm(jnp.diff(proto_qs, axis=0))) / (
-                n_prototypes - 1
-            )
-            sigma_t = start_t * ratio_t ** (step.astype(dtype) / span)
-            anneal = (_MIXTURE_ANNEAL * spacing) ** 2 * jnp.maximum(
-                sigma_t**2 - sigma_end**2, 0.0
-            )
-            r, msd = _tube_e_step(data_qs, proto_qs, omega, pi, s2 + anneal, log_bg)
-            pi = jnp.clip(jnp.sum(omega * r) / total_w, *pi_bounds)
-            s2 = width_m_step(omega * r, msd, s2)
-            wr = omega * r
-        else:
-            wr = omega
-        # Segment reductions rather than an (N, K) one-hot. The one-hot fed two
-        # consumers -- a column sum and a matmul -- which blocked XLA from
-        # fusing the whole (N, K) chain, so it materialized: `fit` peaked at
-        # 416 MB for N=1e6, K=100 against 16 MB this way.
-        counts = jax.ops.segment_sum(
-            wr[:, None] * present, bmu, num_segments=n_prototypes
-        )
-        totals = jax.ops.segment_sum(
-            clean * wr[:, None], bmu, num_segments=n_prototypes
-        )
-        neighbourhood = jnp.exp(-lattice_sq / (2.0 * sigma**2))
-        weight = neighbourhood.T @ counts
-        # A lattice unit no datum reaches has zero weight *and* zero numerator
-        # (the Gaussian underflows in float32 ~11 units from the nearest
-        # best-matching unit); likewise a velocity component every nearby datum
-        # lacks. Leave it where it is rather than dividing 0/0.
-        live = weight > jnp.finfo(dtype).tiny  # type: ignore[no-untyped-call]  # jnp.finfo is untyped
-        means = (neighbourhood.T @ totals) / jnp.where(live, weight, 1.0)
-        means = jnp.where(live, means, _pack(pq, pp, keys))
-        return (*_unpack(means, keys), pi, s2), None
+def _init_mixture(
+    init_q: VectorComponents, init_p: VectorComponents, d: _Prepared, /
+) -> tuple[Array, Array]:
+    """Start the mixture: return the initial ``(pi, s2)``.
 
-    init_q = jt.map(jnp.asarray, proto_positions)
-    init_p = jt.map(jnp.asarray, proto_velocities)
-    # Width seeded from each datum's nearest initial prototype, and an even
-    # mixing fraction; EM refines both from the first epoch. Skipped when the
-    # mixture is off, which would otherwise pay for a distance matrix.
+    The width is seeded from each datum's nearest initial prototype, with an
+    even mixing fraction; EM refines both from the first epoch. Skipped when
+    the mixture is off, which would otherwise pay for a distance matrix.
+    """
+    dtype = d.clean.dtype
     s2_init = jnp.asarray(1.0, dtype)
-    if use_mix:
+    if d.use_mix:
         nearest = bmu_distance(
-            SpatialDistanceMetric(), 0.0, data_q, data_p, init_q, init_p
+            SpatialDistanceMetric(), 0.0, d.data_q, d.data_p, init_q, init_p
         )
-        s2_init = width_m_step(omega, nearest**2, s2_init)
-    init = (init_q, init_p, jnp.asarray(0.5, dtype), s2_init)
-    (trained_q, trained_p, pi, s2), _ = jax.lax.scan(epoch, init, jnp.arange(n_epochs))
+        s2_init = _width_m_step(d.omega, nearest**2, s2_init, d)
+    return jnp.asarray(0.5, dtype), s2_init
 
-    n = stacked.shape[0]
-    member = jnp.ones(n, dtype=bool) if mask is None else jnp.asarray(mask, bool)
-    if not use_mix:
-        return FitResult(trained_q, trained_p, member, member.astype(dtype))
-    resp, _ = _tube_e_step(data_qs, _stack(trained_q, keys), omega, pi, s2, log_bg)
+
+def _epoch(
+    pq: VectorComponents,
+    pp: VectorComponents,
+    pi: Array,
+    s2: Array,
+    step: Array,
+    d: _Prepared,
+    /,
+    *,
+    metric: AbstractDistanceMetric,
+    metric_scale: float | FSz0,
+    n_epochs: int,
+    sigma_start: float,
+    sigma_end: float,
+) -> tuple[VectorComponents, VectorComponents, Array, Array]:
+    """One batch-Kohonen epoch of :func:`fit`, number ``step`` of ``n_epochs``.
+
+    ``sigma_start`` is the resolved starting width (see ``_check_schedule``).
+    """
+    keys = d.keys
+    n_prototypes = _n_rows(pq)
+    dtype = d.clean.dtype
+    ratio = sigma_end / sigma_start
+    # The outlier mixture's widening anneals from at least the standalone
+    # starting width, even when the lattice itself starts narrow, as it does
+    # chained. Tied to the lattice's own width instead, a chained SOM got no
+    # widening at all, and on a near-closed three-lobed loop with 15
+    # prototypes the bin-mean lattice it starts from cut inside the lobes:
+    # 306 of 450 members were rejected.
+    start_t = max(sigma_start, n_prototypes / 4.0)
+    ratio_t = sigma_end / start_t
+    span = max(n_epochs - 1, 1)
+    # The neighbourhood is evaluated on the (K, K) lattice, not an (N, K)
+    # array, using
+    #     h[n, k] = hkk[bmu[n], k]   =>   sum_n h[n,k] w_n
+    #                                   = sum_c hkk[c,k] (sum_{bmu(n)=c} w_n)
+    # Exact, not an approximation, and combines K partial sums rather than N.
+    # Cast before squaring, not after: the integer square would overflow int32
+    # past K = 46342, and casting the (K,) lattice is cheaper than casting the
+    # (K, K) result. Exact integers stop at 2**24, but those entries are far
+    # off-diagonal and their Gaussian underflows to zero regardless.
+    lat = jnp.arange(n_prototypes).astype(dtype)
+    lattice_sq = (lat[:, None] - lat[None, :]) ** 2
+    pi_bounds = (jnp.asarray(1e-6, dtype), jnp.asarray(1.0 - 1e-6, dtype))
+
+    bmu = jnp.argmin(
+        _distance_matrix(metric, metric_scale, d.data_q, d.data_p, pq, pp), axis=1
+    )
+    # `step` comes from `arange(n_epochs)`, which is int64 under x64; left
+    # alone the division promotes sigma -- and the whole update with it --
+    # to float64, and the scan carry no longer matches its float32 input.
+    sigma = sigma_start * ratio ** (step.astype(dtype) / span)
+    if d.use_mix:
+        # Early on, the lattice is a rough copy of the curve: smoothed on
+        # the scale of sigma * spacing while the neighbourhood is wide, or
+        # the bin means it was seeded with. The data scatter about it more
+        # widely than about the final lattice. Without widening the curve
+        # for it, members the early lattice misses are called background,
+        # stop pulling it, and stay lost: on a clean arc trained 40 epochs,
+        # 256 of 300. The widening falls to zero by the last epoch.
+        proto_qs = _stack(pq, keys)
+        spacing = jnp.sum(_safe_norm(jnp.diff(proto_qs, axis=0))) / (n_prototypes - 1)
+        sigma_t = start_t * ratio_t ** (step.astype(dtype) / span)
+        anneal = (_MIXTURE_ANNEAL * spacing) ** 2 * jnp.maximum(
+            sigma_t**2 - sigma_end**2, 0.0
+        )
+        r, msd = _tube_e_step(d.data_qs, proto_qs, d.omega, pi, s2 + anneal, d.log_bg)
+        pi = jnp.clip(jnp.sum(d.omega * r) / d.total_w, *pi_bounds)
+        s2 = _width_m_step(d.omega * r, msd, s2, d)
+        wr = d.omega * r
+    else:
+        wr = d.omega
+    # Segment reductions rather than an (N, K) one-hot. The one-hot fed two
+    # consumers -- a column sum and a matmul -- which blocked XLA from
+    # fusing the whole (N, K) chain, so it materialized: `fit` peaked at
+    # 416 MB for N=1e6, K=100 against 16 MB this way.
+    counts = jax.ops.segment_sum(
+        wr[:, None] * d.present, bmu, num_segments=n_prototypes
+    )
+    totals = jax.ops.segment_sum(d.clean * wr[:, None], bmu, num_segments=n_prototypes)
+    neighbourhood = jnp.exp(-lattice_sq / (2.0 * sigma**2))
+    weight = neighbourhood.T @ counts
+    # A lattice unit no datum reaches has zero weight *and* zero numerator
+    # (the Gaussian underflows in float32 ~11 units from the nearest
+    # best-matching unit); likewise a velocity component every nearby datum
+    # lacks. Leave it where it is rather than dividing 0/0.
+    live = weight > jnp.finfo(dtype).tiny  # type: ignore[no-untyped-call]  # jnp.finfo is untyped
+    means = (neighbourhood.T @ totals) / jnp.where(live, weight, 1.0)
+    means = jnp.where(live, means, _pack(pq, pp, keys))
+    return (*_unpack(means, keys), pi, s2)
+
+
+def _membership(
+    trained_q: VectorComponents, pi: Array, s2: Array, d: _Prepared, /
+) -> tuple[Bool[Array, " N"], Float[Array, " N"]]:
+    """Each datum's ``(kept, responsibility)`` under the trained prototypes."""
+    dtype = d.clean.dtype
+    if not d.use_mix:
+        return d.member, d.member.astype(dtype)
+    resp, _ = _tube_e_step(
+        d.data_qs, _stack(trained_q, d.keys), d.omega, pi, s2, d.log_bg
+    )
     # A fit that calls most of the data background has fitted the box, not
     # the curve: samples that fill their own bounding box (a mask's pixels)
     # are explained better by the flat background than by any tube, so EM
@@ -961,8 +1058,8 @@ def fit(
     # every datum, as without the mixture.
     resp = jnp.where(pi < _MIN_MEMBER_FRACTION, jnp.ones_like(resp), resp)
     # Masked data stay out either way.
-    resp = jnp.where(member, resp, 0.0)
-    return FitResult(trained_q, trained_p, member & (resp >= 0.5), resp)
+    resp = jnp.where(d.member, resp, 0.0)
+    return d.member & (resp >= 0.5), resp
 
 
 def bootstrap_weights(key: PRNGKeyArray, n_obs: int, /) -> Float[Array, " N"]:

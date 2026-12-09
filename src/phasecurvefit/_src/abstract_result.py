@@ -40,7 +40,7 @@ class AbstractResult(ReprMixin, eqx.Module):
     velocity_aware : bool
         Whether velocity informed how this result was ordered, as opposed to
         positions alone. A stage that can refine a prior result reads this off
-        ``init`` to decide whether it too should let velocity participate: one
+        ``prior`` to decide whether it too should let velocity participate: one
         that drops velocity after a stage that used it re-conflates whatever
         the earlier stage separated with it. A result type that never has an
         opinion leaves the default, ``False``.

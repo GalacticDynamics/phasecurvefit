@@ -1,37 +1,51 @@
-"""The local-flow orderer: a backward-compatible wrapper around the walk."""
+"""The local-flow orderer: the velocity-following walk, one step at a time."""
 
-__all__: tuple[str, ...] = ("LocalFlowOrderer",)
+__all__: tuple[str, ...] = ("LocalFlowOrderer", "LocalFlowState")
 
 import dataclasses
+import functools
+import operator
 
 import equinox as eqx
+import jax
 import jax.numpy as jnp
-import plum
-from jaxtyping import Array, Float, Int
+from jaxtyping import Array, Float, Int, PRNGKeyArray
 
-from .base import AbstractOrderer, chord_along_ordering
+from jaxmore import bounded_while_loop
+
+from .base import (
+    AbstractOrderer,
+    OrderInfo,
+    check_fitted_size,
+    chord_along_ordering,
+    ustrip_scalar,
+)
+from .result import Polyline
 from phasecurvefit._src.abstract_result import AbstractResult
 from phasecurvefit._src.algorithm import (
     Direction,
     NanPolicy,
     StateMetadata,
+    WalkHalf,
     WalkLocalFlowResult,
-    _local_flow_walk,
+    WalkOptions,
+    _walk_body,
+    check_velocities,
+    combine_results,
+    walk_continues,
+    walk_result,
+    walk_start,
+    walk_step,
 )
-from phasecurvefit._src.checks import (
-    check_nan_policy,
-    check_position_errors,
-    check_velocity_errors,
-    check_weights,
-)
-from phasecurvefit._src.custom_types import VectorComponents
+from phasecurvefit._src.checks import check_nan_policy
+from phasecurvefit._src.neighbors import BucketKDTree
 from phasecurvefit._src.query_config import WalkConfig
 
 
 def _resolve_start_idx(
     start_idx: int | None, init: AbstractResult | None, /
 ) -> int | Int[Array, ""]:
-    """Pick where the walk starts, taking it from ``init`` when unset.
+    """Pick where the walk starts, taking it from ``prior`` when unset.
 
     An explicit index always wins. Otherwise the first observation of the prior
     stage's ordering is used: an ``MSTOrderer`` orders tip to tip along the
@@ -59,36 +73,14 @@ def _resolve_start_idx(
     return jnp.where(jnp.any(visited), first, 0)
 
 
-def _finalize(
-    result: WalkLocalFlowResult, positions: VectorComponents, /
-) -> WalkLocalFlowResult:
-    """Attach the arc length along the walk path.
-
-    The walk has no separate backbone -- its curve is the path through the
-    visited observations -- so the chord is the cumulative distance along that
-    path. Attached here rather than inside ``_local_flow_walk`` because
-    ``chord_along_ordering`` lives in ``orderers.base``, which imports from
-    ``algorithm`` -- the walk cannot call it without a cycle.
-
-    ``positions`` is a parameter, not ``result.positions``, so the Quantity
-    dispatch in ``interop_unxt`` can call this too: on unit-stripped positions,
-    before reattaching the unit to the ``chord`` it returns. This is the single
-    place any future per-result postprocessing belongs -- a step added only to
-    the plain dispatch's call site, and not here, is exactly the silent drift
-    between the two paths that cost #56, #67 and #70 (see #71).
-    """
-    return dataclasses.replace(
-        result, chord=chord_along_ordering(positions, result.indices)
-    )
-
-
 class LocalFlowOrderer(AbstractOrderer):
     """Order tracers with the velocity-following local-flow walk.
 
     This is the primary way to run the walk, via the uniform orderer interface:
     ``pcf.order(positions, velocities, pcf.orderers.LocalFlowOrderer())``. It is
     *not* what ``pcf.order`` runs with no orderer -- that is the MST | SOM
-    default pipeline. ``order()`` handles ``direction="both"`` internally via
+    default pipeline. Each ``step`` moves the walk to one more tracer;
+    ``direction="both"`` steps both halves and combines them with
     ``combine_results``.
 
     The walk, with its momentum-weighted metric, is the algorithm of Nibauer et
@@ -103,7 +95,7 @@ class LocalFlowOrderer(AbstractOrderer):
         Neighbor-query configuration (metric + strategy).
     start_idx
         Index of the starting observation. ``None`` (the default) takes the
-        start from ``init`` when the walk is chained after another orderer, and
+        start from ``prior`` when the walk is chained after another orderer, and
         falls back to ``0`` when it is not.
 
         The walk has to be told where a curve *ends*, and picking that index by
@@ -159,45 +151,236 @@ class LocalFlowOrderer(AbstractOrderer):
         """Reject an unknown ``nan_policy`` at construction."""
         check_nan_policy(self.nan_policy)
 
-    @plum.dispatch
-    def order(
-        self,
-        positions: VectorComponents,
-        velocities: VectorComponents,
-        *,
-        metadata: StateMetadata | None = None,
-        init: AbstractResult | None = None,
-        weights: Float[Array, " n_obs"] | None = None,
-        position_errors: VectorComponents | None = None,
-        velocity_errors: VectorComponents | None = None,
-    ) -> WalkLocalFlowResult:
-        """Run the local-flow walk and return its result.
+    def _with_usys(self, usys: object, /) -> "LocalFlowOrderer":
+        # Lengths: a Quantity is stripped into ``usys``; a bare number is taken
+        # to be in it already.
+        return dataclasses.replace(
+            self,
+            metric_scale=ustrip_scalar(self.metric_scale, usys),  # type: ignore[arg-type]
+            max_dist=ustrip_scalar(self.max_dist, usys),  # type: ignore[arg-type]
+        )
 
-        ``weights`` and ``position_errors`` do not change the walk; they are
-        validated and carried through on the result.
-        """
-        position_errors = check_position_errors(position_errors, positions)
-        velocity_errors = check_velocity_errors(velocity_errors, velocities)
-        if weights is not None:
-            weights = check_weights(
-                weights, jnp.shape(next(iter(positions.values())))[0]
-            )
-        result = _local_flow_walk(
-            positions,
-            velocities,
-            start_idx=_resolve_start_idx(self.start_idx, init),
+    def num_steps(self, n_obs: int, /) -> int:
+        """Return the walk's maximum length: ``n_max``, or ``n_obs``."""
+        return n_obs if self.n_max is None else self.n_max
+
+    def _options(self, n_obs: int, backward: bool, /) -> WalkOptions:  # noqa: FBT001
+        return WalkOptions(
+            config=self.config,
             metric_scale=self.metric_scale,
             max_dist=self.max_dist,
             terminate_indices=self.terminate_indices,
-            n_max=self.n_max,
-            config=self.config,
-            direction=self.direction,
-            nan_policy=self.nan_policy,
-            metadata=metadata,
+            n_max=self.num_steps(n_obs),
+            backward=backward,
+            stop_at_start=self.direction == "both",
         )
-        return dataclasses.replace(
-            _finalize(result, result.positions),
-            weights=weights,
-            position_errors=position_errors,
-            velocity_errors=velocity_errors,
+
+    @property
+    def _backward(self) -> tuple[bool, ...]:
+        """Whether each half walks backward."""
+        return {"forward": (False,), "backward": (True,), "both": (False, True)}[
+            self.direction
+        ]
+
+    def _init(
+        self,
+        key: PRNGKeyArray,  # noqa: ARG002
+        q: dict[str, Array],
+        p: dict[str, Array],
+        prior: AbstractResult | None,
+        weights: Float[Array, " N"] | None,  # noqa: ARG002
+        /,
+    ) -> "LocalFlowState":
+        """Start the walk (each half, for ``"both"``) at its start index."""
+        start = _resolve_start_idx(self.start_idx, prior)
+        halves = tuple(walk_start(q, start) for _ in self._backward)
+        return LocalFlowState(halves=halves, backbone=self._backbone(halves, q, p))
+
+    def _checked(self, p: dict[str, Array], /) -> dict[str, Array]:
+        if not self.config.metric.uses_velocity:
+            return p
+        return dict(check_velocities(p, self.nan_policy))  # type: ignore[arg-type]
+
+    def _step(
+        self,
+        state: "LocalFlowState",
+        q: dict[str, Array],
+        p: dict[str, Array],
+        weights: Float[Array, " N"] | None,  # noqa: ARG002
+        /,
+    ) -> tuple["LocalFlowState", OrderInfo]:
+        """Move each half to one more tracer, unless it has stopped."""
+        halves = _require_halves(state, q)
+        p = self._checked(p)
+        n = int(next(iter(q.values())).shape[0])
+        query_state = self.config.strategy.init(q, metadata=StateMetadata())
+        halves = tuple(
+            walk_step(h, q, p, query_state, self._options(n, b))
+            for h, b in zip(halves, self._backward, strict=True)
         )
+        new = LocalFlowState(halves=halves, backbone=self._backbone(halves, q, p))
+        return new, OrderInfo(step=_total_steps(halves))
+
+    def _run(
+        self,
+        state: "LocalFlowState",
+        q: dict[str, Array],
+        p: dict[str, Array],
+        num_steps: int,
+        weights: Float[Array, " N"] | None,  # noqa: ARG002
+        /,
+    ) -> tuple["LocalFlowState", OrderInfo]:
+        """Take ``num_steps`` steps in a bounded while loop.
+
+        Equal to ``num_steps`` calls of ``step``: a stopped half stays put.
+        """
+        if num_steps == 0:
+            return state, OrderInfo(step=jnp.zeros((0,), jnp.int32))
+        halves = _require_halves(state, q)
+        p = self._checked(p)
+        n = int(next(iter(q.values())).shape[0])
+        query_state = self.config.strategy.init(q, metadata=StateMetadata())
+        out, counts = [], []
+        for h, b in zip(halves, self._backward, strict=True):
+            opts = self._options(n, b)
+            end = bounded_while_loop(
+                functools.partial(_continues, opts=opts),
+                functools.partial(_body, q=q, p=p, query_state=query_state, opts=opts),
+                h,
+                max_steps=num_steps,
+                # A run may stop short of the walk's end: the next run
+                # carries on from there.
+                check_termination=False,
+            )
+            out.append(end)
+            # A half takes one step per iteration until it stops for good, so
+            # its counter after iteration i is min(start + i, end).
+            counts.append(jnp.minimum(h.step + jnp.arange(1, num_steps + 1), end.step))
+        halves = tuple(out)
+        new = LocalFlowState(halves=halves, backbone=self._backbone(halves, q, p))
+        return new, OrderInfo(step=functools.reduce(operator.add, counts))
+
+    def _combined(
+        self, halves: tuple[WalkHalf, ...], q: dict[str, Array], p: dict[str, Array], /
+    ) -> WalkLocalFlowResult:
+        """Combine the halves into the walk's ordering so far, without a chord."""
+        dirs: tuple[Direction, ...] = (
+            ("backward",) if self._backward == (True,) else ("forward", "backward")
+        )
+        results = [
+            walk_result(h.path, q, p, d, self.config)
+            for h, d in zip(halves, dirs, strict=False)
+        ]
+        return results[0] if len(results) == 1 else combine_results(*results)
+
+    def _backbone(
+        self, halves: tuple[WalkHalf, ...], q: dict[str, Array], p: dict[str, Array], /
+    ) -> Polyline:
+        """Gather the visited tracers' positions in walk order, padded with the last."""
+        idx = self._combined(halves, q, p).indices
+        size = jnp.sum(idx >= 0).astype(jnp.int32)
+        gather = jnp.where(idx >= 0, idx, idx[jnp.maximum(size - 1, 0)])
+        return Polyline(vertices={k: v[gather] for k, v in q.items()}, size=size)
+
+    def _project(
+        self,
+        state: "LocalFlowState",
+        q: dict[str, Array],
+        p: dict[str, Array],
+        prior: AbstractResult | None,  # noqa: ARG002
+        weights: Float[Array, " N"] | None,  # noqa: ARG002
+        /,
+    ) -> WalkLocalFlowResult:
+        """Order the walk's own tracers, or other tracers along its path.
+
+        With the State: the tracers in walk order, with the arc length along
+        the path through them as ``chord``. With ``params(state)``: every
+        tracer, ordered by the arc length along that path at its nearest
+        vertex.
+        """
+        if state.halves is not None:
+            check_fitted_size(
+                state.halves[0].path, int(next(iter(q.values())).shape[0])
+            )
+            result = self._combined(state.halves, q, p)
+            return dataclasses.replace(
+                result, chord=chord_along_ordering(q, result.indices)
+            )
+        comps = sorted(q)
+        pts = jnp.stack([q[c] for c in comps], 1)
+        bb = state.backbone.stacked().astype(pts.dtype)
+        # The padded tail repeats the last vertex, and a norm's gradient is NaN
+        # at a zero-length segment, so take the root only where it is positive.
+        sq = jnp.sum(jnp.square(bb[1:] - bb[:-1]), axis=1)
+        seg = jnp.where(sq > 0, jnp.sqrt(jnp.where(sq > 0, sq, 1.0)), 0.0)
+        s_bb = jnp.concat([jnp.zeros(1, seg.dtype), jnp.cumsum(seg)])
+        near = BucketKDTree().knn(
+            jax.lax.stop_gradient(bb), 1, queries=jax.lax.stop_gradient(pts)
+        )[0][:, 0]
+        chord = s_bb[near]
+        return WalkLocalFlowResult(
+            positions=q,
+            velocities=p,
+            indices=jnp.argsort(chord, stable=True).astype(jnp.int32),
+            gamma_range={"forward": (0.0, 1.0), "backward": (-1.0, 0.0)}.get(
+                self.direction, (-1.0, 1.0)
+            ),
+            backbone={c: bb[:, i] for i, c in enumerate(comps)},
+            backbone_size=state.backbone.size,
+            chord=chord,
+            velocity_aware=self.config.metric.uses_velocity,
+        )
+
+    def params(self, state: "LocalFlowState", /) -> "LocalFlowState":
+        """Keep the walk's path as a polyline, dropping its own tracers' indices."""
+        return dataclasses.replace(state, halves=None)
+
+
+class LocalFlowState(eqx.Module):
+    """A :class:`LocalFlowOrderer` walk in progress.
+
+    Attributes
+    ----------
+    halves
+        The walk, one per half (two for ``direction="both"``): the visit order,
+        which tracers are free, where it is and whether it stopped. Fit-only.
+    backbone
+        The visited tracers' positions in walk order.
+
+    """
+
+    halves: tuple[WalkHalf, ...] | None
+    backbone: Polyline
+
+
+def _total_steps(halves: tuple[WalkHalf, ...], /) -> Int[Array, ""]:
+    return jnp.sum(jnp.stack([h.step for h in halves]))
+
+
+def _continues(half: WalkHalf, /, *, opts: WalkOptions) -> Array:
+    return walk_continues(half, opts)
+
+
+def _body(
+    half: WalkHalf,
+    /,
+    *,
+    q: dict[str, Array],
+    p: dict[str, Array],
+    query_state: object,
+    opts: WalkOptions,
+) -> WalkHalf:
+    return _walk_body(half, q, p, query_state, opts)
+
+
+def _require_halves(
+    state: LocalFlowState, q: dict[str, Array], /
+) -> tuple[WalkHalf, ...]:
+    if state.halves is None:
+        msg = (
+            "This state holds only the walk's path (from params), so it cannot "
+            "take more steps; start a new walk with orderer.init."
+        )
+        raise ValueError(msg)
+    check_fitted_size(state.halves[0].path, int(next(iter(q.values())).shape[0]))
+    return state.halves

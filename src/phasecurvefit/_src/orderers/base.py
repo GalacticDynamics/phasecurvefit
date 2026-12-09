@@ -1,78 +1,149 @@
-"""The pluggable orderer abstraction.
+"""The pluggable orderer abstraction, with State-based ``init/step/run/project``.
 
-An *orderer* consumes phase-space tracers ``(positions, velocities)`` and returns
-an :class:`~phasecurvefit._src.abstract_result.AbstractResult` (in practice an
-:class:`~phasecurvefit._src.orderers.result.OrderingResult`) that the
-autoencoder consumes unchanged.
+An *orderer* is static configuration. Fitting it to phase-space tracers
+``(positions, velocities)`` goes through a State, a pytree of what the fit has
+learned so far:
 
-Contract
---------
-``order()`` is a one-shot preprocessing step: it is *not* required to be
-jit/vmap-traceable (e.g. ``MSTOrderer(neighbors=SciPy())`` runs on the host; the
-default ``MSTOrderer`` does trace). It
-returns arrays the AE consumes directly: plain ``jnp`` arrays for array inputs,
-or unit-aware ``unxt`` Quantities when given Quantity inputs (via the ``unxt``
-interop). ``indices`` stores visited observation indices in visit order as a
-prefix of length ``n_visited``, with all remaining entries set to ``-1``;
-``gamma_range`` is static.
+- ``init(key, q, p)`` starts a State;
+- ``step(state, q, p)`` advances it once (a SOM epoch, a walk step; a no-op for
+  orderers that finish in ``init``) and ``run(state, q, p, num_steps)`` scans
+  ``step``;
+- ``project(state, q, p)`` orders tracers with it and returns an
+  :class:`~phasecurvefit._src.orderers.result.OrderingResult`;
+- ``params(state)`` drops what only applies to the data the State was fitted
+  on, so ``project(params, q_new, p_new)`` orders other data.
+
+The data, weights and errors are arguments to every call and are never stored.
+:func:`order` is ``init`` + ``run`` + ``project``. Every method traces under
+``jit`` and ``vmap`` unless a backend runs on the host
+(``MSTOrderer(neighbors=SciPy())``). Quantity inputs are stripped into the unit
+system of ``metadata`` at each call, the State holds bare numbers in it, and
+``project`` gives its result the inputs' units back.
+
+``indices`` stores visited observation indices in visit order as a prefix of
+length ``n_visited``, with all remaining entries set to ``-1``; ``gamma_range``
+is static.
 """
 
 __all__: tuple[str, ...] = (
     "AbstractOrderer",
+    "OrderInfo",
     "chord_along_ordering",
     "order",
+    "static_scalar",
 )
 
 import abc
+import dataclasses
 import os
 from pathlib import Path
-from typing import TypedDict
+from typing import Any
 
 import equinox as eqx
+import jax
 import jax.numpy as jnp
+import jax.random as jr
 import plum
-from jaxtyping import Array, Float, Int
+from jaxtyping import Array, Float, Int, PRNGKeyArray
+
+from zeroth import zeroth
 
 from phasecurvefit._src._repr import ReprMixin
 from phasecurvefit._src.abstract_result import AbstractResult
 from phasecurvefit._src.algorithm import StateMetadata
+from phasecurvefit._src.checks import (
+    check_matching_keys,
+    check_position_errors,
+    check_velocity_errors,
+    check_weights,
+)
 from phasecurvefit._src.custom_types import VectorComponents
+from phasecurvefit._src.orderers.result import OrderingResult
+
+# A State: an equinox Module of arrays (and static configuration).
+State = Any
 
 
-class _OrderKwargs(TypedDict, total=False):
-    """Optional keywords forwarded to ``AbstractOrderer.order``.
+class OrderInfo(eqx.Module):
+    """Diagnostics from ``step``, stacked along a leading axis by ``run``.
 
-    Built up and splatted so unset ones are omitted, for orderers predating them.
+    Attributes
+    ----------
+    step
+        The State's step counter after the step: epochs done for a SOM, steps
+        taken for the walk, always 0 for orderers that finish in ``init``.
+
     """
 
-    init: AbstractResult
-    weights: Float[Array, " n_obs"]
-    position_errors: VectorComponents
-    velocity_errors: VectorComponents
+    step: Int[Array, "..."]
 
 
-def _set_kwargs(
-    *,
-    init: AbstractResult | None = None,
-    weights: Float[Array, " n_obs"] | None = None,
-    position_errors: VectorComponents | None = None,
-    velocity_errors: VectorComponents | None = None,
-) -> _OrderKwargs:
-    """Collect the optional ``order`` keywords that are set, omitting the rest.
+@plum.dispatch
+def strip_units(
+    positions: VectorComponents,
+    velocities: VectorComponents,
+    metadata: StateMetadata | None,
+    /,
+) -> tuple[dict[str, Array], dict[str, Array], None]:
+    """Strip Quantity inputs into ``metadata``'s unit system: ``(q, p, usys)``.
 
-    An orderer written before a keyword existed still works, as long as that
-    keyword is not given.
+    Plain arrays pass through with ``usys=None``; the ``unxt`` interop
+    registers the Quantity version.
     """
-    kw: _OrderKwargs = {}
-    if init is not None:
-        kw["init"] = init
-    if weights is not None:
-        kw["weights"] = weights
-    if position_errors is not None:
-        kw["position_errors"] = position_errors
-    if velocity_errors is not None:
-        kw["velocity_errors"] = velocity_errors
-    return kw
+    check_matching_keys(positions=positions, velocities=velocities)
+    q = {k: jnp.asarray(v) for k, v in positions.items()}
+    p = {k: jnp.asarray(v) for k, v in velocities.items()}
+    return q, p, None
+
+
+@plum.dispatch
+def ustrip_scalar(x: object, usys: object, /) -> object:
+    """Return a hyperparameter as a bare number in ``usys`` (Quantities: interop)."""
+    return x
+
+
+@plum.dispatch
+def attach_units(
+    result: AbstractResult,
+    positions: VectorComponents,
+    velocities: VectorComponents,
+    usys: None,
+    /,
+) -> AbstractResult:
+    """Give ``project``'s result the inputs' units back (identity for arrays)."""
+    return result
+
+
+def static_scalar(x: object, /) -> object:
+    """Turn a concrete bare scalar into a Python float, for a static field.
+
+    Static fields must hash. ``None``, a Quantity (stripped later, by
+    ``_with_usys``), a traced value and a non-scalar are kept as they are.
+    """
+    if x is None or hasattr(x, "unit") or isinstance(x, jax.core.Tracer):
+        return x
+    if jnp.ndim(x) != 0:  # type: ignore[arg-type]
+        return x
+    return float(x)  # type: ignore[arg-type]
+
+
+def _n_obs(positions: VectorComponents, /) -> int:
+    return int(jnp.shape(zeroth(positions.values()))[0])
+
+
+def check_fitted_size(visited: Array | None, n_obs: int, /) -> None:
+    """Reject projecting other data with a State that remembers its own.
+
+    A State's ``visited`` marks which of the tracers it was fitted on the fit
+    kept, so it only applies to those tracers.
+    """
+    if visited is not None and visited.shape[0] != n_obs:
+        msg = (
+            f"This state was fitted on {visited.shape[0]} tracers and remembers "
+            f"which of them it kept, so it can only project those; got {n_obs}. "
+            "To order other data, project with orderer.params(state)."
+        )
+        raise ValueError(msg)
 
 
 # Frames a warning should skip to land on the user's line: this package, and the
@@ -151,55 +222,201 @@ def chord_along_ordering(
 class AbstractOrderer(ReprMixin, eqx.Module):
     """Base class for ordering algorithms.
 
-    Subclasses carry their own hyperparameters and implement :meth:`order`.
+    An orderer is static configuration: its fitting goes through a State (see
+    the module docstring). Subclasses implement the private, plain-array
+    hooks ``_init``, ``_project`` and, if they take steps, ``_step`` and
+    ``num_steps``; the public methods strip units, validate the inputs and
+    call them.
+
+    Every public method takes the data ``(positions, velocities)`` and the
+    keywords ``weights``, ``position_errors``, ``velocity_errors`` and
+    ``metadata``. ``weights`` are optional per-observation weights, shape
+    ``(n_obs,)``, finite and non-negative; an orderer that can use them
+    (``SOMOrderer``, ``RidgeOrderer``) does, and one that cannot orders as if
+    they were absent. The errors are per-tracer 1-sigma errors (dicts with the
+    positions' or velocities' keys); no orderer uses them, and ``project``
+    validates them and carries them on its result, with the weights, so
+    :func:`~phasecurvefit.nn.train_autoencoder` sees them.
+
+    ``prior`` is an optional result from a previous ordering stage. An orderer
+    that can refine a prior ordering uses it: ``SOMOrderer`` fits the tracers
+    it visited, ``LocalFlowOrderer`` takes its start index from it. An orderer
+    that restricts itself to the tracers ``prior`` visited must not reintroduce
+    ones it left unvisited.
     """
 
+    # --- the plain-array hooks subclasses implement ---------------------------
+
     @abc.abstractmethod
-    def order(
+    def _init(
         self,
+        key: PRNGKeyArray,
+        q: dict[str, Array],
+        p: dict[str, Array],
+        prior: AbstractResult | None,
+        weights: Float[Array, " N"] | None,
+        /,
+    ) -> State: ...
+
+    def _step(
+        self,
+        state: State,
+        q: dict[str, Array],  # noqa: ARG002
+        p: dict[str, Array],  # noqa: ARG002
+        weights: Float[Array, " N"] | None,  # noqa: ARG002
+        /,
+    ) -> tuple[State, OrderInfo]:
+        """Advance ``state`` once; a no-op for orderers that finish in ``init``."""
+        return state, OrderInfo(step=jnp.zeros((), jnp.int32))
+
+    def _run(
+        self,
+        state: State,
+        q: dict[str, Array],
+        p: dict[str, Array],
+        num_steps: int,
+        weights: Float[Array, " N"] | None,
+        /,
+    ) -> tuple[State, OrderInfo]:
+        """``num_steps`` of ``_step`` in a jitted ``lax.scan``."""
+        if num_steps == 0:  # static: nothing to compile
+            return state, OrderInfo(step=jnp.zeros((0,), jnp.int32))
+        return _scan_steps(self, state, q, p, num_steps, weights)
+
+    @abc.abstractmethod
+    def _project(
+        self,
+        state: State,
+        q: dict[str, Array],
+        p: dict[str, Array],
+        prior: AbstractResult | None,
+        weights: Float[Array, " N"] | None,
+        /,
+    ) -> OrderingResult: ...
+
+    def _with_usys(self, usys: object, /) -> "AbstractOrderer":  # noqa: ARG002
+        """Return this orderer with Quantity hyperparameters stripped into ``usys``."""
+        return self
+
+    def num_steps(self, n_obs: int, /) -> int:  # noqa: ARG002
+        """Count the steps ``run`` takes from ``init`` to a finished fit of ``n_obs``.
+
+        0 for orderers that finish in ``init`` (``MSTOrderer``,
+        ``RidgeOrderer``); ``n_epochs`` for ``SOMOrderer``; the walk's maximum
+        length for ``LocalFlowOrderer``. :func:`~phasecurvefit.order` runs this
+        many.
+        """
+        return 0
+
+    # --- the public API ---------------------------------------------------------
+
+    def init(
+        self,
+        key: PRNGKeyArray | None,
         positions: VectorComponents,
         velocities: VectorComponents,
+        /,
         *,
+        prior: AbstractResult | None = None,
+        weights: Float[Array, " n_obs"] | None = None,
+        position_errors: VectorComponents | None = None,  # noqa: ARG002
+        velocity_errors: VectorComponents | None = None,  # noqa: ARG002
         metadata: StateMetadata | None = None,
-        init: AbstractResult | None = None,
+    ) -> State:
+        """Start a State for these tracers.
+
+        ``key`` (``None``: ``jax.random.key(0)``) seeds any random draw, such
+        as ``RidgeOrderer``'s subsample. ``prior`` is a previous stage's result.
+        The errors are accepted for a uniform signature and not used.
+        """
+        q, p, usys = strip_units(positions, velocities, metadata)
+        weights = None if weights is None else check_weights(weights, _n_obs(q))
+        key = jr.key(0) if key is None else key
+        return self._with_usys(usys)._init(key, q, p, prior, weights)  # noqa: SLF001
+
+    def step(
+        self,
+        state: State,
+        positions: VectorComponents,
+        velocities: VectorComponents,
+        /,
+        *,
+        weights: Float[Array, " n_obs"] | None = None,
+        position_errors: VectorComponents | None = None,  # noqa: ARG002
+        velocity_errors: VectorComponents | None = None,  # noqa: ARG002
+        metadata: StateMetadata | None = None,
+    ) -> tuple[State, OrderInfo]:
+        """Advance ``state`` by one step, with the same data it was started on."""
+        q, p, usys = strip_units(positions, velocities, metadata)
+        weights = None if weights is None else check_weights(weights, _n_obs(q))
+        return self._with_usys(usys)._step(state, q, p, weights)  # noqa: SLF001
+
+    def run(
+        self,
+        state: State,
+        positions: VectorComponents,
+        velocities: VectorComponents,
+        /,
+        num_steps: int,
+        *,
+        weights: Float[Array, " n_obs"] | None = None,
+        position_errors: VectorComponents | None = None,  # noqa: ARG002
+        velocity_errors: VectorComponents | None = None,  # noqa: ARG002
+        metadata: StateMetadata | None = None,
+    ) -> tuple[State, OrderInfo]:
+        """Advance ``state`` by ``num_steps`` steps (a static int).
+
+        Equal to ``num_steps`` calls of ``step``, so a run split into chunks
+        ends where one run would. The info is stacked along a leading axis.
+        """
+        q, p, usys = strip_units(positions, velocities, metadata)
+        weights = None if weights is None else check_weights(weights, _n_obs(q))
+        return self._with_usys(usys)._run(state, q, p, num_steps, weights)  # noqa: SLF001
+
+    def project(
+        self,
+        state: State,
+        positions: VectorComponents,
+        velocities: VectorComponents,
+        /,
+        *,
+        prior: AbstractResult | None = None,
         weights: Float[Array, " n_obs"] | None = None,
         position_errors: VectorComponents | None = None,
         velocity_errors: VectorComponents | None = None,
-    ) -> AbstractResult:
-        """Order the tracers and return a result the autoencoder can consume.
+        metadata: StateMetadata | None = None,
+    ) -> OrderingResult:
+        """Order tracers with ``state``, without changing it.
 
-        ``position_errors`` are optional per-tracer 1-sigma errors, a dict with
-        the positions' keys. No built-in orderer uses them yet; each validates
-        them and carries them through on the result's ``position_errors``, so
-        :func:`~phasecurvefit.nn.train_autoencoder` sees them too.
-        An orderer that does not take the keyword still works until errors are
-        given; then it raises ``TypeError``, so add the keyword to take part.
-        ``velocity_errors`` are the same for the velocities: validated, carried
-        on the result's ``velocity_errors``, and used only by a phase-space
-        decoder in the autoencoder.
-
-        ``weights`` are optional per-observation weights, shape ``(n_obs,)``,
-        finite and non-negative. An orderer that can use them (``SOMOrderer``)
-        does; one that cannot (``MSTOrderer``, ``LocalFlowOrderer``) orders as
-        if they were absent. Every built-in orderer carries them through on the
-        result's ``weights``, so a later chain stage and
-        :func:`~phasecurvefit.nn.train_autoencoder` see them too.
-
-        ``init`` is an optional result from a previous ordering stage. An
-        orderer that can refine a prior ordering uses it --
-        :class:`~phasecurvefit.orderers.LocalFlowOrderer` takes its start index
-        from it -- and one that cannot should still accept and ignore it, since
-        accepting ``init`` is what makes an orderer usable anywhere but the head
-        of a chain.
-
-        An orderer that restricts itself to a subset of ``init`` (e.g. one that
-        works only on ``init.indices``, the visited observations) must not
-        reintroduce observations the prior stage rejected as outliers -- points
-        left unvisited (``-1`` in ``indices``) stay unvisited. There is nothing
-        in :class:`ChainOrderer` that enforces this; it is a convention every
-        implementation is responsible for keeping.
+        With the State itself, ``positions`` and ``velocities`` must be the
+        tracers it was fitted on, and the result is what
+        :func:`~phasecurvefit.order` returns. With ``params(state)``, any
+        tracers are ordered by projecting them onto what was learned.
         """
-        ...
+        q, p, usys = strip_units(positions, velocities, metadata)
+        n = _n_obs(q)
+        weights = None if weights is None else check_weights(weights, n)
+        position_errors = check_position_errors(position_errors, positions)
+        velocity_errors = check_velocity_errors(velocity_errors, velocities)
+        result = self._with_usys(usys)._project(state, q, p, prior, weights)  # noqa: SLF001
+        result = dataclasses.replace(
+            result,
+            weights=weights,
+            position_errors=position_errors,
+            velocity_errors=velocity_errors,
+        )
+        return attach_units(result, positions, velocities, usys)
+
+    def params(self, state: State, /) -> State:
+        """Return the part of ``state`` that applies to any data.
+
+        The same State with what only applies to the tracers it was fitted on
+        (which of them it kept, the walk's own visit order) dropped, so
+        ``project(params, q_new, p_new)`` orders other data.
+        """
+        if hasattr(state, "visited"):
+            return dataclasses.replace(state, visited=None)
+        return state
 
     def __or__(self, other: "AbstractOrderer") -> "AbstractOrderer":
         """Compose two orderers into a :class:`ChainOrderer`."""
@@ -209,28 +426,55 @@ class AbstractOrderer(ReprMixin, eqx.Module):
         return ChainOrderer(self, other)
 
 
+@eqx.filter_jit
+def _scan_steps(
+    orderer: AbstractOrderer,
+    state: State,
+    q: dict[str, Array],
+    p: dict[str, Array],
+    num_steps: int,
+    weights: Float[Array, " N"] | None,
+    /,
+) -> tuple[State, OrderInfo]:
+    """Scan ``orderer._step`` ``num_steps`` times, as one compiled program."""
+    dynamic, static = eqx.partition(state, eqx.is_array)
+
+    def body(carry: State, _: None) -> tuple[State, OrderInfo]:
+        new, info = orderer._step(eqx.combine(carry, static), q, p, weights)  # noqa: SLF001
+        return eqx.partition(new, eqx.is_array)[0], info
+
+    dynamic, info = jax.lax.scan(body, dynamic, None, length=num_steps)
+    return eqx.combine(dynamic, static), info
+
+
 def order(
     positions: VectorComponents,
     velocities: VectorComponents,
     orderer: AbstractOrderer | None = None,
+    /,
     *,
-    metadata: StateMetadata | None = None,
-    init: AbstractResult | None = None,
+    key: PRNGKeyArray | None = None,
+    prior: AbstractResult | None = None,
     weights: Float[Array, " n_obs"] | None = None,
     position_errors: VectorComponents | None = None,
     velocity_errors: VectorComponents | None = None,
+    metadata: StateMetadata | None = None,
 ) -> AbstractResult:
-    """Order tracers with ``orderer`` -- the primary ordering entry point.
+    """Order tracers with ``orderer``: ``init``, ``run`` to the end, ``project``.
 
     With no ``orderer``, ``order(positions, velocities)`` runs
     :func:`~phasecurvefit.orderers.default_pipeline`: an MST backbone ordering
     refined by a SOM (``MSTOrderer() | SOMOrderer()``), falling back to the MST
     alone when there are too few tracers for the SOM, and bridging any gap in the
-    path rather than dropping a side of it. It takes no ``init`` (a
+    path rather than dropping a side of it. It takes no ``prior`` (a
     ``ValueError`` says so). Pass any
     :class:`~phasecurvefit.orderers.AbstractOrderer` -- e.g.
     ``LocalFlowOrderer()`` for the velocity-following walk -- to select a
     different algorithm.
+
+    With an orderer this is ``orderer.init``, then ``orderer.run`` for
+    ``orderer.num_steps(n_obs)`` steps, then ``orderer.project``, so it equals
+    calling those yourself. ``key`` seeds the orderer's random draws, if any.
 
     Examples
     --------
@@ -247,16 +491,23 @@ def order(
     >>> pcf.order(q, p).gamma_range  # the walk's would be (0.0, 1.0)
     (-1.0, 1.0)
 
-    Or pass an orderer explicitly, e.g. the velocity-following walk:
+    Or pass an orderer, e.g. the velocity-following walk:
 
     >>> res = pcf.order(q, p, pcf.orderers.LocalFlowOrderer(metric_scale=1.0))
     >>> res.indices
     Array([0, 1, 2], dtype=int32)
 
+    The same, step by step:
+
+    >>> walk = pcf.orderers.LocalFlowOrderer(metric_scale=1.0)
+    >>> state = walk.init(None, q, p)
+    >>> state, info = walk.run(state, q, p, walk.num_steps(3))
+    >>> walk.project(state, q, p).indices
+    Array([0, 1, 2], dtype=int32)
+
     ``weights`` gives each tracer a weight, e.g. the density at each pixel of a
-    density field. Orderers that can use them do (see
-    :meth:`~phasecurvefit.orderers.AbstractOrderer.order`), and the result
-    carries them on to :func:`~phasecurvefit.nn.train_autoencoder`:
+    density field. Orderers that can use them do, and the result carries them
+    on to :func:`~phasecurvefit.nn.train_autoencoder`:
 
     >>> pcf.order(q, p, weights=jnp.array([1.0, 2.0, 1.0])).weights
     Array([1., 2., 1.], dtype=float32)
@@ -269,13 +520,10 @@ def order(
         # An empty dict satisfies both the plain-array and Quantity dispatch
         # signatures equally, so plum cannot pick one and raises before any
         # orderer's own body runs -- naming its own internals rather than the
-        # caller's mistake. Every partially-empty case already errors clearly
-        # from inside the orderer (mismatched component keys); this is the
-        # one case worth catching here instead of downstream. Restricted to
-        # dicts specifically -- ``not positions`` alone is also true for e.g.
-        # ``None``, which is a different mistake and deserves its own error
-        # rather than this one's misleading "both empty" message.
+        # caller's mistake. Restricted to dicts specifically: ``not positions``
+        # alone is also true for e.g. ``None``, a different mistake.
         raise ValueError(msg)
+    kw: dict[str, Any] = {"weights": weights, "metadata": metadata}
     if orderer is None:
         # Lazy import: default_pipeline imports the orderers, which import
         # AbstractOrderer from this module.
@@ -283,13 +531,12 @@ def order(
             default_pipeline,
         )
 
-        if init is not None:
+        if prior is not None:
             # The default is MST | SOM: the MST cannot refine a prior ordering,
-            # and the SOM is fed the MST's. Dropping ``init`` silently would
-            # change the answer without telling the caller (the old walk default
-            # took its start index from it).
+            # and the SOM is fed the MST's. Dropping ``prior`` silently would
+            # change the answer without telling the caller.
             msg = (
-                "`init` is not used by the default ordering pipeline (MST | SOM); "
+                "`prior` is not used by the default ordering pipeline (MST | SOM); "
                 "pass an explicit orderer that takes it, e.g. "
                 "`pcf.orderers.LocalFlowOrderer()`."
             )
@@ -297,15 +544,20 @@ def order(
         return default_pipeline(
             positions,
             velocities,
-            metadata=metadata,
-            weights=weights,
+            key=key,
             position_errors=position_errors,
             velocity_errors=velocity_errors,
+            **kw,
         )
-    kw = _set_kwargs(
-        init=init,
-        weights=weights,
+    state = orderer.init(key, positions, velocities, prior=prior, **kw)
+    n = int(jnp.shape(zeroth(positions.values()))[0])
+    state, _ = orderer.run(state, positions, velocities, orderer.num_steps(n), **kw)
+    return orderer.project(
+        state,
+        positions,
+        velocities,
+        prior=prior,
         position_errors=position_errors,
         velocity_errors=velocity_errors,
+        **kw,
     )
-    return orderer.order(positions, velocities, metadata=metadata, **kw)
