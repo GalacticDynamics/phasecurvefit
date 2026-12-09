@@ -4,6 +4,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import pytest
+from jax.extend.source_info_util import summarize
 
 import phasecurvefit as pcf
 
@@ -154,24 +155,39 @@ def _subjaxprs(eqn):
                 yield x.jaxpr
 
 
-def _callbacks(jaxpr, *, in_cond=False):
+def _callbacks(jaxpr):
     """List the host callbacks in ``jaxpr`` that run on a successful call.
 
     ``eqx.error_if`` puts a ``pure_callback`` on the *failing* branch of a
     ``cond``, which a call whose checks pass never takes, so those are not
-    counted. Any ``debug_callback`` or ``io_callback``, and a ``pure_callback``
-    outside a ``cond``, is.
+    counted: they are the ``pure_callback``s that Equinox's ``_errors.py``
+    created. Any ``debug_callback`` or ``io_callback``, and a ``pure_callback``
+    from anywhere else, is counted.
     """
     found = []
     for eqn in jaxpr.eqns:
         name = eqn.primitive.name
         if name in ("debug_callback", "io_callback") or (
-            name == "pure_callback" and not in_cond
+            name == "pure_callback" and "_errors.py" not in summarize(eqn.source_info)
         ):
             found.append(name)
         for sub in _subjaxprs(eqn):
-            found += _callbacks(sub, in_cond=in_cond or name == "cond")
+            found += _callbacks(sub)
     return found
+
+
+def test_callback_walker_counts_a_pure_callback_under_a_cond():
+    """A callback on the normal path counts, even inside a ``cond``."""
+
+    def f(x):
+        host = lambda y: y
+        return jax.lax.cond(
+            x > 0,
+            lambda: jax.pure_callback(host, jax.ShapeDtypeStruct((), x.dtype), x),
+            lambda: x,
+        )
+
+    assert _callbacks(jax.make_jaxpr(f)(1.0).jaxpr) == ["pure_callback"]
 
 
 def test_order_has_no_host_callbacks():
@@ -229,7 +245,8 @@ def _check_batch(out, n):
     floats = jax.tree.leaves(eqx.filter(out, eqx.is_inexact_array))
     assert all(jnp.isfinite(x).all() for x in floats)
     lo, hi = res.track_range
-    assert lo.shape == hi.shape == (n,)
+    assert lo.shape == (n,)
+    assert hi.shape == (n,)
     assert jnp.all(res.gamma_range[0] <= lo)
     assert jnp.all(lo < hi)
 
