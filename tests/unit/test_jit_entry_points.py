@@ -170,7 +170,9 @@ def _callbacks(jaxpr, /, *, in_cond=False):
     found = []
     for eqn in jaxpr.eqns:
         name = eqn.primitive.name
-        is_error_branch = in_cond and "equinox/_errors.py" in summarize(eqn.source_info)
+        # ``\`` on Windows, so compare on ``/``.
+        where = summarize(eqn.source_info).replace("\\", "/")
+        is_error_branch = in_cond and "equinox/_errors.py" in where
         if name in ("debug_callback", "io_callback") or (
             name == "pure_callback" and not is_error_branch
         ):
