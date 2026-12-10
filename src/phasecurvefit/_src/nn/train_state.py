@@ -18,7 +18,8 @@ run of $n_1 + n_2$ epochs, up to float rounding. Two things make that so.
 
 The structure of a `TrainState` does not change: every optimizer state exists
 from `init_train_state` on, as does the width net when membership is on, so
-``eqx.filter_jit`` compiles one program per phase and a traced ``done`` is fine.
+``eqx.filter_jit`` compiles one program per phase and number of epochs, and a
+traced ``done`` is fine.
 """
 
 __all__: tuple[str, ...] = ("TrainState", "init_train_state", "run_phase")
@@ -79,7 +80,10 @@ class TrainState(eqx.Module):
         membership it holds a `WidthNet` from the start, whose ``sigma_max`` is
         the width ceiling reached so far.
     opt
-        Optimizer states of the encoder, decoder and joint phases.
+        Optimizer states of the encoder, decoder and joint phases. The joint one
+        is made from the initial model; `run_phase` replaces it with one made from
+        the model the joint phase starts from, so it is only meaningful once that
+        phase has begun.
     done
         Epochs completed in each phase, in order ``(encoder, decoder, joint)``.
     planned
@@ -99,6 +103,9 @@ class TrainState(eqx.Module):
         from batch to batch.
     plan
         The `Plan`, static.
+    membership
+        Whether the state was initialised with mixture membership, static.
+        `run_phase` refuses a configuration that differs.
 
     """
 
@@ -111,6 +118,7 @@ class TrainState(eqx.Module):
     key_data: UInt32[Array, " ..."]
     carry_key_data: UInt32[Array, "3 ..."]
     plan: Plan = eqx.field(static=True)
+    membership: bool = eqx.field(static=True)
 
 
 def _as_key(key: PRNGKeyArray | UInt32[Array, " 2"], /) -> PRNGKeyArray:
@@ -198,6 +206,7 @@ def init_train_state(
         key_data=jr.key_data(key),
         carry_key_data=jr.key_data(jr.split(jr.fold_in(key, 21), 3)),
         plan=plan,
+        membership=membership is not None,
     )
 
 
@@ -433,15 +442,28 @@ def run_phase(
     if n < 0:
         msg = f"num_epochs must be non-negative, got {n}."
         raise ValueError(msg)
-    if n == 0:
-        return state, jnp.zeros((0,), dtype=jnp.result_type(float))
-    _check_ready(state, phase, p)
-    if p == 2 and config.membership is not None and state.model.width is None:
+    if (config.membership is not None) != state.membership:
         msg = (
-            "config.membership is set but the state has no WidthNet: "
-            "initialise it with the same config."
+            "config.membership differs from the one the state was initialised "
+            "with: initialise the state with the same config."
         )
         raise ValueError(msg)
+    if n == 0:
+        # Nothing to train, but the inputs are checked as a phase of one epoch would:
+        # `train_autoencoder` runs empty phases too.
+        _build_phase(
+            state,
+            all_ws,
+            ordering_indices,
+            config,
+            p,
+            chord=chord,
+            weights=weights,
+            position_errors=position_errors,
+            velocity_errors=velocity_errors,
+        )
+        return state, jnp.zeros((0,), dtype=jnp.result_type(float))
+    _check_ready(state, phase, p)
 
     trainer, data, mask, carry, cfg, normalizer = _build_phase(
         state,
