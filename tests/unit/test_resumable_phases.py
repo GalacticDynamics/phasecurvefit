@@ -354,6 +354,7 @@ def test_the_structure_of_the_state_does_not_change(variant):
 def test_the_plan_is_static_and_planned_holds_its_counts():
     state = _init("plain")
     assert state.plan == _setup("plain").cfg.plan
+    assert not any(isinstance(x, pcf.nn.Plan) for x in jax.tree.leaves(state))
     assert state.planned.tolist() == [TOTAL, TOTAL, TOTAL]
     assert state.done.tolist() == [0, 0, 0]
 
@@ -520,9 +521,41 @@ def test_init_needs_a_path_autoencoder():
 
 def test_a_membership_fit_needs_a_state_made_with_it():
     s = _setup("membership")
-    state = _before("plain", "joint")
-    with pytest.raises(ValueError, match="has no WidthNet"):
-        _run(s, state, "joint", 1)
+    with pytest.raises(ValueError, match="differs from the one the state"):
+        _run(s, _before("plain", "joint"), "joint", 1)
+
+
+def test_a_state_made_with_membership_needs_a_config_with_it():
+    plain = _setup("plain")
+    with pytest.raises(ValueError, match="differs from the one the state"):
+        _run(plain, _before("membership", "joint"), "joint", 1)
+
+
+def test_a_state_made_with_a_width_net_but_no_membership_config_is_refused():
+    """The width net alone does not say how the state was made: the flag does."""
+    s = _setup("membership")
+    width = s.cfg.membership.make_width_net(key=jr.key(5))
+    model = eqx.tree_at(lambda m: m.width, s.model, width, is_leaf=lambda x: x is None)
+    cfg = dataclasses.replace(s.cfg, membership=None)
+    state = pcf.nn.init_train_state(model, s.ws, config=cfg, key=jr.key(1))
+    with pytest.raises(ValueError, match="differs from the one the state"):
+        _run(s, state, "encoder", 1)
+
+
+def test_an_empty_phase_still_checks_its_inputs():
+    """As in v0.5, velocity errors without a phase-space decoder are refused."""
+    s = _setup("plain")
+    err = jnp.full((*s.ws.shape[:1], s.ws.shape[1] // 2), 0.1)
+    with pytest.raises(ValueError, match="need a phase-space decoder"):
+        pcf.nn.run_phase(
+            _before("plain", "joint"),
+            s.ws,
+            s.idx,
+            config=s.cfg,
+            phase="joint",
+            num_epochs=0,
+            velocity_errors=err,
+        )
 
 
 def test_init_keeps_a_width_net_the_model_already_has():
