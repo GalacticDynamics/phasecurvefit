@@ -10,15 +10,11 @@ import equinox as eqx
 
 
 def _as_count(n: Any, /) -> int:
-    """Return ``n`` as a Python int; numpy integers pass, floats and bools do not."""
-    if isinstance(n, bool):
-        msg = f"an epoch count must be an int, got {n!r}."
-        raise TypeError(msg)
-    try:
-        return operator.index(n)
-    except TypeError:
-        msg = f"an epoch count must be a non-negative int, got {n!r}."
-        raise ValueError(msg) from None
+    """Return ``n`` as a Python int, as jaxmore does: ``operator.index``.
+
+    Numpy integers and bools pass; a float raises `TypeError`, as in v0.5.
+    """
+    return operator.index(n)
 
 
 class Plan(eqx.Module):
