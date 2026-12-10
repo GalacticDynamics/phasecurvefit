@@ -26,6 +26,7 @@ import phasecurvefit as pcf
 from phasecurvefit._src.nn.autoencoder import (
     PathAutoencoderTrainer,
     _joint_filter_spec,
+    train_ordering_and_track_net,
 )
 
 N = 32
@@ -422,6 +423,23 @@ def test_width_stays_at_the_start_when_the_joint_plan_is_one_epoch_or_none():
             state, _ = _run(s, state, phase, TOTAL)
         state, _ = _run(s, state, "joint", 3)
         assert bool(state.model.width.sigma_max == start)
+
+
+def test_the_one_shot_joint_phase_keeps_a_width_net_the_model_has():
+    """`train_ordering_and_track_net` trains a given width net and ends at `stop`."""
+    s = _setup("membership")
+    _, stop = s.cfg.membership.sigma_ceiling
+    width = s.cfg.membership.make_width_net(key=jr.key(5))
+    model = eqx.tree_at(lambda m: m.width, s.model, width, is_leaf=lambda x: x is None)
+    trained, _, _ = train_ordering_and_track_net(
+        model,
+        s.ws,
+        mask=jnp.ones(N, dtype=bool),
+        config=s.cfg.autoencoder_config(),
+        key=jr.key(1),
+    )
+    assert trained.width is not None
+    assert bool(trained.width.sigma_max == stop)
 
 
 def test_width_reports_the_ceiling_training_reached():
