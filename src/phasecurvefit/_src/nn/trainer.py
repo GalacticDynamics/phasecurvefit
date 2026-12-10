@@ -32,11 +32,12 @@ from typing import Any
 
 import equinox as eqx
 import jax
+import jax.numpy as jnp
 import jax.random as jr
 import optax
 from jaxtyping import Array, Bool, PRNGKeyArray
 
-from jaxmore.nn import AbstractScanNNTrainer
+from jaxmore.nn import AbstractScanNNTrainer, EpochWindow
 
 # Carry threaded through the epoch/batch scans. The model is the *combined*
 # model; `pack_carry_state` splits it before it reaches `jax.lax.scan`.
@@ -170,19 +171,31 @@ class EqxScanTrainer(AbstractScanNNTrainer):
             batch_size=config.batch_size,
             key=key_run,
             show_pbar=_resolve_pbar(config.show_pbar, (data, key)),
+            # A window of arrays, as `train_state.run_phase` passes it, so the
+            # epoch keys and schedules are the same function of (done, planned)
+            # here as in a run in pieces.
+            window=EpochWindow(jnp.asarray(0), jnp.asarray(config.n_epochs)),
             # Reuse the compiled training loop across calls; jaxmore's default is eager.
             jit=True,
         )
         return model, opt_state, epoch_losses
 
     def prepare_step_kw(
-        self, /, *, epoch_idx: Array, num_epochs: int, epoch_key: PRNGKeyArray
+        self,
+        /,
+        *,
+        epoch_idx: Array,
+        num_epochs: int,
+        epoch_key: PRNGKeyArray,
+        **kw: Any,
     ) -> Mapping[str, Any]:
         """Pass `filter_spec` to `make_step`: one source of truth for the split.
 
-        Subclasses that add per-epoch kwargs must merge in ``super()``'s.
+        Subclasses that add per-epoch kwargs must merge in ``super()``'s. ``kw``
+        holds ``total_epochs``, the length of the whole training, when the run
+        has an `EpochWindow`; schedules read it there.
         """
-        del epoch_idx, num_epochs, epoch_key
+        del epoch_idx, num_epochs, epoch_key, kw
         return {"filter_spec": self.filter_spec}
 
     def pack_carry_state(

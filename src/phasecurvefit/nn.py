@@ -51,6 +51,11 @@ __all__: tuple[str, ...] = (
     "train_ordering_net",
     "TrainingConfig",
     "OrderingTrainingConfig",
+    # Resumable training
+    "Plan",
+    "TrainState",
+    "init_train_state",
+    "run_phase",
     # Membership / outlier rejection (Hogg, Bovy & Lang 2010, sec. 3)
     "MixtureMembershipConfig",
     "WidthNet",
@@ -105,5 +110,7 @@ from ._src.nn.phase_space_track_net import (
     AbstractPhaseSpaceTrackNet,
     PhaseSpaceTrackNet,
 )
+from ._src.nn.plan import Plan
 from ._src.nn.result import AutoencoderResult, fill_ordering_gaps
 from ._src.nn.track_net import AbstractTrackNet, FourierTrackNet, TrackNet
+from ._src.nn.train_state import TrainState, init_train_state, run_phase

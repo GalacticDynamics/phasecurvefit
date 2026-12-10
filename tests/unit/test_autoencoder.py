@@ -9,12 +9,12 @@ import pytest
 from jaxtyping import PRNGKeyArray
 
 import phasecurvefit as pcf
-from phasecurvefit._src.nn import autoencoder as ae_mod
+from phasecurvefit._src.nn import autoencoder as ae_mod, train_state as ts_mod
 from phasecurvefit._src.nn.autoencoder import (
     compute_decoder_loss,
     train_ordering_and_track_net,
 )
-from phasecurvefit._src.nn.track_net import train_track_net
+from phasecurvefit._src.nn.track_net import _track_problem
 
 
 class TestOrderingNet:
@@ -1623,11 +1623,12 @@ class TestPartialOrderingMask:
             return out
 
         def spy_track(*args, **kw):
-            seen["mask"] = kw["mask"]
-            return train_track_net(*args, **kw)
+            seen["mask"] = args[3]  # (model, gamma, qs_mean, mask, config)
+            return _track_problem(*args, **kw)
 
         monkeypatch.setattr(ae_mod, "_encode_all", spy_encode)
-        monkeypatch.setattr(ae_mod, "train_track_net", spy_track)
+        monkeypatch.setattr(ts_mod, "_encode_all", spy_encode)
+        monkeypatch.setattr(ts_mod, "_track_problem", spy_track)
         cfg = pcf.nn.TrainingConfig(
             n_epochs_encoder=2, n_epochs_decoder=2, n_epochs_both=2, show_pbar=False
         )

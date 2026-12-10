@@ -20,7 +20,7 @@ import jax.tree as jtu
 import optax
 import plum
 import quax
-from jaxtyping import Array, Bool, Float, Int, Key, PRNGKeyArray, PyTree
+from jaxtyping import Array, Bool, Float, Int, PRNGKeyArray, PyTree
 
 from jaxmore.nn import masked_mean
 
@@ -31,6 +31,7 @@ from .membership import (
     MixtureMembershipConfig,
     WidthNet,
     _log_foreground_density_obs,
+    _schedule_fraction,
     membership_rampup,
     membership_responsibility,
     mixture_membership_loss,
@@ -42,22 +43,20 @@ from .order_net import (
     OrderingNet,
     OrderingTrainingConfig,
     _cumulative_weight_gamma,
-    train_ordering_net,
 )
 from .phase_space_loss import (
     _phase_space_sample_terms,
     _phase_space_train_kw,
-    _warn_default_weights_with_coupling,
 )
 from .phase_space_track_net import AbstractPhaseSpaceTrackNet
-from .physical import PhysicalScales, physical_scales
+from .physical import PhysicalScales
+from .plan import Plan
 from .result import AutoencoderResult, _encode_to_result
 from .track_net import (
     AbstractTrackNet,
     TrackNet,
     TrackTrainingConfig,
     decoder_loss,
-    train_track_net,
 )
 from .trainer import EqxScanTrainer, PhaseConfig, eqx_step
 from phasecurvefit._src.checks import (
@@ -359,6 +358,15 @@ class TrainingConfig:
     def n_epochs(self) -> int:
         """Return the total number of epochs."""
         return self.n_epochs_encoder + self.n_epochs_decoder + self.n_epochs_both
+
+    @property
+    def plan(self) -> Plan:
+        """The epoch counts as a `Plan`, for `init_train_state`."""
+        return Plan(
+            encoder=self.n_epochs_encoder,
+            decoder=self.n_epochs_decoder,
+            joint=self.n_epochs_both,
+        )
 
     def encoderonly_config(self) -> OrderingTrainingConfig:
         """Construct the OrderingNet config."""
@@ -1094,33 +1102,47 @@ class PathAutoencoderTrainer(EqxScanTrainer):
     """Warm-up fraction of a phase-space decoder's coupling, or None (no ramp)."""
 
     def prepare_step_kw(
-        self, /, *, epoch_idx: Int[Array, ""], num_epochs: int, epoch_key: PRNGKeyArray
+        self,
+        /,
+        *,
+        epoch_idx: Int[Array, ""],
+        num_epochs: int,
+        epoch_key: PRNGKeyArray,
+        **kw: Any,
     ) -> Mapping[str, Any]:
-        r"""Compute this epoch's schedules: $\lambda_p$, and the mixture ramps."""
-        kw: dict[str, Any] = dict(
+        r"""Compute this epoch's schedules: $\lambda_p$, and the mixture ramps.
+
+        Every schedule is a clipped function of ``(epoch_idx, total_epochs)``:
+        the global epoch and the planned length of the whole phase, which a run
+        in pieces takes from its `EpochWindow`. Without a window ``total_epochs``
+        is this call's ``num_epochs``.
+        """
+        total = kw.get("total_epochs", num_epochs)
+        out: dict[str, Any] = dict(
             super().prepare_step_kw(
-                epoch_idx=epoch_idx, num_epochs=num_epochs, epoch_key=epoch_key
+                epoch_idx=epoch_idx,
+                num_epochs=num_epochs,
+                epoch_key=epoch_key,
+                **kw,
             )
         )
         lambda_p_min, lambda_p_max = self.lambda_p_range
-        frac = epoch_idx / (num_epochs - 1) if num_epochs > 1 else 0.0
-        kw["lambda_p"] = lambda_p_min + (lambda_p_max - lambda_p_min) * frac
+        frac = _schedule_fraction(epoch_idx, total)
+        out["lambda_p"] = lambda_p_min + (lambda_p_max - lambda_p_min) * frac
 
         if self.membership is not None:
             start, stop = self.membership.sigma_ceiling
-            kw["sigma_ceil"] = sigma_ceiling(
-                epoch_idx, num_epochs, start=start, stop=stop
-            )
-            kw["rampup"] = membership_rampup(
-                epoch_idx, num_epochs, warmup_frac=self.membership.warmup_frac
+            out["sigma_ceil"] = sigma_ceiling(epoch_idx, total, start=start, stop=stop)
+            out["rampup"] = membership_rampup(
+                epoch_idx, total, warmup_frac=self.membership.warmup_frac
             )
 
         if self.coupling_warmup_frac is not None:
-            kw["coupling_rampup"] = membership_rampup(
-                epoch_idx, num_epochs, warmup_frac=self.coupling_warmup_frac
+            out["coupling_rampup"] = membership_rampup(
+                epoch_idx, total, warmup_frac=self.coupling_warmup_frac
             )
 
-        return kw
+        return out
 
 
 def _resolve_position_errors(
@@ -1244,14 +1266,132 @@ def train_ordering_and_track_net(
         Training loss per epoch.
 
     """
-    # Uniform weights unless inverse-density weighting is requested. The key is
-    # split either way, so seeded runs draw the same data as before.
+    # The key is split either way, so seeded runs draw the same data as before.
     key, subkey = jr.split(key)
+    # Mixture-model membership is opt-in. When enabled the model must carry a
+    # `WidthNet`, and the background density is fixed once, from the field.
+    membership = config.membership
+    log_bg_density = jnp.zeros((), dtype=all_ws.dtype)
+    if membership is not None:
+        if model.width is None:
+            key, wkey = jr.split(key)
+            model = eqx.tree_at(
+                lambda m: m.width,
+                model,
+                membership.make_width_net(key=wkey),
+                is_leaf=lambda x: x is None,
+            )
+        log_bg_density = _log_bg_density(membership, all_ws)
+    trainer, data, padded_mask, _, normalizer = _joint_problem(
+        model,
+        model.encoder,
+        all_ws,
+        mask,
+        config,
+        weights=weights,
+        position_errors=position_errors,
+        velocity_errors=velocity_errors,
+        log_bg_density=log_bg_density,
+        density_key=subkey,
+    )
+    model = eqx.tree_at(lambda m: m.normalizer, model, None)
+    model, opt_state, epoch_losses = trainer.fit(
+        model, data, padded_mask, config, key=key
+    )
+    model = eqx.tree_at(
+        lambda m: m.normalizer, model, normalizer, is_leaf=lambda x: x is None
+    )
+
+    if membership is not None:
+        # Keep the width training ended with: above the ceiling the width net gets
+        # no gradient, so its raw output can be wider than any width the fit
+        # used, and `posterior_membership` must not see that.
+        model = _with_final_sigma_max(
+            model, membership, config.n_epochs, config.n_epochs
+        )
+
+    return model, opt_state, epoch_losses
+
+
+def _log_bg_density(membership: MixtureMembershipConfig, all_ws: Array, /) -> FSz0:
+    """Return the log membership background, as a 0-d array in the data's dtype."""
+    D = all_ws.shape[1] // 2
+    density = membership.resolve_background_density(all_ws[:, :D])
+    return jnp.log(jnp.asarray(density, dtype=all_ws.dtype))
+
+
+def _joint_filter_spec(
+    model: PathAutoencoder,
+    membership: MixtureMembershipConfig | None,
+    freeze: bool | None,  # noqa: FBT001
+    /,
+) -> PyTree:
+    """Which leaves of the (normalizer-free) model the joint phase trains.
+
+    ``freeze=None`` freezes the encoder exactly when ``membership`` is set. The
+    width's ``sigma_max`` is never trained: it is a cap that the loss ignores
+    (training passes the ceiling instead), and an infinite one would turn the
+    optimizer's weight decay into NaN.
+    """
+    if freeze is None:
+        freeze = membership is not None
+    spec = jtu.map(eqx.is_array, model)
+    if freeze:
+        # True for arrays, but one False in place of each frozen subtree (a
+        # prefix tree), so that those receive no gradient updates in this phase.
+        # With membership, gamma comes from the trunk and gamma head, which stay
+        # frozen. The membership head keeps training on the frozen features, so
+        # the prior can still learn from the residual which samples to reject.
+        spec = eqx.tree_at(
+            lambda m: (
+                (m.encoder,)
+                if membership is None
+                else (m.encoder.mlp, m.encoder.gamma_head)
+            ),
+            spec,
+            replace_fn=lambda _: False,
+        )
+    if model.width is not None and model.width.sigma_max is not None:
+        spec = eqx.tree_at(
+            lambda m: m.width.sigma_max, spec, replace_fn=lambda _: False
+        )
+    return spec
+
+
+def _joint_problem(
+    model: PathAutoencoder,
+    encoder: OrderingNet,
+    all_ws: Float[Array, "N TwoF"],
+    mask: Bool[Array, " N"],
+    config: EncoderDecoderTrainingConfig,
+    /,
+    *,
+    weights: Float[Array, " N"] | None,
+    position_errors: Float[Array, "N D"] | None,
+    velocity_errors: Float[Array, "N D"] | None,
+    log_bg_density: FSz0,
+    density_key: PRNGKeyArray,
+) -> tuple[
+    "PathAutoencoderTrainer",
+    tuple[Array, ...],
+    Bool[Array, " M"],
+    PyTree,
+    AbstractNormalizer,
+]:
+    """Build the joint phase: trainer, padded epoch data and mask, filter spec.
+
+    A pure function of the data and ``encoder``, the encoder the phase starts
+    from (it only sets the optional density weights), so each piece of a
+    training run in pieces rebuilds the same problem. ``model`` supplies the
+    structure and the normalizer; the caller strips the normalizer before the
+    loop and puts the returned one back after it.
+    """
+    # Uniform weights unless inverse-density weighting is requested.
     if config.weight_by_density:
         kde_kw = config.weight_by_density
         kde_kw = kde_kw if isinstance(kde_kw, Mapping) else {}
         # User-supplied KDE options (e.g. ``bandwidth``), checked by compute_weights.
-        density_w = compute_weights(model.encoder, all_ws, key=subkey, **kde_kw)  # type: ignore[arg-type]
+        density_w = compute_weights(encoder, all_ws, key=density_key, **kde_kw)  # type: ignore[arg-type]
     else:
         density_w = jnp.ones(all_ws.shape[0], dtype=all_ws.dtype)
     if weights is None:
@@ -1266,8 +1406,9 @@ def train_ordering_and_track_net(
             masked_mean(density_w, mask) / jnp.where(c_mean > 0, c_mean, 1.0)
         )
 
+    membership = config.membership
     position_errors = _resolve_position_errors(
-        position_errors, all_ws, mask, mixture=config.membership is not None
+        position_errors, all_ws, mask, mixture=membership is not None
     )
     if velocity_errors is not None:
         if not isinstance(model.decoder, AbstractPhaseSpaceTrackNet):
@@ -1278,28 +1419,10 @@ def train_ordering_and_track_net(
             raise ValueError(msg)
         velocity_errors = jnp.asarray(velocity_errors).astype(all_ws.dtype)
 
-    # Mixture-model membership is opt-in. When enabled the model must carry a
-    # `WidthNet`, and the background density is fixed once, from the
-    # field.  This must happen *before* `filter_spec` is built, since a
-    # boolean-pytree filter has to match the model's structure exactly.
-    membership = config.membership
-    log_bg_density: FSz0 | float = 0.0
-    if membership is not None:
-        if model.width is None:
-            key, wkey = jr.split(key)
-            model = eqx.tree_at(
-                lambda m: m.width,
-                model,
-                membership.make_width_net(key=wkey),
-                is_leaf=lambda x: x is None,
-            )
-        D = all_ws.shape[1] // 2
-        log_bg_density = jnp.log(membership.resolve_background_density(all_ws[:, :D]))
-
     # A phase-space decoder also fits velocities and, with a coupling, measures
     # angles in physical directions. Those need the normalizer's scales, read
-    # here because the normalizer is removed below. q-only decoders get none of
-    # these keywords, so their training step is unchanged.
+    # here because the normalizer is removed from the model for the loop. q-only
+    # decoders get none of these keywords, so their training step is unchanged.
     step_kw, trainer_kw = _phase_space_train_kw(
         model.decoder, model.normalizer, all_ws.shape[1] // 2, config.lambda_v
     )
@@ -1310,35 +1433,8 @@ def train_ordering_and_track_net(
     # built from the normalizer; the normalizer itself is put back afterwards.
     normalizer = model.normalizer
     frame = _PhysicalFrame.from_normalizer(normalizer)
-    model = eqx.tree_at(lambda m: m.normalizer, model, None)
-
-    # Model surgery: decide which parts of the model are trainable.
-    # ``None`` means: freeze when fitting the mixture (see the config field).
-    freeze = config.freeze_encoder
-    if freeze is None:
-        freeze = membership is not None
-    if freeze:
-        # True for arrays, but one False in place of each frozen subtree (a
-        # prefix tree), so that those receive no gradient updates in this phase.
-        # With membership, gamma comes from the trunk and gamma head, which stay
-        # frozen. The membership head keeps training on the frozen features, so
-        # the prior can still learn from the residual which samples to reject.
-        filter_spec = eqx.tree_at(
-            lambda m: (
-                (m.encoder,)
-                if membership is None
-                else (m.encoder.mlp, m.encoder.gamma_head)
-            ),
-            jtu.map(eqx.is_array, model),
-            replace_fn=lambda _: False,
-        )
-    else:
-        filter_spec = eqx.is_array
-
-    # ----------------------------------------
-    # Train
-
-    optimizer = config.optimizer
+    bare = eqx.tree_at(lambda m: m.normalizer, model, None)
+    filter_spec = _joint_filter_spec(bare, membership, config.freeze_encoder)
 
     # Preserve the original ``pad_value=1``; see `_pad_to_multiple`.
     padded_mask, padded_data = _pad_to_multiple(
@@ -1359,7 +1455,7 @@ def train_ordering_and_track_net(
                 if velocity_errors is None
                 else _decoder_loss_with_velocity_errors
             ),
-            optimizer=optimizer,
+            optimizer=config.optimizer,
             lambda_q=config.lambda_q,
             member_threshold=config.member_threshold,
             membership=membership,
@@ -1373,30 +1469,7 @@ def train_ordering_and_track_net(
         membership=membership,
         **trainer_kw,
     )
-    model, opt_state, epoch_losses = trainer.fit(
-        model,
-        padded_data,
-        padded_mask,
-        config,
-        key=key,
-    )
-    model = eqx.tree_at(
-        lambda m: m.normalizer, model, normalizer, is_leaf=lambda x: x is None
-    )
-
-    if membership is not None:
-        # Keep the width training ended with. Above the ceiling the width net
-        # gets no gradient, so its raw output can be wider than any width the
-        # fit used; `posterior_membership` must not see that.
-        # That is the last value of `sigma_ceiling`: ``stop``, or ``start`` for a
-        # single epoch. It is stored as a static float, so it must not be a traced
-        # value, which an evaluation of `sigma_ceiling` would be under ``jit``.
-        start, stop = membership.sigma_ceiling
-        final = start if config.n_epochs <= 1 else stop
-        width = cast("WidthNet", model.width)
-        model = eqx.tree_at(lambda m: m.width, model, _with_sigma_max(width, final))
-
-    return model, opt_state, epoch_losses
+    return trainer, padded_data, padded_mask, filter_spec, normalizer
 
 
 @eqx.filter_jit
@@ -1407,16 +1480,131 @@ def _encode_all(
     return jax.vmap(encoder, in_axes=(0, None))(ws, key)
 
 
-def _with_sigma_max(width: WidthNet, sigma_max: float, /) -> WidthNet:
-    """Return `width` with the same weights and a new static ``sigma_max``."""
-    fresh = WidthNet(
-        width.width_size,
-        width.depth,
-        sigma_min=width.sigma_min,
-        sigma_max=sigma_max,
-        key=jr.key(0),
+def _with_final_sigma_max(
+    model: PathAutoencoder,
+    membership: MixtureMembershipConfig,
+    done: int | Int[Array, ""],
+    planned: int | Int[Array, ""],
+    /,
+) -> PathAutoencoder:
+    """Set the width's ``sigma_max`` to the last `sigma_ceiling` the fit used.
+
+    That is the width a fit that has run ``done`` epochs of a ``planned`` schedule
+    ended with. Both may be traced.
+    """
+    start, stop = membership.sigma_ceiling
+    last = jnp.maximum(jnp.asarray(done) - 1, 0)
+    width = cast("WidthNet", model.width)
+    ceiling = sigma_ceiling(last, planned, start=start, stop=stop)
+    # The ends are exact: `start` for one epoch or none, and for a plan of one epoch
+    # or none (the schedule never leaves `start`); `stop` once a longer plan is done.
+    ceiling = jnp.where(
+        (jnp.asarray(done) <= 1) | (jnp.asarray(planned) <= 1),
+        start,
+        jnp.where(jnp.asarray(done) >= planned, stop, ceiling),
     )
-    return eqx.tree_at(lambda w: w.mlp, fresh, width.mlp)
+    # Keep the width's own float type (the ceiling is float64 under x64).
+    ceiling = ceiling.astype(width.mlp.layers[-1].weight.dtype)
+    width = eqx.tree_at(
+        lambda w: w.sigma_max, width, ceiling, is_leaf=lambda x: x is None
+    )
+    return eqx.tree_at(lambda m: m.width, model, width)
+
+
+def _decoder_targets(
+    encoder: OrderingNet,
+    all_ws: Float[Array, "N TwoF"],
+    ordering_indices: Int[Array, " N"],
+    weights: Float[Array, " N"] | None,
+    /,
+    *,
+    member_threshold: float,
+    is_phase_space: bool,
+    encode_key: PRNGKeyArray,
+    mean_key: PRNGKeyArray,
+) -> tuple[
+    Float[Array, " N"],
+    Float[Array, "N D"],
+    Float[Array, "N D"] | None,
+    Bool[Array, " N"],
+    Bool[Array, " N"],
+]:
+    """Build the decoder phase's targets from the encoder the first phase ended with.
+
+    Returns ``(gamma_ord, mean_qs, mean_ps, decoder_mask, is_member)``:
+    the ordering's own gamma of each tracer, the running-mean positions (and
+    velocities, for a phase-space decoder) the decoder fits there, the tracers
+    that train it, and the encoder's membership of every tracer. The encoder is
+    not trained in the decoder phase, so every piece of it, and the joint phase,
+    gets the same targets.
+    """
+    # Use the trained encoder to compute membership for all samples.
+    # TODO: add an optional exclusion for the progenitor
+    _, prob = _encode_all(encoder, all_ws, encode_key)
+    is_member = prob > member_threshold
+
+    # Denoise the decoder target over the ORDERING coordinate, not the (locally
+    # noisy) encoder gamma. The encoder gamma is globally monotone but jittery
+    # at the running-mean window scale, so a window in encoder-gamma averages
+    # spatially-scattered points and blurs the target off the track. The
+    # ordering gamma (rank along the walk) is exact, so its running mean is a
+    # clean centerline. The decoder is therefore trained in the ordering's own
+    # gamma; at inference the encoder maps points into (approximately) that same
+    # coordinate.
+    gmin, gmax = encoder.gamma_range
+    visited = ordering_indices >= 0
+    n_vis = jnp.sum(visited)
+    n_obs = ordering_indices.shape[0]
+    # Visited tracers go to the front, in visit order; the tail is padding that
+    # `in_order` hides. Nothing is boolean-indexed, so shapes are static and this
+    # is the same code eager or traced (as in `train_ordering_net`).
+    front = jnp.argsort(~visited, stable=True)
+    sel = ordering_indices[front]  # point indices in visit order; -1 on padding
+    in_order = jnp.arange(n_obs) < n_vis
+    gamma_ord = jnp.full(ordering_indices.shape, gmin, dtype=prob.dtype)
+    if weights is None:
+        # == linspace(gmin, gmax, n_vis) on the visited rows, clamped on padding.
+        frac = jnp.minimum(
+            jnp.arange(n_obs, dtype=prob.dtype) / jnp.maximum(n_vis - 1, 1), 1.0
+        )
+        gamma_seq = gmin + (gmax - gmin) * frac
+    else:
+        # In the data's dtype, so float64 weights don't upcast float32 training.
+        weights = check_weights(weights, all_ws.shape[0], all_ws.dtype)
+        w_seq = jnp.where(in_order, weights[sel], 0.0)
+        gamma_seq = _cumulative_weight_gamma(w_seq, (gmin, gmax), n_vis)
+    # Padding rows are sent out of range and dropped.
+    gamma_ord = gamma_ord.at[jnp.where(in_order, sel, n_obs)].set(
+        gamma_seq.astype(prob.dtype), mode="drop"
+    )
+    # Only ordered members train the decoder; unvisited tracers are gaps to fill.
+    # `visited` is per ordering slot and `is_member` per tracer, so the tracers the
+    # slots name are scattered into a per-tracer mask; ANDing the two would agree
+    # only on a full ordering.
+    is_ordered = _visited_mask(ordering_indices)
+    decoder_mask = is_member & is_ordered
+
+    D = all_ws.shape[1] // 2
+    all_qs = all_ws[:, :D]
+    mean_fn = RunningMeanDecoder(
+        window_size=0.05,
+        gamma_train=gamma_ord,
+        positions_train=all_qs,
+        member_train=decoder_mask,
+        weights_train=weights,
+        velocities_train=all_ws[:, D:] if is_phase_space else None,
+    )
+    mean_ps = None
+    if is_phase_space:
+        # One pass gives both running means (each pass is O(N^2)).
+        mean_qs, mean_ps = jax.vmap(mean_fn.phase_space, (0, None))(gamma_ord, mean_key)
+        mean_ps = jnp.where(decoder_mask[:, None], mean_ps, 0.0)
+    else:
+        mean_qs = jax.vmap(mean_fn, (0, None))(gamma_ord, mean_key)
+    # Masked-out points can have empty windows (NaN targets). They don't enter
+    # the loss, but NaN * 0 is still NaN, so zero them explicitly.
+    mean_qs = jnp.where(decoder_mask[:, None], mean_qs, 0.0)
+    return gamma_ord, mean_qs, mean_ps, decoder_mask, is_member
 
 
 # ===================================================================
@@ -1506,7 +1694,8 @@ def train_autoencoder(
         Complete training configuration for all three phases.
         If `None` (default), uses default configuration.
     key : PRNGKeyArray
-        Random key for training (split internally for each phase).
+        Random key for training. Phase ``p`` and epoch ``e`` use
+        ``fold_in(fold_in(key, p), e)``.
 
     Returns
     -------
@@ -1523,12 +1712,6 @@ def train_autoencoder(
     # Build default config if none provided
     if config is None:
         config = TrainingConfig()
-    _warn_default_weights_with_coupling(model.decoder, config.lambda_q, config.lambda_v)
-    if isinstance(model.decoder, AbstractPhaseSpaceTrackNet):
-        # Fail now, not after the first two phases, if the velocity keys are
-        # in a different order from the position keys.
-        physical_scales(model.normalizer, all_ws.shape[1] // 2)
-
     if position_errors is not None:
         position_errors = _check_error_array(
             position_errors, (all_ws.shape[0], all_ws.shape[1] // 2)
@@ -1540,139 +1723,39 @@ def train_autoencoder(
             "velocity_errors",
         )
 
-    # Split the keys
-    keys: Key[Array, " 5"] = jr.split(key, 5)
+    # The phases are `run_phase`'s: a state that runs each to its plan in turn.
+    # Imported here: `train_state` builds on this module.
+    from .train_state import _joint_opt, init_train_state, run_phase  # noqa: PLC0415
 
-    # ===========================================
-    # Train Encoder
-
-    # Extract the configuration from the total config
-    config_encoder = config.encoderonly_config()
-
-    # Train the encoder
-    encoder, encoder_opt_state, encoder_losses = train_ordering_net(
-        model.encoder,
-        all_ws,
-        ordering_indices,
-        config=config_encoder,
-        chord=chord,
-        weights=weights,
-        key=keys[0],
-    )
-
-    # Model surgery: put the updated encoder back into the model
-    model = eqx.tree_at(lambda m: m.encoder, model, encoder)
-
-    # ===========================================
-    # Train Decoder on the running mean
-
-    # Use the trained encoder to compute membership for all samples.
-    # TODO: add an optional exclusion for the progenitor
-    _, prob = _encode_all(model.encoder, all_ws, keys[1])
-    is_member = prob > config.member_threshold
-
-    # Denoise the decoder target over the ORDERING coordinate, not the (locally
-    # noisy) encoder gamma. The encoder gamma is globally monotone but jittery
-    # at the running-mean window scale, so a window in encoder-gamma averages
-    # spatially-scattered points and blurs the target off the track. The
-    # ordering gamma (rank along the walk) is exact, so its running mean is a
-    # clean centerline. The decoder is therefore trained in the ordering's own
-    # gamma; at inference the encoder maps points into (approximately) that same
-    # coordinate.
-    gmin, gmax = model.encoder.gamma_range
-    visited = ordering_indices >= 0
-    n_vis = jnp.sum(visited)
-    n_obs = ordering_indices.shape[0]
-    # Visited tracers go to the front, in visit order; the tail is padding that
-    # `in_order` hides. Nothing is boolean-indexed, so shapes are static and this
-    # is the same code eager or traced (as in `train_ordering_net`).
-    front = jnp.argsort(~visited, stable=True)
-    sel = ordering_indices[front]  # point indices in visit order; -1 on padding
-    in_order = jnp.arange(n_obs) < n_vis
-    gamma_ord = jnp.full(ordering_indices.shape, gmin, dtype=prob.dtype)
-    if weights is None:
-        # == linspace(gmin, gmax, n_vis) on the visited rows, clamped on padding.
-        frac = jnp.minimum(
-            jnp.arange(n_obs, dtype=prob.dtype) / jnp.maximum(n_vis - 1, 1), 1.0
+    plan = config.plan
+    state = init_train_state(model, all_ws, config=config, plan=plan, key=key)
+    losses_by_phase = []
+    for phase, n in zip(("encoder", "decoder", "joint"), plan.counts, strict=True):
+        state, phase_losses = run_phase(
+            state,
+            all_ws,
+            ordering_indices,
+            config=config,
+            phase=phase,
+            num_epochs=n,
+            chord=chord,
+            weights=weights,
+            position_errors=position_errors,
+            velocity_errors=velocity_errors,
         )
-        gamma_seq = gmin + (gmax - gmin) * frac
-    else:
-        # In the data's dtype, so float64 weights don't upcast float32 training.
-        weights = check_weights(weights, all_ws.shape[0], all_ws.dtype)
-        w_seq = jnp.where(in_order, weights[sel], 0.0)
-        gamma_seq = _cumulative_weight_gamma(w_seq, (gmin, gmax), n_vis)
-    # Padding rows are sent out of range and dropped.
-    gamma_ord = gamma_ord.at[jnp.where(in_order, sel, n_obs)].set(
-        gamma_seq.astype(prob.dtype), mode="drop"
-    )
-    # Only ordered members train the decoder; unvisited tracers are gaps to fill.
-    # `visited` is per ordering slot and `is_member` per tracer, so the tracers the
-    # slots name are scattered into a per-tracer mask; ANDing the two would agree
-    # only on a full ordering.
-    is_ordered = _visited_mask(ordering_indices)
-    decoder_mask = is_member & is_ordered
-
-    D = all_ws.shape[1] // 2
-    all_qs = all_ws[:, :D]
-    is_phase_space = isinstance(model.decoder, AbstractPhaseSpaceTrackNet)
-    mean_fn = RunningMeanDecoder(
-        window_size=0.05,
-        gamma_train=gamma_ord,
-        positions_train=all_qs,
-        member_train=decoder_mask,
-        weights_train=weights,
-        velocities_train=all_ws[:, D:] if is_phase_space else None,
-    )
-    mean_ps = None
-    if is_phase_space:
-        # One pass gives both running means (each pass is O(N^2)).
-        mean_qs, mean_ps = jax.vmap(mean_fn.phase_space, (0, None))(gamma_ord, keys[2])
-        mean_ps = jnp.where(decoder_mask[:, None], mean_ps, 0.0)
-    else:
-        mean_qs = jax.vmap(mean_fn, (0, None))(gamma_ord, keys[2])
-    # Masked-out points can have empty windows (NaN targets). They don't enter
-    # the loss, but NaN * 0 is still NaN, so zero them explicitly.
-    mean_qs = jnp.where(decoder_mask[:, None], mean_qs, 0.0)
-
-    # Train the decoder to reconstruct the running-mean positions from gamma.
-    config_decoder = config.decoderonly_config()
-    decoder, decoder_opt_state, decoder_losses = train_track_net(
-        model.decoder,
-        gamma=gamma_ord,
-        qs_mean=mean_qs,
-        mask=decoder_mask,
-        config=config_decoder,
-        weights=weights,
-        ps_mean=mean_ps,
-        key=keys[3],
-    )
-
-    # Model surgery: put the updated decoder back into the model
-    model = eqx.tree_at(lambda m: m.decoder, model, decoder)
-
-    # ===========================================
-    # Train Encoder & Decoder together
-
-    model, autoencoder_opt_state, autoencoder_losses = train_ordering_and_track_net(
-        model,
-        all_ws,
-        mask=is_member,
-        config=config.autoencoder_config(),
-        weights=weights,
-        position_errors=position_errors,
-        velocity_errors=velocity_errors,
-        key=keys[4],
-    )
+        losses_by_phase.append(phase_losses)
+    if plan.joint == 0:
+        # No joint epoch ran, so its optimizer state is the one of the trained model.
+        state = eqx.tree_at(
+            lambda s: s.opt, state, (*state.opt[:2], _joint_opt(state, config))
+        )
+    model = state.model
 
     # ===========================================
     # Return
 
-    opt_states = {
-        "encoder": encoder_opt_state,
-        "decoder": decoder_opt_state,
-        "both": autoencoder_opt_state,
-    }
-    losses = jnp.concat([encoder_losses, decoder_losses, autoencoder_losses])
+    opt_states = dict(zip(("encoder", "decoder", "both"), state.opt, strict=True))
+    losses = jnp.concat(losses_by_phase)
 
     positions, velocities = model.normalizer.inverse_transform(
         *jnp.split(all_ws, 2, axis=1)

@@ -475,7 +475,24 @@ def train_track_net(
     """
     if config is None:
         config = TrackTrainingConfig()
+    trainer, data = _track_problem(
+        model, gamma, qs_mean, mask, config, weights=weights, ps_mean=ps_mean
+    )
+    return trainer.fit(model, data, mask, config, key=key)
 
+
+def _track_problem(
+    model: "TrackNet | AbstractPhaseSpaceTrackNet",
+    gamma: Float[Array, " N"],
+    qs_mean: Real[Array, " N D"],
+    mask: Bool[Array, " N"],
+    config: TrackTrainingConfig,
+    /,
+    *,
+    weights: Float[Array, " N"] | None,
+    ps_mean: Real[Array, " N D"] | None,
+) -> tuple[EqxScanTrainer, tuple[Array, ...]]:
+    """Build the decoder phase: its trainer and epoch data (the mask is given)."""
     optimizer = config.optimizer
 
     if weights is None:
@@ -503,4 +520,4 @@ def train_track_net(
         make_step=eqx.Partial(eqx_step, loss_fn=loss_fn, optimizer=optimizer),
         loss_agg_fn=masked_mean,
     )
-    return trainer.fit(model, data, mask, config, key=key)
+    return trainer, data
