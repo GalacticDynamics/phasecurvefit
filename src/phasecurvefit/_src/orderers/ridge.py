@@ -554,6 +554,7 @@ def _estimate_bandwidth(
     lo = jnp.min(jnp.where(valid[:, None], pts, jnp.inf), axis=0)
     extent = jnp.max(hi - lo)
     sub, ws, sub_valid = _subsample(pts, w, _N_ESTIMATE, valid, key)
+    ws = ws / jnp.max(ws)  # as in _density: extreme weights over/underflow
     # Floor at the typical gap between distinct samples; duplicates (gap 0)
     # would otherwise allow a zero bandwidth, which the density divides by.
     nn = _knn(sub, 1)[0][:, 0]

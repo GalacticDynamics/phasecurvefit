@@ -343,6 +343,15 @@ class TestBandwidthEstimate:
             scaled.chord / scale, unit.chord, rtol=1e-4, atol=1e-5
         )
 
+    @pytest.mark.parametrize("scale", [1e-30, 1e37])  # 1e-37 w is subnormal
+    def test_weight_scale_changes_nothing(self, scale):
+        """Only relative weights matter, even where float32 sums over/underflow."""
+        pos, vel, w = _arc_image()
+        w = w.astype(jnp.float32)
+        unit = pcf.order(pos, vel, pcf.orderers.RidgeOrderer(), weights=w)
+        scaled = pcf.order(pos, vel, pcf.orderers.RidgeOrderer(), weights=w * scale)
+        np.testing.assert_allclose(scaled.chord, unit.chord, rtol=1e-4, atol=1e-5)
+
     def test_padding_never_joins_the_core(self):
         """A wide bandwidth reaches the far padding, which must still be ignored.
 
