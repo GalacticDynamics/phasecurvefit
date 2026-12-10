@@ -313,20 +313,39 @@ class TestBandwidthEstimate:
     def test_subsample_keeps_weighted_samples(self):
         """With fewer weighted samples than the cap, all of them are kept.
 
-        The subsample has a static size, so zero-weight samples fill the rest,
-        and padding comes last of all.
+        The subsample has a static size, so the rest of it is padding: far from
+        the data and marked invalid, so it takes no real sample's kNN slot.
         """
         pts = jnp.arange(20.0).reshape(10, 2)
         w = jnp.array([0.0, 1.0, 0.0, 2.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0])
         sub_pts, sub_w, sub_valid = _subsample(pts, w, 5)
         assert sub_pts.shape == (5, 2)
-        assert {1.0, 2.0, 3.0} <= set(np.asarray(sub_w).tolist())
-        assert int(jnp.sum(sub_w == 0)) == 2
-        assert bool(jnp.all(sub_valid))
+        np.testing.assert_array_equal(jnp.sort(sub_w[sub_valid]), [1.0, 2.0, 3.0])
+        assert int(jnp.sum(sub_valid)) == 3
+        assert float(jnp.min(sub_pts[~sub_valid, 0])) > float(jnp.max(pts[:, 0]))
         valid = jnp.arange(10) < 7  # the last three are padding
         _, sub_w, sub_valid = _subsample(pts, w, 7, valid)
-        assert bool(jnp.all(sub_valid))  # the 7 real samples, none of the padding
         np.testing.assert_array_equal(jnp.sort(sub_w), jnp.sort(w[:7]))
+        assert int(jnp.sum(sub_valid)) == 3
+
+    def test_sparse_image_estimate_ignores_empty_pixels(self, monkeypatch):
+        """Past the cap, empty pixels do not fill the subsample and widen h.
+
+        A U-shaped stream, 3 px wide, in a mostly empty image. The cap is
+        lowered so the image (3600 px) is over it and the stream (285 px) is not.
+        """
+        monkeypatch.setattr(ridge, "_N_ESTIMATE", 400)
+        yy, xx = np.mgrid[0:60, 0:60]
+        img = np.zeros((60, 60), np.float32)
+        img[10:50, 15:18] = img[10:50, 27:30] = img[10:13, 15:30] = 1
+        pts = jnp.asarray(np.c_[xx.ravel(), yy.ravel()], jnp.float32)
+        w = jnp.asarray(img.ravel())
+        on = w > 0
+        kw = {"k": 8, "core": 0.2, "trim": 0.5}
+        key = jax.random.key(0)
+        h_all = _estimate_bandwidth(pts, w, None, key, **kw)
+        h_on = _estimate_bandwidth(pts[on], w[on], None, key, **kw)
+        np.testing.assert_allclose(h_all, h_on, rtol=0.3)
 
     @pytest.mark.parametrize("scale", [1e-20, 1e18])
     def test_far_from_unit_scale(self, scale):
