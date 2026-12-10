@@ -341,10 +341,9 @@ class TestBandwidthEstimate:
         pts = jnp.asarray(np.c_[xx.ravel(), yy.ravel()], jnp.float32)
         w = jnp.asarray(img.ravel())
         on = w > 0
-        kw = {"k": 8, "core": 0.2, "trim": 0.5}
         key = jax.random.key(0)
-        h_all = _estimate_bandwidth(pts, w, None, key, **kw)
-        h_on = _estimate_bandwidth(pts[on], w[on], None, key, **kw)
+        h_all = _estimate_bandwidth(pts, w, None, key, k=8, core=0.2, trim=0.5)
+        h_on = _estimate_bandwidth(pts[on], w[on], None, key, k=8, core=0.2, trim=0.5)
         np.testing.assert_allclose(h_all, h_on, rtol=0.3)
 
     @pytest.mark.parametrize("scale", [1e-20, 1e18])
