@@ -258,7 +258,7 @@ class TestTrainAutoencoderErrors:
     def test_weighted_centre_line(self):
         """Without the mixture the track follows the inverse-variance centre."""
         pos, vel = _two_lines()
-        result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel)
+        result = pcf.order(pos, vel, pcf.orderers.SOMOrderer(n_prototypes=10))
         err = {
             "x": jnp.full(200, 0.1),
             "y": jnp.concat([jnp.full(100, 0.1), jnp.full(100, 0.4)]),
@@ -277,7 +277,7 @@ class TestTrainAutoencoderErrors:
     def test_equal_normalized_errors_reweight_nothing(self):
         """Errors that are equal in the normalized frame equal no errors."""
         pos, vel = _two_lines()
-        result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel)
+        result = pcf.order(pos, vel, pcf.orderers.SOMOrderer(n_prototypes=10))
         std = pcf.nn.StandardScalerNormalizer(pos, vel).q_std
         err = {"x": jnp.full(200, 0.3 * std[0]), "y": jnp.full(200, 0.3 * std[1])}
         kw = {"config": _joint_config(), "key": jr.key(1)}
@@ -299,7 +299,7 @@ class TestTrainAutoencoderErrors:
         pos = {"x": x, "y": y}
         vel = {"x": jnp.ones(n), "y": jnp.zeros(n)}
         err = {"x": jnp.full(n, 1e-3), "y": jnp.full(n, 0.28)}
-        result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel)
+        result = pcf.order(pos, vel, pcf.orderers.SOMOrderer(n_prototypes=10))
         cfg = _joint_config(
             membership=pcf.nn.MixtureMembershipConfig(
                 sigma_ceiling=(4.0, 2.0), sigma_init=1.0, background_density=1e-6
@@ -334,7 +334,7 @@ class TestTrainAutoencoderErrors:
     def test_rejects_bad_errors(self, errors, match):
         """Wrong keys, non-positive values and wrong lengths raise."""
         pos, vel = _two_lines()
-        result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel)
+        result = pcf.order(pos, vel, pcf.orderers.SOMOrderer(n_prototypes=10))
         with pytest.raises((ValueError, TypeError), match=match):
             pcf.nn.train_autoencoder(
                 _model(pos, vel, result),
@@ -382,7 +382,7 @@ class TestPosteriorMembership:
     def test_error_joins_the_width(self):
         """With errors the posterior uses the width sqrt(sigma^2 + e^2)."""
         pos, vel = _two_lines()
-        result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel)
+        result = pcf.order(pos, vel, pcf.orderers.SOMOrderer(n_prototypes=10))
         cfg = _joint_config(
             membership=pcf.nn.MixtureMembershipConfig(
                 sigma_ceiling=(4.0, 1.0), sigma_init=0.3
@@ -519,23 +519,6 @@ class TestOrderCarriesErrors:
         bad = {"x": err["x"].at[3].set(value), "y": err["y"]}
         with pytest.raises(ValueError, match="finite and positive"):
             pcf.order(curve.positions, curve.velocities, position_errors=bad)
-
-    def test_custom_orderer_without_the_keyword_still_works(self, curve):
-        """An orderer predating position_errors is not handed the keyword."""
-
-        class Old(pcf.orderers.AbstractOrderer):
-            def order(  # type: ignore[override]  # predates position_errors, on purpose
-                self,
-                positions,
-                velocities,
-                *,
-                metadata=None,  # noqa: ARG002
-                init=None,  # noqa: ARG002
-            ):
-                return pcf.orderers.MSTOrderer().order(positions, velocities)
-
-        res = pcf.order(curve.positions, curve.velocities, Old())
-        assert res.position_errors is None
 
     def test_train_autoencoder_reads_errors_from_the_result(
         self, curve, err, fast_config

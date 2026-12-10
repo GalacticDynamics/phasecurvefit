@@ -122,7 +122,7 @@ orderer = pcf.orderers.MSTOrderer(
     orient_by_velocity=True,
     on_disconnected="largest",
 )
-mstresult = orderer.order(qs, ps, metadata=pcf.StateMetadata(usys=usys))
+mstresult = pcf.order(qs, ps, orderer, metadata=pcf.StateMetadata(usys=usys))
 print("coverage:", int((mstresult.indices >= 0).sum()), "/", len(is_outlier))
 ```
 
@@ -168,7 +168,7 @@ backbone through them. Two properties make it safe to chain here:
   backbone and the `chord` arc-length parameter.
 
 ```{code-cell} ipython3
-clipped = (
+chain = (
     pcf.orderers.MSTOrderer(
         k=16,
         jump_cap=jump_cap,
@@ -177,7 +177,8 @@ clipped = (
         edge_clip_sigma=8.0,  # reject outliers by MST edge length
     )
     | pcf.orderers.SOMOrderer()
-).order(qs, ps, metadata=pcf.StateMetadata(usys=usys))
+)
+clipped = pcf.order(qs, ps, chain, metadata=pcf.StateMetadata(usys=usys))
 
 o = np.asarray(is_outlier)
 kept = np.zeros(len(o), dtype=bool)

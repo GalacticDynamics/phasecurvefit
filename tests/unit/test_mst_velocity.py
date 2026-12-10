@@ -69,9 +69,9 @@ class TestPhaseSpaceEdgeWeights:
     def test_velocity_weight_reduces_zigzag(self):
         """Velocity weight reduces zigzag."""
         pos, vel = _hairpin()
-        o_spatial = pcf.orderers.MSTOrderer(k=6, jump_cap=1.0).order(pos, vel)
-        o_vel = pcf.orderers.MSTOrderer(k=6, jump_cap=1.0, velocity_weight=5.0).order(
-            pos, vel
+        o_spatial = pcf.order(pos, vel, pcf.orderers.MSTOrderer(k=6, jump_cap=1.0))
+        o_vel = pcf.order(
+            pos, vel, pcf.orderers.MSTOrderer(k=6, jump_cap=1.0, velocity_weight=5.0)
         )
         vx = np.asarray(vel["x"])
         flips_spatial = _sign_flips(vx[np.asarray(o_spatial.ordering)])
@@ -81,18 +81,18 @@ class TestPhaseSpaceEdgeWeights:
     def test_weight_zero_is_spatial(self):
         """Weight zero is spatial."""
         pos, vel = _hairpin()
-        a = pcf.orderers.MSTOrderer(k=6, jump_cap=1.0).order(pos, vel)
-        b = pcf.orderers.MSTOrderer(k=6, jump_cap=1.0, velocity_weight=0.0).order(
-            pos, vel
+        a = pcf.order(pos, vel, pcf.orderers.MSTOrderer(k=6, jump_cap=1.0))
+        b = pcf.order(
+            pos, vel, pcf.orderers.MSTOrderer(k=6, jump_cap=1.0, velocity_weight=0.0)
         )
         assert jnp.array_equal(a.indices, b.indices)
 
     def test_velocity_factor_reduces_zigzag(self):
         """The unit-free factor keeps the ordering on one arm, like the weight."""
         pos, vel = _hairpin()
-        o_spatial = pcf.orderers.MSTOrderer(k=6, jump_cap=1.0).order(pos, vel)
-        o_vel = pcf.orderers.MSTOrderer(k=6, jump_cap=1.0, velocity_factor=5.0).order(
-            pos, vel
+        o_spatial = pcf.order(pos, vel, pcf.orderers.MSTOrderer(k=6, jump_cap=1.0))
+        o_vel = pcf.order(
+            pos, vel, pcf.orderers.MSTOrderer(k=6, jump_cap=1.0, velocity_factor=5.0)
         )
         vx = np.asarray(vel["x"])
         flips_spatial = _sign_flips(vx[np.asarray(o_spatial.ordering)])
@@ -106,14 +106,16 @@ class TestPhaseSpaceEdgeWeights:
         big = {c: x * scale for c, x in pos.items()}
         a = pcf.orderers.MSTOrderer(k=6, jump_cap=1.0, velocity_factor=5.0)
         b = pcf.orderers.MSTOrderer(k=6, jump_cap=1.0 * scale, velocity_factor=5.0)
-        assert jnp.array_equal(a.order(pos, vel).indices, b.order(big, vel).indices)
+        assert jnp.array_equal(
+            pcf.order(pos, vel, a).indices, pcf.order(big, vel, b).indices
+        )
 
     def test_velocity_factor_zero_is_spatial(self):
         """Factor zero is spatial."""
         pos, vel = _hairpin()
-        a = pcf.orderers.MSTOrderer(k=6, jump_cap=1.0).order(pos, vel)
-        b = pcf.orderers.MSTOrderer(k=6, jump_cap=1.0, velocity_factor=0.0).order(
-            pos, vel
+        a = pcf.order(pos, vel, pcf.orderers.MSTOrderer(k=6, jump_cap=1.0))
+        b = pcf.order(
+            pos, vel, pcf.orderers.MSTOrderer(k=6, jump_cap=1.0, velocity_factor=0.0)
         )
         assert jnp.array_equal(a.indices, b.indices)
 
@@ -129,9 +131,13 @@ class TestVelocitySevering:
     def test_severing_separates_arms(self):
         """Severing separates arms."""
         pos, vel = _hairpin(n_a=50, n_b=40)
-        res = pcf.orderers.MSTOrderer(
-            k=6, jump_cap=1.0, sever_cos_threshold=0.0, on_disconnected="largest"
-        ).order(pos, vel)
+        res = pcf.order(
+            pos,
+            vel,
+            pcf.orderers.MSTOrderer(
+                k=6, jump_cap=1.0, sever_cos_threshold=0.0, on_disconnected="largest"
+            ),
+        )
         # cross-arm edges (cos ~ -1) severed -> arms are separate components;
         # the larger arm (A, 50 pts, +x velocity) is ordered, the rest unvisited.
         assert int((res.indices >= 0).sum()) == 50
@@ -150,12 +156,16 @@ class TestTipOrientation:
         vel_neg = {"x": -jnp.ones(60), "y": jnp.zeros(60)}
         vel_pos = {"x": jnp.ones(60), "y": jnp.zeros(60)}
 
-        o_neg = pcf.orderers.MSTOrderer(
-            k=6, jump_cap=2.0, orient_by_velocity=True
-        ).order(pos, vel_neg)
-        o_pos = pcf.orderers.MSTOrderer(
-            k=6, jump_cap=2.0, orient_by_velocity=True
-        ).order(pos, vel_pos)
+        o_neg = pcf.order(
+            pos,
+            vel_neg,
+            pcf.orderers.MSTOrderer(k=6, jump_cap=2.0, orient_by_velocity=True),
+        )
+        o_pos = pcf.order(
+            pos,
+            vel_pos,
+            pcf.orderers.MSTOrderer(k=6, jump_cap=2.0, orient_by_velocity=True),
+        )
 
         xo_neg = np.asarray(pos["x"])[np.asarray(o_neg.ordering)]
         xo_pos = np.asarray(pos["x"])[np.asarray(o_pos.ordering)]
@@ -198,7 +208,7 @@ class TestMissingVelocities:
             k=6, jump_cap=1.0, on_disconnected="largest", **_MECHANISMS[mechanism]
         )
         with pytest.raises(ValueError, match="nan_policy='omit'") as err:
-            orderer.order(pos, vel)
+            pcf.order(pos, vel, orderer)
         assert mechanism in str(err.value)
         for other in set(_MECHANISMS) - {mechanism}:  # names only what is on
             assert other not in str(err.value)
@@ -218,7 +228,7 @@ class TestMissingVelocities:
             **_MECHANISMS[mechanism],
         )
         with pytest.raises(ValueError, match="infinite"):
-            orderer.order(pos, vel)
+            pcf.order(pos, vel, orderer)
 
     def test_raises_under_jit(self):
         """Traced, the same error surfaces from the host stage at run time."""
@@ -227,7 +237,7 @@ class TestMissingVelocities:
         orderer = pcf.orderers.MSTOrderer(k=6, jump_cap=1.0, velocity_weight=5.0)
         with pytest.raises(jax.errors.JaxRuntimeError, match="nan_policy='omit'"):
             jax.block_until_ready(
-                jax.jit(lambda p, v: orderer.order(p, v).indices)(pos, vel)
+                jax.jit(lambda p, v: pcf.order(p, v, orderer).indices)(pos, vel)
             )
 
     def test_rejects_an_unknown_nan_policy(self):
@@ -247,8 +257,10 @@ class TestMissingVelocities:
         _, pos, vel = _line()
         vel = {"x": vel["x"].at[10:15].set(jnp.nan), "y": vel["y"]}
         kw: _Mechanism = {} if mechanism is None else _MECHANISMS[mechanism]
-        res = pcf.orderers.MSTOrderer(k=6, jump_cap=2.0, nan_policy="omit", **kw).order(
-            pos, vel
+        res = pcf.order(
+            pos,
+            vel,
+            pcf.orderers.MSTOrderer(k=6, jump_cap=2.0, nan_policy="omit", **kw),
         )
         order = np.asarray(res.ordering)
         assert len(order) == 60
@@ -265,7 +277,7 @@ class TestMissingVelocities:
         """No mechanism on: even the default ``raise`` accepts NaN."""
         _, pos, vel = _line()
         vel = {"x": vel["x"].at[10:15].set(jnp.nan), "y": vel["y"]}
-        res = pcf.orderers.MSTOrderer(k=6, jump_cap=2.0).order(pos, vel)
+        res = pcf.order(pos, vel, pcf.orderers.MSTOrderer(k=6, jump_cap=2.0))
         assert int(res.n_visited) == 60
 
     def test_a_stationary_tracer_is_not_severed(self):
@@ -276,8 +288,10 @@ class TestMissingVelocities:
         """
         _, pos, vel = _line()
         vel = {"x": vel["x"].at[30].set(0.0), "y": vel["y"]}
-        res = pcf.orderers.MSTOrderer(k=6, jump_cap=2.0, sever_cos_threshold=0.5).order(
-            pos, vel
+        res = pcf.order(
+            pos,
+            vel,
+            pcf.orderers.MSTOrderer(k=6, jump_cap=2.0, sever_cos_threshold=0.5),
         )
         assert int(res.n_visited) == 60
 
@@ -291,13 +305,17 @@ class TestMissingVelocities:
         """
         pos, vel = _hairpin()
         vel = {"x": vel["x"].at[where].set(bad), "y": vel["y"]}
-        res = pcf.orderers.MSTOrderer(
-            k=6,
-            jump_cap=1.0,
-            sever_cos_threshold=0.0,
-            on_disconnected="largest",
-            nan_policy="omit",
-        ).order(pos, vel)
+        res = pcf.order(
+            pos,
+            vel,
+            pcf.orderers.MSTOrderer(
+                k=6,
+                jump_cap=1.0,
+                sever_cos_threshold=0.0,
+                on_disconnected="largest",
+                nan_policy="omit",
+            ),
+        )
         assert int(res.n_visited) <= 51  # arm A, plus at most that one leaf
 
     def test_one_directed_tracer_still_makes_every_other_a_leaf(self):
@@ -344,9 +362,9 @@ class TestMissingVelocities:
         }
         scipy = pcf.orderers.MSTOrderer(neighbors=pcf.neighbors.SciPy(), **kw)
         bucket = pcf.orderers.MSTOrderer(neighbors=pcf.neighbors.BucketKDTree(), **kw)
-        want = np.asarray(scipy.order(pos, vel).indices)
-        eager = np.asarray(bucket.order(pos, vel).indices)
-        jitted = jax.jit(lambda p, v: bucket.order(p, v).indices)(pos, vel)
+        want = np.asarray(pcf.order(pos, vel, scipy).indices)
+        eager = np.asarray(pcf.order(pos, vel, bucket).indices)
+        jitted = jax.jit(lambda p, v: pcf.order(p, v, bucket).indices)(pos, vel)
         np.testing.assert_array_equal(eager, want)
         np.testing.assert_array_equal(np.asarray(jitted), want)
 
@@ -357,9 +375,13 @@ class TestMissingVelocities:
         """Under the default ``raise``, a zero velocity is accepted as data."""
         pos, vel = _hairpin()
         vel = {"x": vel["x"].at[20].set(0.0), "y": vel["y"]}
-        res = pcf.orderers.MSTOrderer(
-            k=6, jump_cap=1.0, on_disconnected="largest", **_MECHANISMS[mechanism]
-        ).order(pos, vel)
+        res = pcf.order(
+            pos,
+            vel,
+            pcf.orderers.MSTOrderer(
+                k=6, jump_cap=1.0, on_disconnected="largest", **_MECHANISMS[mechanism]
+            ),
+        )
         assert int(res.n_visited) > 0
 
     @pytest.mark.parametrize("bad", [jnp.nan, 0.0], ids=["omitted-nan", "stationary"])
@@ -367,9 +389,13 @@ class TestMissingVelocities:
         """One missing or stationary velocity cannot decide the orientation."""
         x, pos, vel = _line()
         vel = {"x": vel["x"].at[30].set(bad), "y": vel["y"]}
-        res = pcf.orderers.MSTOrderer(
-            k=6, jump_cap=2.0, orient_by_velocity=True, nan_policy="omit"
-        ).order(pos, vel)
+        res = pcf.order(
+            pos,
+            vel,
+            pcf.orderers.MSTOrderer(
+                k=6, jump_cap=2.0, orient_by_velocity=True, nan_policy="omit"
+            ),
+        )
         steps = np.diff(x[np.asarray(res.ordering)])
         assert np.all(steps > 0)
 
@@ -385,9 +411,13 @@ class TestMissingVelocities:
             "x": jnp.ones(60).at[30].set(jnp.nan),
             "y": jnp.ones(60).at[30].set(-1e6),
         }
-        res = pcf.orderers.MSTOrderer(
-            k=6, jump_cap=2.0, orient_by_velocity=True, nan_policy="omit"
-        ).order(pos, vel)
+        res = pcf.order(
+            pos,
+            vel,
+            pcf.orderers.MSTOrderer(
+                k=6, jump_cap=2.0, orient_by_velocity=True, nan_policy="omit"
+            ),
+        )
         steps = np.diff(t[np.asarray(res.ordering)])
         assert np.all(steps > 0)
 
@@ -405,18 +435,24 @@ class TestMissingVelocities:
             "x": jnp.ones(60, dtype=jnp.int32).at[30].set(0),
             "y": jnp.zeros(60, dtype=jnp.int32),
         }
-        res = pcf.orderers.MSTOrderer(
-            k=6, jump_cap=2.0, **_MECHANISMS[mechanism]
-        ).order(pos, vel)
+        res = pcf.order(
+            pos,
+            vel,
+            pcf.orderers.MSTOrderer(k=6, jump_cap=2.0, **_MECHANISMS[mechanism]),
+        )
         assert int(res.n_visited) == 60
 
     def test_small_unit_velocities_keep_their_direction(self):
         """|v| ~ 1e-7 still separates the arms (an absolute floor ignored them)."""
         pos, vel = _hairpin(n_a=50, n_b=40)
         vel = {c: v * 1e-7 for c, v in vel.items()}
-        res = pcf.orderers.MSTOrderer(
-            k=6, jump_cap=1.0, sever_cos_threshold=0.0, on_disconnected="largest"
-        ).order(pos, vel)
+        res = pcf.order(
+            pos,
+            vel,
+            pcf.orderers.MSTOrderer(
+                k=6, jump_cap=1.0, sever_cos_threshold=0.0, on_disconnected="largest"
+            ),
+        )
         assert int((res.indices >= 0).sum()) == 50
 
 
@@ -441,9 +477,16 @@ class TestDirectionExtremes:
             vx[15] = 1e-200
             pos = {"x": jnp.asarray(x), "y": jnp.asarray(y)}
             vel = {"x": jnp.asarray(vx), "y": jnp.zeros(60)}
-            res = pcf.orderers.MSTOrderer(
-                k=6, jump_cap=1.0, sever_cos_threshold=0.0, on_disconnected="largest"
-            ).order(pos, vel)
+            res = pcf.order(
+                pos,
+                vel,
+                pcf.orderers.MSTOrderer(
+                    k=6,
+                    jump_cap=1.0,
+                    sever_cos_threshold=0.0,
+                    on_disconnected="largest",
+                ),
+            )
         signs = np.sign(vx[np.asarray(res.ordering)])
         assert np.all(signs == signs[0])
 
@@ -460,7 +503,7 @@ class TestDirectionExtremes:
             orderer = pcf.orderers.MSTOrderer(
                 k=5, jump_cap=float(scale), velocity_weight=0.5
             )
-            return orderer.order(pos, vel)
+            return pcf.order(pos, vel, orderer)
 
         huge, unit = order(1e38), order(1.0)
         assert int(huge.n_visited) == 40
@@ -478,10 +521,10 @@ def _tie_free_hairpin(seed=0):
 
 def _three_ways(make, pos, vel):
     """Order with SciPy (host), the kd-tree eagerly, and the kd-tree under jit."""
-    scipy = make(pcf.neighbors.SciPy()).order(pos, vel).indices
+    scipy = pcf.order(pos, vel, make(pcf.neighbors.SciPy())).indices
     bucket = make(pcf.neighbors.BucketKDTree())
-    eager = bucket.order(pos, vel).indices
-    jitted = jax.jit(lambda p, v: bucket.order(p, v).indices)(pos, vel)
+    eager = pcf.order(pos, vel, bucket).indices
+    jitted = jax.jit(lambda p, v: pcf.order(p, v, bucket).indices)(pos, vel)
     return np.asarray(scipy), np.asarray(eager), np.asarray(jitted)
 
 
@@ -619,12 +662,16 @@ class TestJaxGraphStageMatchesHost:
             "velocity_weight": 0.5,
             "edge_clip_sigma": 3.0,
         }
-        want = pcf.orderers.MSTOrderer(k=8, **cfg).order(pos, vel).indices
-        got = pcf.orderers.MSTOrderer(
-            k=8,
-            neighbors=pcf.neighbors.BucketKDTree(),
-            **{key: jnp.asarray(val) for key, val in cfg.items()},  # type: ignore[arg-type]  # deliberately JAX scalars
-        ).order(pos, vel)
+        want = pcf.order(pos, vel, pcf.orderers.MSTOrderer(k=8, **cfg)).indices
+        got = pcf.order(
+            pos,
+            vel,
+            pcf.orderers.MSTOrderer(
+                k=8,
+                neighbors=pcf.neighbors.BucketKDTree(),
+                **{key: jnp.asarray(val) for key, val in cfg.items()},  # type: ignore[arg-type]  # deliberately JAX scalars
+            ),
+        )
         np.testing.assert_array_equal(np.asarray(got.indices), np.asarray(want))
 
     @pytest.mark.parametrize(
@@ -644,7 +691,7 @@ class TestJaxGraphStageMatchesHost:
         )
         with pytest.raises(jax.errors.JaxRuntimeError, match=match):
             jax.block_until_ready(
-                jax.jit(lambda p, v: orderer.order(p, v).indices)(pos, vel)
+                jax.jit(lambda p, v: pcf.order(p, v, orderer).indices)(pos, vel)
             )
 
     @pytest.mark.parametrize(
@@ -663,5 +710,5 @@ class TestJaxGraphStageMatchesHost:
             neighbors=pcf.neighbors.BucketKDTree(),
         )
         with pytest.raises(ValueError, match=match) as err:
-            orderer.order(pos, vel)
+            pcf.order(pos, vel, orderer)
         assert "velocity_weight" in str(err.value)

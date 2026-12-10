@@ -152,7 +152,8 @@ result = pcf.order(pos, vel, orderer, metadata=meta)
 ```
 
 Quantity inputs require a unit system via `metadata=StateMetadata(usys=...)`;
-without it the orderers raise.
+without it the orderers raise. The orderers strip units at the API and put them
+back on the result (see "Units in the orderers" below).
 
 ## Folder Structure
 
@@ -185,7 +186,8 @@ without it the orderers raise.
   - `query_config.py`: `WalkConfig`
   - `phasespace.py`: Phase-space operations
 - `/src/phasecurvefit/_interop/`: Optional dependency integrations
-  - `interop_unxt.py`: `unxt` Quantity support via Quax dispatch
+  - `interop_unxt.py`: `unxt` Quantity support: the orderers' unit-stripping
+    dispatches, plus plum and Quax dispatches for the phase-space utilities
 - `/docs/`: Diátaxis layout. `start/` (what it does, is it right, install,
   quickstart), `tutorials/` (executed notebooks), `how-to/` (one task per page),
   `explanation/` ("How it works"), `reference/` (API, options, result, citation;
@@ -249,14 +251,30 @@ This package uses `plum-dispatch` for multiple dispatch:
 - Dispatches exist for plain arrays and `unxt.Quantity` types
 - When adding new dispatches, search for existing ones first
 
-### Quax Integration (Unit Support)
+### Units in the orderers
 
-The `_interop/interop_unxt.py` module registers Quax dispatches for JAX
-primitives when operating on `Quantity` values:
+Orderers strip units at the API, in one place, and work on bare arrays:
 
-- `scan_p` dispatches handle the bounded while loop with Quantities
-- **FIRM REQUIREMENT**: Quantities must flow through the algorithm — no
-  stripping at the API level
+- Every public orderer call that takes data (`pcf.order`, `init`, `step`, `run`,
+  `project`) passes it through `strip_units`. That converts Quantity positions
+  and velocities into `metadata`'s unit system. `_with_usys` converts Quantity
+  hyperparameters (`metric_scale`, `max_dist`, `bandwidth`) the same way, with
+  `ustrip_scalar`.
+- A State holds bare numbers in that unit system, never Quantities.
+- `project` puts the units back with `attach_units`: positions and velocities as
+  given, `backbone` per component, `chord` in the shared length unit.
+- The private hooks (`_init`, `_step`, `_run`, `_project`) only see bare arrays.
+  Do not strip or attach units inside them, and do not add a per-orderer
+  Quantity dispatch. A new orderer gets unit support from the base class.
+- Each of `strip_units`, `ustrip_scalar` and `attach_units` has a plain version
+  in `_src/orderers/base.py` and a Quantity version in
+  `_interop/interop_unxt.py`. A new result field that carries a unit needs a
+  line in the Quantity `attach_units`.
+
+Outside the orderers, Quantities still flow through: the phase-space utilities
+(`w.py`) and `StandardScalerNormalizer` have plum Quantity dispatches, and
+`interop_unxt.py` registers Quax rules for the JAX primitives they need (e.g.
+`scatter_p`). Do not strip units there.
 
 ## Tooling
 

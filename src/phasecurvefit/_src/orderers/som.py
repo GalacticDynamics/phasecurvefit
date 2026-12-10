@@ -19,30 +19,33 @@ produced here.
 
 """
 
-__all__: tuple[str, ...] = ("SOMOrderer",)
+__all__: tuple[str, ...] = ("SOMOrderer", "SOMState")
 
+import dataclasses
 import warnings
 from typing import ClassVar, Literal
 
 import equinox as eqx
 import jax.numpy as jnp
-import plum
+from jaxtyping import Array, Float, Int, PRNGKeyArray
 
-from .base import _NOT_CALLER, AbstractOrderer
+from .base import (
+    _NOT_CALLER,
+    AbstractOrderer,
+    OrderInfo,
+    check_fitted_size,
+    static_scalar,
+    ustrip_scalar,
+)
 from .result import OrderingResult
 from phasecurvefit._src import som as _som
 from phasecurvefit._src.abstract_result import AbstractResult
-from phasecurvefit._src.algorithm import StateMetadata
 from phasecurvefit._src.checks import (
-    check_matching_keys,
     check_nan_policy,
-    check_position_errors,
     check_velocities,
-    check_velocity_errors,
-    check_weights,
     value_error_if,
 )
-from phasecurvefit._src.custom_types import BSzN, FSz0, FSzN, ISzN, VectorComponents
+from phasecurvefit._src.custom_types import BSzN, FSz0, ISzN, VectorComponents
 from phasecurvefit._src.metrics import (
     AbstractDistanceMetric,
     FullPhaseSpaceDistanceMetric,
@@ -52,52 +55,6 @@ from phasecurvefit._src.metrics import (
 # Rank correlation between the prior ordering and the refined one, below which
 # the disagreement is worth a warning. Empirical; see ``_warn_if_disagrees``.
 _DISAGREE_WARN = 0.5
-
-
-@eqx.filter_jit
-def _train_and_project(
-    orderer: "SOMOrderer",
-    proto_q: VectorComponents,
-    proto_p: VectorComponents,
-    sub_q: VectorComponents,
-    sub_p: VectorComponents,
-    sigma_start: float | None,
-    metric: AbstractDistanceMetric,
-    metric_scale: float | FSz0,
-    sub_w: FSzN | None,
-    mask: BSzN | None,
-    /,
-) -> tuple[VectorComponents, VectorComponents, FSzN, BSzN]:
-    """Run fit -> densify -> chord as one XLA program.
-
-    Jitted so the metric's ``(N, M)`` intermediates fuse; run eagerly each is
-    materialized separately, costing roughly 15x the memory at catalogue scale.
-    ``init_prototypes`` stays outside so its input guard raises as an ordinary
-    ``ValueError``.
-    """
-    result = _som.fit(
-        proto_q,
-        proto_p,
-        sub_q,
-        sub_p,
-        metric=metric,
-        metric_scale=metric_scale,
-        n_epochs=orderer.n_epochs,
-        sigma_start=sigma_start,
-        sigma_end=orderer.sigma_end,
-        weights=sub_w,
-        outlier_mixture=orderer.outlier_mixture,
-        mask=mask,
-    )
-    backbone_q, backbone_p = _som.densify(
-        result.prototype_positions,
-        result.prototype_velocities,
-        factor=orderer.densify_factor,
-    )
-    lam = _som.chord(
-        backbone_q, backbone_p, sub_q, sub_p, metric=metric, metric_scale=metric_scale
-    )
-    return backbone_q, backbone_p, lam, result.kept
 
 
 _is_concrete = _som._is_concrete  # noqa: SLF001
@@ -154,7 +111,7 @@ class SOMOrderer(AbstractOrderer):
         the exact value above roughly 10 per distinct segment of the curve.
     metric
         Phase-space distance metric for the best-matching-unit search and the
-        backbone assignment. ``None`` (the default) follows ``init``: after a
+        backbone assignment. ``None`` (the default) follows ``prior``: after a
         stage that used velocity it is
         :class:`~phasecurvefit.metrics.FullPhaseSpaceDistanceMetric`, and
         otherwise :class:`~phasecurvefit.metrics.SpatialDistanceMetric`.
@@ -171,7 +128,7 @@ class SOMOrderer(AbstractOrderer):
         collapses the lattice toward the curve's head.
     metric_scale
         Scale handed to ``metric``. ``None`` (the default) derives it as
-        ``sigma_phys / (2 |v|)`` when following a velocity-aware ``init``, and
+        ``sigma_phys / (2 |v|)`` when following a velocity-aware ``prior``, and
         is ``0.0`` otherwise. The derived value makes the velocity term
         separate anti-parallel branches by about the distance the lattice can
         already resolve.
@@ -187,7 +144,7 @@ class SOMOrderer(AbstractOrderer):
         Number of batch-Kohonen epochs.
     sigma_start, sigma_end
         Neighbourhood width in lattice units at the first and last epoch,
-        annealed geometrically. When ``init`` is supplied, ``sigma_start=None``
+        annealed geometrically. When ``prior`` is supplied, ``sigma_start=None``
         uses ``sigma_end`` instead: a wide start would smooth away the very
         ordering the prior stage just computed. Standalone, ``sigma_start=None``
         uses ``max(n_prototypes / 4, sigma_end)``, i.e. ``n_prototypes / 4``
@@ -280,8 +237,10 @@ class SOMOrderer(AbstractOrderer):
     """
 
     n_prototypes: int = eqx.field(static=True, default=25)
-    metric: AbstractDistanceMetric | None = None
-    metric_scale: float | FSz0 | None = None
+    metric: AbstractDistanceMetric | None = eqx.field(static=True, default=None)
+    # Not static: it may be a Quantity, which holds an array. A bare number
+    # becomes a Python float, so the orderer still hashes (``ChainOrderer``).
+    metric_scale: float | FSz0 | None = eqx.field(default=None, converter=static_scalar)
     n_epochs: int = eqx.field(static=True, default=10)
     sigma_start: float | None = eqx.field(static=True, default=None)
     sigma_end: float = eqx.field(static=True, default=0.7)
@@ -356,12 +315,12 @@ class SOMOrderer(AbstractOrderer):
         mask: BSzN | None = None,
         /,
     ) -> tuple[AbstractDistanceMetric, float | FSz0]:
-        """Pick the metric and scale, following ``init`` when unset.
+        """Pick the metric and scale, following ``prior`` when unset.
 
         A stage that orders on position alone, chained after one that used
         velocity, re-conflates whatever the earlier stage separated with it: at
         a self-crossing the two branches are spatially coincident and only
-        their velocities differ. So when ``init`` reports ``velocity_aware`` and
+        their velocities differ. So when ``prior`` reports ``velocity_aware`` and
         neither ``metric`` nor ``metric_scale`` was set explicitly, use the
         phase-space metric with a scale derived from the data.
 
@@ -513,172 +472,146 @@ class SOMOrderer(AbstractOrderer):
             skip_file_prefixes=_NOT_CALLER,
         )
 
-    @plum.dispatch
-    def order(
+    def _with_usys(self, usys: object, /) -> "SOMOrderer":
+        # ``metric_scale`` is a time: a Quantity is stripped into ``usys``.
+        if self.metric_scale is None:
+            return self
+        return dataclasses.replace(
+            self,
+            metric_scale=ustrip_scalar(self.metric_scale, usys),  # type: ignore[arg-type]
+        )
+
+    def num_steps(self, n_obs: int, /) -> int:  # noqa: ARG002
+        """``n_epochs``."""
+        return self.n_epochs
+
+    def _init(
         self,
-        positions: VectorComponents,
-        velocities: VectorComponents,
-        *,
-        metadata: StateMetadata | None = None,  # noqa: ARG002
-        init: AbstractResult | None = None,
-        weights: FSzN | None = None,
-        position_errors: VectorComponents | None = None,
-        velocity_errors: VectorComponents | None = None,
-    ) -> OrderingResult:
-        """Train a SOM and order the tracers by their chord parameter.
+        key: PRNGKeyArray,  # noqa: ARG002
+        q: dict[str, Array],
+        p: dict[str, Array],
+        prior: AbstractResult | None,
+        weights: Float[Array, " N"] | None,
+        /,
+    ) -> "SOMState":
+        """Seed the lattice and resolve the metric; no epoch is run yet.
 
-        ``position_errors`` do not change the fit; they are validated and carried
-        through on the result.
-
-        ``weights`` weigh each tracer in the batch-Kohonen update (``omega_n``
-        in :func:`~phasecurvefit.som.fit`), so the prototypes follow the
-        weighted density, and combine with ``outlier_mixture``.
+        Standalone the lattice is seeded along the principal axis
+        (:func:`~phasecurvefit.som.init_prototypes`); after a ``prior`` stage,
+        by equi-frequency binning along its ordering.
         """
-        check_matching_keys(positions=positions, velocities=velocities)
-
-        full_q = {k: jnp.asarray(v) for k, v in positions.items()}
-        full_p = {k: jnp.asarray(v) for k, v in velocities.items()}
-        n_obs = int(next(iter(full_q.values())).shape[0])
-        if weights is not None:
-            weights = check_weights(weights, n_obs)
-        position_errors = check_position_errors(position_errors, positions)
-        velocity_errors = check_velocity_errors(velocity_errors, velocities)
-
-        # Working set: everything, or exactly what a prior stage visited.
-        # Points a prior stage rejected as outliers stay rejected.
-        if init is None:
-            work = jnp.arange(n_obs)
-            mask = None
-        else:
-            # ``indices`` is the only ordering field ``AbstractResult`` guarantees.
-            prior = jnp.asarray(init.indices)
-            # The core's own range guard cannot see these: the binning below
-            # runs on slots already gathered into the prior stage's order, not
-            # on these indices. Without this, an ``init`` carried over from a
-            # larger dataset gathers out of bounds, which JAX silently clamps --
-            # the result then reports every observation visited while several
-            # carry a nan chord.
-            prior = value_error_if(
-                prior,
-                jnp.any(prior >= n_obs) | jnp.any(prior < -1),
-                "init.indices contains an index outside [-1, n_obs). Too large "
-                "means the prior result was computed on a different, larger "
-                "dataset; below -1 means a sentinel other than the documented "
-                "-1, which the `>= 0` filter below would silently treat as "
-                "unvisited, dropping those observations with no error. "
-                f"Indices must be in [-1, n_obs) with n_obs={n_obs}, using -1 "
-                "and only -1 for unvisited.",
-            )
-            # A repeated visited index would gather one observation twice into
-            # the working set while silently dropping another. That is exactly
-            # what ``init_prototypes``'s own repeat guard exists to catch, but
-            # the binning below sees slots already gathered into the prior
-            # stage's order, never the indices themselves, so it can never
-            # trigger that guard -- it has to be checked here instead.
-            visited_counts = jnp.bincount(
-                jnp.where(prior >= 0, prior, n_obs), length=n_obs + 1
-            )
-            prior = value_error_if(
-                prior,
-                jnp.any(visited_counts[:n_obs] > 1),
-                "init.indices contains a repeated visited index. A repeat "
-                "gathers the same observation into the working set twice and "
-                "drops another silently; each visited index must appear at "
-                "most once.",
-            )
-            # Fixed shape: all ``n_obs`` slots, the visited observations first
-            # in the prior stage's order, then padding. Slicing out the visited
-            # subset instead would give a shape that depends on the prior
-            # stage's values, which no trace can hold. The padding repeats the
-            # last visited observation, so it holds finite data whenever the
-            # visited data do (a zero weight times a NaN is still NaN), its
-            # polyline steps are exactly zero, and the velocity checks below see
-            # nothing they would not see anyway. ``mask`` keeps it out of the
-            # binning, the fit and the result.
-            n_prior = prior.shape[0]
-            if n_prior < n_obs:
-                prior = jnp.pad(prior, (0, n_obs - n_prior), constant_values=-1)
-            visited = prior >= 0
-            # Stable, so the visited keep their order. A repeat-free index set in
-            # range has at most ``n_obs`` visited entries, so truncating to
-            # ``n_obs`` (when ``indices`` is longer) drops only padding.
-            compact = prior[jnp.argsort(~visited, stable=True)][:n_obs]
-            n_vis = jnp.sum(visited)
-            slot = jnp.arange(n_obs)
-            mask = slot < n_vis
-            work = jnp.where(mask, compact, compact[jnp.maximum(n_vis - 1, 0)])
-        sub_q = {k: v[work] for k, v in full_q.items()}
-        sub_p = {k: v[work] for k, v in full_p.items()}
-        sub_w = None if weights is None else weights[work]
-
-        if init is None:
+        n_obs = int(next(iter(q.values())).shape[0])
+        work, mask, n_vis = _working_set(prior, n_obs)
+        sub_q, sub_p, sub_w = _gather(work, q, p, weights)
+        # The standalone default, ``K / 4``, smooths over a quarter of the
+        # lattice on the first epoch and erases the prior stage's ordering.
+        # With one supplied there is nothing to discover globally, so start at
+        # ``sigma_end`` and do only the local smoothing the SOM is here for.
+        sigma_start = (
+            self.sigma_end
+            if self.sigma_start is None and prior is not None
+            else self.sigma_start
+        )
+        start = _som._check_schedule(  # noqa: SLF001
+            self.n_prototypes, self.n_epochs, sigma_start, self.sigma_end
+        )
+        metric, metric_scale = self._resolve_metric(sub_q, sub_p, prior, mask)
+        sub_p = self._check_velocities(sub_p, metric)
+        if prior is None:
             proto_q, proto_p = _som.init_prototypes(
                 sub_q, sub_p, n_prototypes=self.n_prototypes
             )
         else:
             # The slots are already in the prior stage's order, so
             # equi-frequency binning along it is binning the first ``n_vis``.
+            assert n_vis is not None  # noqa: S101  # set whenever there is a prior
             proto_q, proto_p = _som._bin_prototypes(  # noqa: SLF001
                 sub_q, sub_p, n_vis, self.n_prototypes
             )
+        d = _som._prepare(sub_q, sub_p, sub_w, mask, self.outlier_mixture)  # noqa: SLF001
+        pi, s2 = _som._init_mixture(proto_q, proto_p, d)  # noqa: SLF001
+        dtype = d.clean.dtype
+        return SOMState(
+            prototype_positions=dict(proto_q),
+            prototype_velocities=dict(proto_p),
+            pi=pi,
+            s2=s2,
+            metric_scale=jnp.asarray(metric_scale, dtype),
+            epoch=jnp.zeros((), jnp.int32),
+            work=work,
+            mask=mask,
+            metric=metric,
+            sigma_start=start,
+        )
 
-        # The standalone default, ``K / 4``, smooths over a quarter of the
-        # lattice on the first epoch and erases the prior stage's ordering. With
-        # one supplied there is nothing to discover globally, so start at
-        # ``sigma_end`` and do only the local smoothing the SOM is here for.
-        sigma_start = (
-            self.sigma_end
-            if self.sigma_start is None and init is not None
-            else self.sigma_start
+    def _step(
+        self,
+        state: "SOMState",
+        q: dict[str, Array],
+        p: dict[str, Array],
+        weights: Float[Array, " N"] | None,
+        /,
+    ) -> tuple["SOMState", OrderInfo]:
+        """Run one batch-Kohonen epoch.
+
+        The neighbourhood width follows the schedule from ``sigma_start`` to
+        ``sigma_end`` over ``n_epochs`` epochs, and stays at ``sigma_end`` for
+        any epoch past those.
+        """
+        n_obs = int(next(iter(q.values())).shape[0])
+        check_fitted_size(state.work, n_obs)
+        sub_q, sub_p, sub_w = _gather(state.work, q, p, weights)
+        d = _som._prepare(sub_q, sub_p, sub_w, state.mask, self.outlier_mixture)  # noqa: SLF001
+        pq, pp, pi, s2 = _som._epoch(  # noqa: SLF001
+            state.prototype_positions,
+            state.prototype_velocities,
+            state.pi,
+            state.s2,
+            jnp.minimum(state.epoch, self.n_epochs - 1),
+            d,
+            metric=state.metric,
+            metric_scale=state.metric_scale,
+            n_epochs=self.n_epochs,
+            sigma_start=state.sigma_start,
+            sigma_end=self.sigma_end,
         )
-        metric, metric_scale = self._resolve_metric(sub_q, sub_p, init, mask)
-        if metric.uses_velocity or self.orient_by_velocity:
-            sub_p = check_velocities(
-                sub_p,
-                self.nan_policy,
-                name="SOMOrderer",
-                nan_msg="SOMOrderer reads velocities here (a velocity-aware metric "
-                "or orient_by_velocity) and found a NaN. To treat NaN as a missing "
-                "velocity pass nan_policy='omit'; or drop those tracers; or order "
-                "on position alone (metric=SpatialDistanceMetric(), no "
-                "orient_by_velocity).",
-            )
-        backbone_q, backbone_p, lam, kept = _train_and_project(
-            self,
-            proto_q,
-            proto_p,
-            sub_q,
-            sub_p,
-            sigma_start,
-            metric,
-            metric_scale,
-            sub_w,
-            mask,
+        epoch = state.epoch + 1
+        new = dataclasses.replace(
+            state,
+            prototype_positions=dict(pq),  # type: ignore[arg-type]
+            prototype_velocities=dict(pp),  # type: ignore[arg-type]
+            pi=pi,
+            s2=s2,
+            epoch=epoch,
         )
-        if self.orient_by_velocity:
-            # Flip so the chord runs along the mean velocity rather than
-            # against it. Branchless to stay traceable; the arrays are
-            # backbone-sized, so both branches are cheap.
-            comps = sorted(backbone_q)
-            bb = jnp.stack([backbone_q[k] for k in comps], axis=-1)
-            bb_vel = jnp.stack([backbone_p[k] for k in comps], axis=-1)
-            tangent = jnp.diff(bb, axis=0)
-            vel_mid = 0.5 * (bb_vel[:-1] + bb_vel[1:])
-            # Finite terms only, as in MSTOrderer: ``nan < 0`` is False, so a
-            # NaN term would silently forbid the flip, and an inf one would
-            # outvote every other segment.
-            dots = tangent * vel_mid
-            flip = jnp.sum(jnp.where(jnp.isfinite(dots), dots, 0.0)) < 0.0
-            total = _polyline_length(backbone_q)
-            # ``total - lam`` also reverses the end-cap extrapolations, which
-            # sit outside [0, total], symmetrically.
-            lam = jnp.where(flip, total - lam, lam)
-            # Only ``backbone_q`` is carried on the result, so only it is
-            # flipped; ``backbone_p`` is not read again.
-            backbone_q = {
-                k: jnp.where(flip, v[::-1], v)  # type: ignore[index]  # jaxtyping shape alias: 1-D arrays
-                for k, v in backbone_q.items()
-            }
+        return new, OrderInfo(step=epoch)
+
+    def _project(
+        self,
+        state: "SOMState",
+        q: dict[str, Array],
+        p: dict[str, Array],
+        prior: AbstractResult | None,
+        weights: Float[Array, " N"] | None,
+        /,
+    ) -> OrderingResult:
+        """Order the tracers by their chord along the densified lattice.
+
+        ``weights`` weigh each tracer in the mixture's membership. With
+        ``params(state)`` and a ``prior``, only the tracers it visited are
+        ordered, as in a fit.
+        """
+        n_obs = int(next(iter(q.values())).shape[0])
+        check_fitted_size(state.work, n_obs)
+        if state.work is None and prior is not None:
+            work, mask, _ = _working_set(prior, n_obs)
+        else:
+            work, mask = state.work, state.mask
+        sub_q, sub_p, sub_w = _gather(work, q, p, weights)
+        sub_p = self._check_velocities(sub_p, state.metric)
+        backbone_q, lam, kept = _project_core(self, state, sub_q, sub_p, sub_w, mask)
+        if work is None:
+            work = jnp.arange(n_obs)
 
         # ``stable=True`` is JAX's default, made explicit because the tie
         # behaviour is a contract: observations with equal chord values keep
@@ -690,7 +623,8 @@ class SOMOrderer(AbstractOrderer):
         # it is all-``True`` standalone with outlier rejection off.
         sort_key = jnp.where(kept, lam, jnp.inf)
         perm = jnp.argsort(sort_key, stable=True)
-        self._warn_if_disagrees(perm, kept, sub_q, init)
+        if mask is not None:  # the working set is in a prior stage's order
+            self._warn_if_disagrees(perm, kept, sub_q, prior)
         ordered = jnp.where(kept[perm], work[perm], -1)
         indices = (
             jnp.full(n_obs, -1, dtype=jnp.int32)
@@ -705,20 +639,217 @@ class SOMOrderer(AbstractOrderer):
             .at[target]
             .set(jnp.where(kept, lam, jnp.nan), mode="drop")
         )
-
         return OrderingResult(
-            positions=full_q,
-            velocities=full_p,
+            positions=q,
+            velocities=p,
             indices=indices,
             gamma_range=(-1.0, 1.0),
             backbone=backbone_q,
             chord=chord_full,
-            weights=weights,
-            position_errors=position_errors,
-            velocity_errors=velocity_errors,
             # The *resolved* metric, not ``self.metric``: standalone it is
             # position-only, but chained after a velocity-aware stage it is
-            # derived from ``init``. A stage after this one reads the flag off
+            # derived from ``prior``. A stage after this one reads the flag off
             # the result, so it has to report what was actually used.
-            velocity_aware=metric.uses_velocity,
+            velocity_aware=state.metric.uses_velocity,
         )
+
+    def params(self, state: "SOMState", /) -> "SOMState":
+        """Keep the lattice and mixture, dropping the fitted tracers' working set.
+
+        The result forgets which tracers a prior stage kept, so ``project`` can
+        order other data. ``step`` or ``run`` on it fit every tracer given; to
+        keep training on the prior's tracers, step the full state instead.
+        """
+        return dataclasses.replace(state, work=None, mask=None)
+
+    def _check_velocities(
+        self, sub_p: dict[str, Array], metric: AbstractDistanceMetric, /
+    ) -> dict[str, Array]:
+        if not (metric.uses_velocity or self.orient_by_velocity):
+            return sub_p
+        return check_velocities(
+            sub_p,
+            self.nan_policy,
+            name="SOMOrderer",
+            nan_msg="SOMOrderer reads velocities here (a velocity-aware metric "
+            "or orient_by_velocity) and found a NaN. To treat NaN as a missing "
+            "velocity pass nan_policy='omit'; or drop those tracers; or order "
+            "on position alone (metric=SpatialDistanceMetric(), no "
+            "orient_by_velocity).",
+        )
+
+
+class SOMState(eqx.Module):
+    """What a :class:`SOMOrderer` fit has learned so far.
+
+    Attributes
+    ----------
+    prototype_positions, prototype_velocities
+        The lattice, shape ``(K,)`` per component.
+    pi
+        The outlier mixture's member fraction (``0.5`` without
+        ``outlier_mixture``).
+    s2
+        The mixture's squared tube width (unused without ``outlier_mixture``).
+    metric_scale
+        The metric's scale: the orderer's, or derived from the data after a
+        velocity-aware stage.
+    epoch
+        Epochs run.
+    work
+        The tracers the fit works on, in a prior stage's order and padded by
+        repeating the last (``None``: all, in input order). Fit-only.
+    mask
+        Which slots of ``work`` are real tracers (``None``: all). Fit-only.
+    metric
+        The metric, resolved at ``init``. Static.
+    sigma_start
+        The neighbourhood width at the first epoch, resolved at ``init``.
+        Static.
+
+    """
+
+    prototype_positions: dict[str, Array]
+    prototype_velocities: dict[str, Array]
+    pi: FSz0
+    s2: FSz0
+    metric_scale: FSz0
+    epoch: Int[Array, ""]
+    work: Int[Array, " N"] | None
+    mask: BSzN | None
+    metric: AbstractDistanceMetric = eqx.field(static=True)
+    sigma_start: float = eqx.field(static=True)
+
+
+def _gather(
+    work: Int[Array, " N"] | None,
+    q: dict[str, Array],
+    p: dict[str, Array],
+    weights: Float[Array, " N"] | None,
+    /,
+) -> tuple[dict[str, Array], dict[str, Array], Float[Array, " N"] | None]:
+    """Gather the working set's positions, velocities and weights."""
+    if work is None:
+        return q, p, weights
+    return (
+        {k: v[work] for k, v in q.items()},
+        {k: v[work] for k, v in p.items()},
+        None if weights is None else weights[work],
+    )
+
+
+@eqx.filter_jit
+def _project_core(
+    orderer: SOMOrderer,
+    state: SOMState,
+    sub_q: dict[str, Array],
+    sub_p: dict[str, Array],
+    sub_w: Float[Array, " N"] | None,
+    mask: BSzN | None,
+    /,
+) -> tuple[dict[str, Array], Float[Array, " N"], BSzN]:
+    """Densify the lattice, project onto it, and find each tracer's membership.
+
+    Jitted so the metric's ``(N, M)`` intermediates fuse; run eagerly each is
+    materialized separately, costing roughly 15x the memory at catalogue scale.
+    Returns the (oriented) backbone positions, each slot's chord and whether
+    it is kept.
+    """
+    metric, metric_scale = state.metric, state.metric_scale
+    d = _som._prepare(sub_q, sub_p, sub_w, mask, orderer.outlier_mixture)  # noqa: SLF001
+    kept, _ = _som._membership(state.prototype_positions, state.pi, state.s2, d)  # noqa: SLF001
+    backbone_q, backbone_p = _som.densify(
+        state.prototype_positions,
+        state.prototype_velocities,
+        factor=orderer.densify_factor,
+    )
+    lam = _som.chord(
+        backbone_q, backbone_p, sub_q, sub_p, metric=metric, metric_scale=metric_scale
+    )
+    if orderer.orient_by_velocity:
+        # Flip so the chord runs along the mean velocity rather than
+        # against it. Branchless to stay traceable; the arrays are
+        # backbone-sized, so both branches are cheap.
+        comps = sorted(backbone_q)
+        bb = jnp.stack([backbone_q[k] for k in comps], axis=-1)
+        bb_vel = jnp.stack([backbone_p[k] for k in comps], axis=-1)
+        tangent = jnp.diff(bb, axis=0)
+        vel_mid = 0.5 * (bb_vel[:-1] + bb_vel[1:])
+        # Finite terms only, as in MSTOrderer: ``nan < 0`` is False, so a
+        # NaN term would silently forbid the flip, and an inf one would
+        # outvote every other segment.
+        dots = tangent * vel_mid
+        flip = jnp.sum(jnp.where(jnp.isfinite(dots), dots, 0.0)) < 0.0
+        total = _polyline_length(backbone_q)
+        # ``total - lam`` also reverses the end-cap extrapolations, which
+        # sit outside [0, total], symmetrically.
+        lam = jnp.where(flip, total - lam, lam)
+        # Only ``backbone_q`` is carried on the result, so only it is
+        # flipped; ``backbone_p`` is not read again.
+        backbone_q = {k: jnp.where(flip, v[::-1], v) for k, v in backbone_q.items()}
+    return dict(backbone_q), lam, kept
+
+
+def _working_set(
+    prior: AbstractResult | None, n_obs: int, /
+) -> tuple[Int[Array, " N"] | None, BSzN | None, Int[Array, ""] | None]:
+    """Find the tracers a fit works on: ``(work, mask, n_visited)``.
+
+    With no ``prior``: everything, in input order (``None, None, None``).
+    Otherwise exactly what the prior stage visited, in its order, then padding
+    that repeats the last visited tracer; points it rejected stay rejected.
+    """
+    if prior is None:
+        return None, None, None
+    # ``indices`` is the only ordering field ``AbstractResult`` guarantees.
+    idx = jnp.asarray(prior.indices)
+    # The core's own range guard cannot see these: the binning runs on slots
+    # already gathered into the prior stage's order, not on these indices.
+    # Without this, a ``prior`` carried over from a larger dataset gathers out
+    # of bounds, which JAX silently clamps -- the result then reports every
+    # observation visited while several carry a nan chord.
+    idx = value_error_if(
+        idx,
+        jnp.any(idx >= n_obs) | jnp.any(idx < -1),
+        "prior.indices contains an index outside [-1, n_obs). Too large "
+        "means the prior result was computed on a different, larger "
+        "dataset; below -1 means a sentinel other than the documented "
+        "-1, which the `>= 0` filter below would silently treat as "
+        "unvisited, dropping those observations with no error. "
+        f"Indices must be in [-1, n_obs) with n_obs={n_obs}, using -1 "
+        "and only -1 for unvisited.",
+    )
+    # A repeated visited index would gather one observation twice into the
+    # working set while silently dropping another. That is exactly what
+    # ``init_prototypes``'s own repeat guard exists to catch, but the binning
+    # sees slots already gathered into the prior stage's order, never the
+    # indices themselves, so it can never trigger that guard.
+    visited_counts = jnp.bincount(jnp.where(idx >= 0, idx, n_obs), length=n_obs + 1)
+    idx = value_error_if(
+        idx,
+        jnp.any(visited_counts[:n_obs] > 1),
+        "prior.indices contains a repeated visited index. A repeat "
+        "gathers the same observation into the working set twice and "
+        "drops another silently; each visited index must appear at "
+        "most once.",
+    )
+    # Fixed shape: all ``n_obs`` slots, the visited observations first in the
+    # prior stage's order, then padding. Slicing out the visited subset
+    # instead would give a shape that depends on the prior stage's values,
+    # which no trace can hold. The padding repeats the last visited
+    # observation, so it holds finite data whenever the visited data do (a
+    # zero weight times a NaN is still NaN), its polyline steps are exactly
+    # zero, and the velocity checks see nothing they would not see anyway.
+    # ``mask`` keeps it out of the binning, the fit and the result.
+    n_prior = idx.shape[0]
+    if n_prior < n_obs:
+        idx = jnp.pad(idx, (0, n_obs - n_prior), constant_values=-1)
+    visited = idx >= 0
+    # Stable, so the visited keep their order. A repeat-free index set in
+    # range has at most ``n_obs`` visited entries, so truncating to ``n_obs``
+    # (when ``indices`` is longer) drops only padding.
+    compact = idx[jnp.argsort(~visited, stable=True)][:n_obs]
+    n_vis = jnp.sum(visited)
+    mask = jnp.arange(n_obs) < n_vis
+    work = jnp.where(mask, compact, compact[jnp.maximum(n_vis - 1, 0)])
+    return work, mask, n_vis

@@ -31,9 +31,10 @@ This guide shows how to use the orderers, and the track fit, under `jit`, `vmap`
   `bootstrap_track` runs its fits in a Python loop, so under `jit` compile time and
   program size grow in proportion to `n_samples`.
 
-{class}`~phasecurvefit.orderers.RidgeOrderer` runs on the host with SciPy, so it
-raises a `TypeError` under `jit`, `vmap` or `grad`. Call it outside the transform,
-or use `MSTOrderer`, which traces.
+{class}`~phasecurvefit.orderers.RidgeOrderer` traces too. Under `grad` only the
+projection onto its backbone is differentiable: the backbone is found from the data
+with the gradient stopped, so the gradient of a sample's `chord` with respect to its
+position is the unit tangent of the backbone there.
 
 The examples below use the local-flow walk.
 
@@ -80,12 +81,10 @@ result = order_from(position, velocity, start_idx=0)
 
 ## Order many streams with `vmap`
 
-Stack streams of the same length along a leading axis and map over it. `jaxmore.vmap`
-takes the orderer as a static keyword:
+Stack streams of the same length along a leading axis and map over it. The orderer
+is static configuration, so close over it and map over the data:
 
 ```{code-cell} python
-from jaxmore import vmap
-
 streams_pos = [
     {"x": jnp.array([0.0, 1.0, 2.0])},
     {"x": jnp.array([3.0, 4.0, 5.0])},
@@ -100,12 +99,11 @@ streams_vel = [
 stacked_pos = {"x": jnp.stack([s["x"] for s in streams_pos])}
 stacked_vel = {"x": jnp.stack([s["x"] for s in streams_vel])}
 
-batched_fn = vmap(
-    pcf.order,
-    in_axes=(0, 0),
-    static_kw={"orderer": pcf.orderers.LocalFlowOrderer(start_idx=0, metric_scale=1.0)},
-)
+orderer = pcf.orderers.LocalFlowOrderer(start_idx=0, metric_scale=1.0)
+batched_fn = jax.vmap(lambda q, p: pcf.order(q, p, orderer))
 results = batched_fn(stacked_pos, stacked_vel)
+first = pcf.order(streams_pos[0], streams_vel[0], orderer)
+assert bool(jnp.all(results.indices[0] == first.indices))
 print(f"Ordered {results.indices.shape[0]} streams")
 ```
 

@@ -1,27 +1,29 @@
 """Sequential composition of orderers.
 
 ``ChainOrderer`` runs its stages in order, threading each stage's result into
-the next as ``init``::
+the next as ``prior``::
 
     pcf.order(q, p, MSTOrderer(k=10) | LocalFlowOrderer())
 
-A stage must *accept* ``init`` to sit anywhere but the head, though it is free
-to ignore the value. An orderer predating the parameter can still lead a chain
--- the head is called without ``init`` -- but raises ``TypeError`` if placed
-after another stage, rather than silently discarding what came before.
-
-``order`` must stay a plain method, not a ``plum`` dispatch: the chain forwards
-its arguments untouched so each stage's own dispatch selects itself.
+``init`` fits every stage but the last to the end and starts the last; ``step``
+and ``run`` advance the last stage; ``project`` threads the priors through every
+stage again.
 """
 
-__all__: tuple[str, ...] = ("ChainOrderer",)
+__all__: tuple[str, ...] = ("ChainOrderer", "ChainState")
 
-from jaxtyping import Array, Float
+import equinox as eqx
+import jax.random as jr
+from jaxtyping import Array, Float, PRNGKeyArray
 
-from .base import AbstractOrderer, _set_kwargs
+from .base import AbstractOrderer, OrderInfo, State
 from phasecurvefit._src.abstract_result import AbstractResult
-from phasecurvefit._src.algorithm import StateMetadata
-from phasecurvefit._src.custom_types import VectorComponents
+
+
+class ChainState(eqx.Module):
+    """One State per stage of a :class:`ChainOrderer`."""
+
+    stages: tuple[State, ...]
 
 
 class ChainOrderer(AbstractOrderer):
@@ -44,7 +46,7 @@ class ChainOrderer(AbstractOrderer):
     >>> chain = pcf.orderers.ChainOrderer(
     ...     pcf.orderers.LocalFlowOrderer(), pcf.orderers.LocalFlowOrderer()
     ... )
-    >>> chain.order(pos, vel).indices
+    >>> pcf.order(pos, vel, chain).indices
     Array([0, 1, 2, 3], dtype=int32)
 
     The ``|`` operator builds the same thing, and flattens:
@@ -55,6 +57,9 @@ class ChainOrderer(AbstractOrderer):
 
     """
 
+    # A pytree field, not static: a stage may hold an array or Quantity
+    # hyperparameter (``LocalFlowOrderer.metric_scale``), and equinox warns on
+    # arrays in a static field.
     stages: tuple[AbstractOrderer, ...]
 
     def __init__(self, *stages: AbstractOrderer) -> None:
@@ -68,31 +73,78 @@ class ChainOrderer(AbstractOrderer):
             raise ValueError(msg)
         self.stages = flat
 
-    def order(
-        self,
-        positions: VectorComponents,
-        velocities: VectorComponents,
-        *,
-        metadata: StateMetadata | None = None,
-        init: AbstractResult | None = None,
-        weights: Float[Array, " n_obs"] | None = None,
-        position_errors: VectorComponents | None = None,
-        velocity_errors: VectorComponents | None = None,
-    ) -> AbstractResult:
-        """Run each stage in turn, feeding its result to the next as ``init``.
+    def _with_usys(self, usys: object, /) -> "ChainOrderer":
+        return ChainOrderer(*(s._with_usys(usys) for s in self.stages))  # noqa: SLF001
 
-        ``weights``, ``position_errors`` and ``velocity_errors`` go to every stage.
-        """
-        result = init
-        for stage in self.stages:
-            # ``init`` is omitted while there is none, so a stage written against
-            # v0.3.1's ``order()`` still works as the head of a chain.
-            kw = _set_kwargs(
-                init=result,
-                weights=weights,
-                position_errors=position_errors,
-                velocity_errors=velocity_errors,
+    def num_steps(self, n_obs: int, /) -> int:
+        """Return the last stage's: ``init`` already ran the others to the end."""
+        return self.stages[-1].num_steps(n_obs)
+
+    def _init(
+        self,
+        key: PRNGKeyArray,
+        q: dict[str, Array],
+        p: dict[str, Array],
+        prior: AbstractResult | None,
+        weights: Float[Array, " N"] | None,
+        /,
+    ) -> ChainState:
+        """Fit every stage but the last, each fed the one before as ``prior``."""
+        n = int(next(iter(q.values())).shape[0])
+        keys = jr.split(key, len(self.stages))
+        states = []
+        for stage, k in zip(self.stages[:-1], keys[:-1], strict=True):
+            st = stage._init(k, q, p, prior, weights)  # noqa: SLF001
+            st, _ = stage._run(st, q, p, stage.num_steps(n), weights)  # noqa: SLF001
+            states.append(st)
+            prior = stage._project(st, q, p, prior, weights)  # noqa: SLF001
+        states.append(self.stages[-1]._init(keys[-1], q, p, prior, weights))  # noqa: SLF001
+        return ChainState(stages=tuple(states))
+
+    def _step(
+        self,
+        state: ChainState,
+        q: dict[str, Array],
+        p: dict[str, Array],
+        weights: Float[Array, " N"] | None,
+        /,
+    ) -> tuple[ChainState, OrderInfo]:
+        last, info = self.stages[-1]._step(state.stages[-1], q, p, weights)  # noqa: SLF001
+        return ChainState(stages=(*state.stages[:-1], last)), info
+
+    def _run(
+        self,
+        state: ChainState,
+        q: dict[str, Array],
+        p: dict[str, Array],
+        num_steps: int,
+        weights: Float[Array, " N"] | None,
+        /,
+    ) -> tuple[ChainState, OrderInfo]:
+        last, info = self.stages[-1]._run(  # noqa: SLF001
+            state.stages[-1], q, p, num_steps, weights
+        )
+        return ChainState(stages=(*state.stages[:-1], last)), info
+
+    def _project(
+        self,
+        state: ChainState,
+        q: dict[str, Array],
+        p: dict[str, Array],
+        prior: AbstractResult | None,
+        weights: Float[Array, " N"] | None,
+        /,
+    ) -> AbstractResult:
+        """Project with each stage in turn, feeding its result to the next."""
+        for stage, st in zip(self.stages, state.stages, strict=True):
+            prior = stage._project(st, q, p, prior, weights)  # noqa: SLF001
+        assert prior is not None  # noqa: S101  # __init__ rejects zero stages
+        return prior
+
+    def params(self, state: ChainState, /) -> ChainState:
+        """Each stage's params."""
+        return ChainState(
+            stages=tuple(
+                s.params(st) for s, st in zip(self.stages, state.stages, strict=True)
             )
-            result = stage.order(positions, velocities, metadata=metadata, **kw)
-        assert result is not None  # noqa: S101  # __init__ rejects zero stages
-        return result
+        )
