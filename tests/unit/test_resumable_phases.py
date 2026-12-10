@@ -440,6 +440,15 @@ def test_the_one_shot_joint_phase_keeps_a_width_net_the_model_has():
     )
     assert trained.width is not None
     assert bool(trained.width.sigma_max == stop)
+    # The given net was trained, not replaced: a fresh one would start elsewhere.
+    fresh = s.cfg.membership.make_width_net(key=jr.key(99))
+    given = jnp.linalg.norm(
+        trained.width.mlp.layers[0].weight - width.mlp.layers[0].weight
+    )
+    other = jnp.linalg.norm(
+        trained.width.mlp.layers[0].weight - fresh.mlp.layers[0].weight
+    )
+    assert given < other
 
 
 def test_width_reports_the_ceiling_training_reached():
@@ -623,17 +632,22 @@ def test_plan_repr_lists_the_counts():
     assert repr(pcf.nn.Plan(1, 2, 3)) == "Plan(encoder=1, decoder=2, joint=3)"
 
 
-def test_plan_takes_numpy_integers_but_not_bools():
-    plan = pcf.nn.Plan(np.int64(3), np.int32(2), 1)  # type: ignore[arg-type]
+def test_plan_counts_epochs_as_jaxmore_does():
+    """Whatever ``operator.index`` takes (numpy integers, bools) is a count."""
+    plan = pcf.nn.Plan(np.int64(3), np.int32(2), joint=True)  # type: ignore[arg-type]
     assert plan.counts == (3, 2, 1)
     assert type(plan.encoder) is int
-    with pytest.raises(TypeError, match="must be an int"):
-        pcf.nn.Plan(encoder=True)
+    assert type(plan.joint) is int
 
 
-@pytest.mark.parametrize("bad", [-1, 2.5])
-def test_plan_refuses_a_bad_count(bad):
+def test_plan_refuses_a_negative_count():
     with pytest.raises(ValueError, match="non-negative int"):
+        pcf.nn.Plan(joint=-1)
+
+
+@pytest.mark.parametrize("bad", [2.5, np.float64(3.0)])
+def test_plan_refuses_a_float_count_with_a_type_error_as_v05_did(bad):
+    with pytest.raises(TypeError):
         pcf.nn.Plan(joint=bad)
 
 
