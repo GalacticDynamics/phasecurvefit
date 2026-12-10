@@ -217,10 +217,12 @@ class RidgeOrderer(AbstractOrderer):
             # distances overflow for data near 1e17, and h**2 underflows near
             # 1e-19. The centre and scale are constants, so the gradient of
             # the chord is still the unit tangent.
+            # The corner and a power-of-two scale keep a pixel grid exact,
+            # so ties between neighbours do not move with the data's extent.
             fixed = jax.lax.stop_gradient(pts)
-            centre = jnp.mean(fixed, axis=0)
-            scale = jnp.max(jnp.max(fixed, axis=0) - jnp.min(fixed, axis=0))
-            scale = jnp.where(scale > 0, scale, 1.0)
+            centre = jnp.min(fixed, axis=0)
+            extent = jnp.max(jnp.max(fixed, axis=0) - centre)
+            scale = jnp.where(extent > 0, 2.0 ** jnp.ceil(jnp.log2(extent)), 1.0)
             x = (pts - centre) / scale
             m = jaxknn.bucket(n)
             pad = jaxknn.far_rows(jax.lax.stop_gradient(x), m - n)
@@ -302,11 +304,11 @@ def _subsample(
 
     Gumbel top-k with ``key`` (default ``jr.key(0)``), so the draw is
     reproducible and does not alias with an image's rows the way a stride can.
-    Samples with zero weight fill in only when fewer than ``m`` have weight,
-    and padding (``~valid``)
-    only after those. Each sample's Gumbel draw depends on its index alone, not
-    on ``n``, so padding the input does not change which real samples are
-    drawn. Returns the input (and its ``valid``) when ``n <= m``.
+    When fewer than ``m`` have weight, the rest of the draw is padding: far
+    away and marked invalid, as if those slots were dropped. Each sample's
+    Gumbel draw depends on its index alone, not on ``n``, so padding the input
+    does not change which real samples are drawn. Returns the input (and its
+    ``valid``) when ``n <= m``.
     """
     n = pts.shape[0]
     valid = jnp.ones(n, bool) if valid is None else valid
@@ -319,7 +321,12 @@ def _subsample(
     score = jnp.where(valid, jnp.where(w > 0, g, g - 1e3), -jnp.inf)
     _, idx = jax.lax.top_k(score, m)
     idx = jnp.sort(idx)
-    return pts[idx], w[idx], valid[idx]
+    sub, sw = pts[idx], w[idx]
+    # Zero-weight fill-in counts as padding and moves far away, as if dropped:
+    # near the data it would take real samples' kNN slots and the bandwidth.
+    keep = valid[idx] & (sw > 0)
+    anchor = jnp.where(keep[:, None], sub, sub[jnp.argmax(keep)])
+    return jnp.where(keep[:, None], sub, jaxknn.far_rows(anchor, m)), sw, keep
 
 
 def _density(
