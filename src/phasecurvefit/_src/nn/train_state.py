@@ -105,7 +105,10 @@ class TrainState(eqx.Module):
         The `Plan`, static.
     membership
         Whether the state was initialised with mixture membership, static.
-        `run_phase` refuses a configuration that differs.
+        `run_phase` refuses a configuration that differs in this. The other
+        membership settings (background density, ceiling, ramp, width size) are
+        part of the configuration that must be the same on every call; they are
+        not compared.
 
     """
 

@@ -146,7 +146,11 @@ def _assert_resumed(variant: str, phase: str):
 
 @pytest.mark.parametrize("phase", PHASES)
 def test_split_run_equals_one_run(phase):
-    """Every phase: 2 epochs and 2 more match 4. The joint one ramps lambda_p."""
+    """Every phase: 2 epochs and 2 more match 4. The joint one ramps lambda_p.
+
+    This does not cover a joint phase that rebuilds its targets from the moving
+    encoder: that needs density weights, and is tested separately below.
+    """
     _assert_resumed("plain", phase)
 
 
@@ -431,24 +435,21 @@ def test_the_one_shot_joint_phase_keeps_a_width_net_the_model_has():
     _, stop = s.cfg.membership.sigma_ceiling
     width = s.cfg.membership.make_width_net(key=jr.key(5))
     model = eqx.tree_at(lambda m: m.width, s.model, width, is_leaf=lambda x: x is None)
-    trained, _, _ = train_ordering_and_track_net(
-        model,
-        s.ws,
-        mask=jnp.ones(N, dtype=bool),
-        config=s.cfg.autoencoder_config(),
-        key=jr.key(1),
-    )
-    assert trained.width is not None
-    assert bool(trained.width.sigma_max == stop)
-    # The given net was trained, not replaced: it moved far less than the distance
-    # between two independent initialisations.
-    fresh = s.cfg.membership.make_width_net(key=jr.key(99))
-    given = jnp.linalg.norm(
-        trained.width.mlp.layers[0].weight - width.mlp.layers[0].weight
-    )
-    apart = jnp.linalg.norm(fresh.mlp.layers[0].weight - width.mlp.layers[0].weight)
-    assert given < 0.1 * apart
-    assert given > 0  # and it was trained
+
+    def weight(epochs):
+        cfg = dataclasses.replace(s.cfg, n_epochs_both=epochs).autoencoder_config()
+        trained, _, _ = train_ordering_and_track_net(
+            model, s.ws, mask=jnp.ones(N, dtype=bool), config=cfg, key=jr.key(1)
+        )
+        assert trained.width is not None
+        return trained.width
+
+    # Not replaced: with no epochs the given net comes back as it was.
+    assert jnp.array_equal(weight(0).mlp.layers[0].weight, width.mlp.layers[0].weight)
+    # Trained: with epochs its weights move, and the width ends at `stop`.
+    trained = weight(TOTAL)
+    assert not jnp.array_equal(trained.mlp.layers[0].weight, width.mlp.layers[0].weight)
+    assert bool(trained.sigma_max == stop)
 
 
 def test_width_reports_the_ceiling_training_reached():
