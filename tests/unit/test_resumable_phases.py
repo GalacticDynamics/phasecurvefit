@@ -448,6 +448,7 @@ def test_the_one_shot_joint_phase_keeps_a_width_net_the_model_has():
     )
     apart = jnp.linalg.norm(fresh.mlp.layers[0].weight - width.mlp.layers[0].weight)
     assert given < 0.1 * apart
+    assert given > 0  # and it was trained
 
 
 def test_width_reports_the_ceiling_training_reached():
@@ -593,6 +594,30 @@ def test_init_keeps_a_width_net_the_model_already_has():
     assert jnp.array_equal(
         state.model.width.mlp.layers[0].weight, width.mlp.layers[0].weight
     )
+
+
+def test_split_joint_run_with_density_weights_and_errors_equals_one_run():
+    """Each piece takes its density weights from the encoder the phase began with."""
+    s = _setup("plain")
+    cfg = dataclasses.replace(s.cfg, weight_by_density=True)
+    extra = {
+        "weights": jnp.linspace(0.5, 1.5, N),
+        "position_errors": jnp.full((N, s.ws.shape[1] // 2), 0.1),
+    }
+
+    def run(state, phase, n):
+        return pcf.nn.run_phase(
+            state, s.ws, s.idx, config=cfg, phase=phase, num_epochs=n, **extra
+        )
+
+    state = pcf.nn.init_train_state(s.model, s.ws, config=cfg, key=jr.key(1))
+    for phase in ("encoder", "decoder"):
+        state, _ = run(state, phase, TOTAL)
+    one, one_losses = run(state, "joint", TOTAL)
+    half, first = run(state, "joint", PIECE)
+    both, second = run(half, "joint", PIECE)
+    _assert_same(both.model, one.model)
+    _assert_same(jnp.concatenate([first, second]), one_losses)
 
 
 def test_the_joint_phase_takes_position_and_velocity_errors():
