@@ -440,15 +440,14 @@ def test_the_one_shot_joint_phase_keeps_a_width_net_the_model_has():
     )
     assert trained.width is not None
     assert bool(trained.width.sigma_max == stop)
-    # The given net was trained, not replaced: a fresh one would start elsewhere.
+    # The given net was trained, not replaced: it moved far less than the distance
+    # between two independent initialisations.
     fresh = s.cfg.membership.make_width_net(key=jr.key(99))
     given = jnp.linalg.norm(
         trained.width.mlp.layers[0].weight - width.mlp.layers[0].weight
     )
-    other = jnp.linalg.norm(
-        trained.width.mlp.layers[0].weight - fresh.mlp.layers[0].weight
-    )
-    assert given < other
+    apart = jnp.linalg.norm(fresh.mlp.layers[0].weight - width.mlp.layers[0].weight)
+    assert given < 0.1 * apart
 
 
 def test_width_reports_the_ceiling_training_reached():
