@@ -583,7 +583,7 @@ def test_a_one_epoch_joint_phase_runs_with_a_float32_model_under_x64():
     s = _setup("plain")
     cfg = dataclasses.replace(s.cfg, n_epochs_encoder=1, n_epochs_decoder=1)
     cfg = dataclasses.replace(cfg, n_epochs_both=1)
-    with jax.enable_x64(enable=True):
+    with jax.enable_x64(True):  # noqa: FBT003
         model = jax.tree.map(
             lambda x: (
                 x.astype(jnp.float32)
