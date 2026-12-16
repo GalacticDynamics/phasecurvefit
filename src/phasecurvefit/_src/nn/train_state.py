@@ -241,8 +241,8 @@ def _check_ready(state: TrainState, phase: Phase, p: int, /) -> None:
             n = int(state.planned[q])
             msg = (
                 f"the {phase} phase needs the {_PHASES[q]} phase to have finished "
-                f"its plan ({n} epoch{'' if n == 1 else 's'}), but "
-                f"{int(state.done[q])} are done."
+                f"its plan ({n} epoch{'' if n == 1 else 's'}), but only "
+                f"{int(state.done[q])} done."
             )
             raise ValueError(msg)
     for q in range(p + 1, 3):

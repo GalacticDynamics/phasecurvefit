@@ -28,6 +28,7 @@ from phasecurvefit._src.nn.autoencoder import (
     _joint_filter_spec,
     train_ordering_and_track_net,
 )
+from phasecurvefit._src.nn.trainer import EqxScanTrainer
 
 N = 32
 PIECE = 2  # epochs of each of the two pieces
@@ -692,6 +693,28 @@ def test_a_one_epoch_joint_phase_runs_with_a_float32_model_under_x64():
             model, s.ws.astype(jnp.float32), s.idx, config=cfg, key=jr.key(1)
         )
     assert bool(jnp.all(jnp.isfinite(losses)))
+
+
+@pytest.mark.parametrize("phase", PHASES)
+def test_a_phase_draws_its_batches_from_the_state_key_folded_with_its_index(
+    phase, monkeypatch
+):
+    """The run key of phase ``p`` is ``fold_in(key, p)``; the phases do not share it."""
+    seen = []
+    original = EqxScanTrainer.run
+
+    def spy(self, *args, key, **kw):
+        seen.append(jr.key_data(key))
+        return original(self, *args, key=key, **kw)
+
+    monkeypatch.setattr(EqxScanTrainer, "run", spy)
+    s = _setup("plain")
+    state = _before("plain", phase)
+    seen.clear()
+    _run(s, state, phase, 1)
+    expected = jr.fold_in(jr.wrap_key_data(state.key_data), PHASES.index(phase))
+    assert len(seen) == 1
+    assert np.array_equal(seen[0], jr.key_data(expected))
 
 
 def test_a_python_int_is_not_a_key():
