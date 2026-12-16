@@ -172,6 +172,35 @@ class TestRidgeOrderer:
             chords.append(chord[:90])
         np.testing.assert_allclose(chords[0], chords[1], rtol=1e-4, atol=1e-5)
 
+    def test_zero_weights_and_padding_across_the_cap(self, monkeypatch):
+        """Zero weights give the same answer whether the bucket is under the cap.
+
+        The decision to subsample looks at the padded size, so zero-weight
+        samples must be dropped on both sides of it, not only past it.
+        """
+        monkeypatch.setattr(ridge, "_N_RIDGE", 100)
+        monkeypatch.setattr(ridge, "_N_ESTIMATE", 60)
+        key_a, key_r, key_w = jax.random.split(jax.random.key(2), 3)
+        ang = jax.random.uniform(key_a, (90,), minval=0.0, maxval=jnp.pi)
+        rad = 1.0 + 0.05 * jax.random.normal(key_r, (90,))
+        pts = jnp.stack([rad * jnp.cos(ang), rad * jnp.sin(ang)], axis=1)
+        w = jnp.where(jax.random.uniform(key_w, (90,)) < 0.3, 0.0, 1.0)
+        chords = []
+        for m in (96, 128):  # under the patched cap of 100, and over it
+            padded = jnp.concat([pts, jaxknn.far_rows(pts, m - 90)])
+            _, chord = _ridge(
+                padded,
+                jnp.concat([w, jnp.zeros(m - 90)]),
+                jnp.arange(m) < 90,
+                jnp.asarray(0.3),
+                jax.random.key(0),
+                k=8,
+                core=0.2,
+                trim=0.5,
+            )
+            chords.append(chord[:90])
+        np.testing.assert_allclose(chords[0], chords[1], rtol=1e-4, atol=1e-5)
+
     def test_result_contract(self):
         """Every sample is ordered, by its chord, and the weights are carried."""
         pos, vel, w = _arc_image()

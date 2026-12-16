@@ -304,29 +304,28 @@ def _subsample(
 
     Gumbel top-k with ``key`` (default ``jr.key(0)``), so the draw is
     reproducible and does not alias with an image's rows the way a stride can.
-    When fewer than ``m`` have weight, the rest of the draw is padding: far
-    away and marked invalid, as if those slots were dropped. Each sample's
-    Gumbel draw depends on its index alone, not on ``n``, so padding the input
-    does not change which real samples are drawn. Returns the input (and its
-    ``valid``) when ``n <= m``.
+    Each sample's Gumbel draw depends on its index alone, not on ``n``, so
+    padding the input does not change which real samples are drawn.
+
+    Zero-weight samples, and any slot short of weighted samples, come back as
+    padding: far away and marked invalid, as if dropped. Near the data they
+    would take real samples' kNN slots and pull the bandwidth estimate. This
+    holds at every size, so the padding never changes the answer.
     """
     n = pts.shape[0]
     valid = jnp.ones(n, bool) if valid is None else valid
-    if n <= m:  # static
-        return pts, w, valid
-    key = jr.key(0) if key is None else key
-    g = jax.vmap(lambda i: jr.gumbel(jr.fold_in(key, i), dtype=pts.dtype))(
-        jnp.arange(n)
-    )
-    score = jnp.where(valid, jnp.where(w > 0, g, g - 1e3), -jnp.inf)
-    _, idx = jax.lax.top_k(score, m)
-    idx = jnp.sort(idx)
-    sub, sw = pts[idx], w[idx]
-    # Zero-weight fill-in counts as padding and moves far away, as if dropped:
-    # near the data it would take real samples' kNN slots and the bandwidth.
-    keep = valid[idx] & (sw > 0)
-    anchor = jnp.where(keep[:, None], sub, sub[jnp.argmax(keep)])
-    return jnp.where(keep[:, None], sub, jaxknn.far_rows(anchor, m)), sw, keep
+    if n > m:  # static
+        key = jr.key(0) if key is None else key
+        g = jax.vmap(lambda i: jr.gumbel(jr.fold_in(key, i), dtype=pts.dtype))(
+            jnp.arange(n)
+        )
+        score = jnp.where(valid, jnp.where(w > 0, g, g - 1e3), -jnp.inf)
+        idx = jnp.sort(jax.lax.top_k(score, m)[1])
+        pts, w, valid = pts[idx], w[idx], valid[idx]
+    keep = valid & (w > 0)
+    anchor = jnp.where(keep[:, None], pts, pts[jnp.argmax(keep)])
+    far = jaxknn.far_rows(anchor, pts.shape[0])
+    return jnp.where(keep[:, None], pts, far), w, keep
 
 
 def _density(
@@ -485,8 +484,9 @@ def _smooth_and_project(
     step = jnp.linalg.norm(raw[1:] - raw[:-1], axis=1)
     med = _median(step, ar[:-1] < size - 1)
     med = jnp.where(size > 1, med, 1.0)  # no steps to take a median of
-    # Capped at the path's own length: wider means nothing, and coincident
-    # vertices (step 0) would otherwise ask for an astronomically wide kernel.
+    # Capped at the path's own length, so coincident vertices (step 0) do not
+    # ask for an astronomically wide kernel. A wider kernel would still bend
+    # the backbone a little more; at the cap it is already close to a chord.
     eps = jnp.finfo(raw.dtype).eps  # type: ignore[no-untyped-call]
     sigma = jnp.minimum(0.5 * h / jnp.maximum(med, eps), size)
     smooth = _smooth(raw, sigma)
