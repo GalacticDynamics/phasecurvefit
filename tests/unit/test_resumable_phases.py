@@ -429,6 +429,14 @@ def test_width_stays_at_the_start_when_the_joint_plan_is_one_epoch_or_none():
     start = 0.2
     membership = dataclasses.replace(s.cfg.membership, sigma_ceiling=(start, 0.1))
     cfg = dataclasses.replace(s.cfg, membership=membership)
+    # A longer plan starts at `start` too, and only the exact branch for `done <= 1`
+    # keeps it from being `exp(log(start))`.
+    long_plan = pcf.nn.Plan(TOTAL, TOTAL, TOTAL)
+    state = pcf.nn.init_train_state(
+        s.model, s.ws, config=cfg, plan=long_plan, key=jr.key(1)
+    )
+    assert state.model.width is not None
+    assert bool(state.model.width.sigma_max == start)
     for joint in (0, 1):
         plan = pcf.nn.Plan(TOTAL, TOTAL, joint)
         state = pcf.nn.init_train_state(
@@ -568,6 +576,15 @@ def test_a_membership_ramp_of_one_epoch_or_none_is_full(n):
         jnp.asarray(n)
     )
     assert bool(traced == 1.0)
+
+
+@pytest.mark.parametrize(
+    ("epoch", "want"), [(0, 0.0), (2, 0.4), (5, 1.0), (8, 1.0), (50, 1.0)]
+)
+def test_the_membership_ramp_rises_over_the_warmup_fraction(epoch, want):
+    """Over ``0.5 * (11 - 1)`` epochs: 0 at the start, 2 of 5 at epoch 2, 1 after."""
+    got = pcf.nn.membership_rampup(epoch, 11, warmup_frac=0.5)
+    assert float(got) == pytest.approx(want)
 
 
 def test_the_joint_phase_never_trains_sigma_max():
