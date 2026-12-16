@@ -512,9 +512,11 @@ def test_a_phase_past_its_plan_moves_its_end_with_it():
     state, _ = _run(s, _init("plain"), "encoder", TOTAL)
     state, _ = _run(s, state, "encoder", PIECE)
     _assert_same(state.phase_ends[0].encoder, state.model.encoder)
+    newest = state.model.encoder
     state, _ = _run(s, state, "decoder", PIECE)
-    one_run, _ = _run(s, _before("plain", "decoder"), "encoder", PIECE)
-    _assert_same(one_run.phase_ends[0].encoder, state.phase_ends[0].encoder)
+    # The decoder phase builds on that encoder and leaves it, and its end, alone.
+    _assert_same(state.phase_ends[0].encoder, newest)
+    _assert_same(state.model.encoder, newest)
 
 
 def test_the_joint_optimizer_state_starts_from_the_model_the_joint_phase_starts_from():
