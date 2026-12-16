@@ -120,9 +120,9 @@ class RidgeOrderer(AbstractOrderer):
     With two or more samples the returned ``backbone`` has 512 vertices,
     evenly spaced in arc length; with fewer it is the samples themselves. The
     inputs are padded to a size bucket (as
-    :class:`~phasecurvefit.neighbors.BucketKDTree` does), so calls with a
-    different number of samples in the same bucket reuse the compiled ridge
-    code.
+    :class:`~phasecurvefit.neighbors.BucketKDTree` does), so eager calls with
+    a different number of samples in the same bucket reuse the compiled ridge
+    code. Under an outer ``jit`` each number of samples is its own trace.
 
     Examples
     --------
@@ -219,9 +219,12 @@ class RidgeOrderer(AbstractOrderer):
             # the chord is still the unit tangent.
             # The corner and a power-of-two scale keep a pixel grid exact,
             # so ties between neighbours do not move with the data's extent.
+            # From the weighted samples only: zero-weight ones count as
+            # dropped, so a far one must not squash the rest.
             fixed = jax.lax.stop_gradient(pts)
-            centre = jnp.min(fixed, axis=0)
-            extent = jnp.max(jnp.max(fixed, axis=0) - centre)
+            on = ((w > 0) | ~jnp.any(w > 0))[:, None]
+            centre = jnp.min(jnp.where(on, fixed, jnp.inf), axis=0)
+            extent = jnp.max(jnp.max(jnp.where(on, fixed, -jnp.inf), axis=0) - centre)
             scale = jnp.where(extent > 0, 2.0 ** jnp.ceil(jnp.log2(extent)), 1.0)
             x = (pts - centre) / scale
             m = jaxknn.bucket(n)
@@ -557,8 +560,11 @@ def _estimate_bandwidth(
     """
     pts, w = jnp.asarray(pts), jnp.asarray(w, pts.dtype)
     valid = jnp.ones(pts.shape[0], bool) if valid is None else valid
-    hi = jnp.max(jnp.where(valid[:, None], pts, -jnp.inf), axis=0)
-    lo = jnp.min(jnp.where(valid[:, None], pts, jnp.inf), axis=0)
+    # Zero-weight samples count as dropped (see _subsample): not in the extent.
+    pos = valid & (w > 0)
+    on = (pos | (valid & ~jnp.any(pos)))[:, None]
+    hi = jnp.max(jnp.where(on, pts, -jnp.inf), axis=0)
+    lo = jnp.min(jnp.where(on, pts, jnp.inf), axis=0)
     extent = jnp.max(hi - lo)
     sub, ws, sub_valid = _subsample(pts, w, _N_ESTIMATE, valid, key)
     ws = ws / jnp.max(ws)  # as in _density: extreme weights over/underflow

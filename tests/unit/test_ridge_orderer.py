@@ -172,6 +172,20 @@ class TestRidgeOrderer:
             chords.append(chord[:90])
         np.testing.assert_allclose(chords[0], chords[1], rtol=1e-4, atol=1e-5)
 
+    def test_far_zero_weight_samples_change_nothing(self):
+        """Zero-weight samples count as dropped, in the extent and scale too."""
+        t = jnp.linspace(0.0, 3.0, 300)
+        noise = 0.02 * jax.random.normal(jax.random.key(1), (300,))
+        q = {"x": t, "y": jnp.sin(t) + noise}
+        orderer = pcf.orderers.RidgeOrderer()
+        want = pcf.order(q, q, orderer, weights=jnp.ones(300)).chord
+        far = {k: jnp.concat([v, jnp.array([-1e6, 1e6])]) for k, v in q.items()}
+        w = jnp.concat([jnp.ones(300), jnp.zeros(2)])
+        got = pcf.order(far, far, orderer, weights=w).chord
+        assert want is not None
+        assert got is not None
+        np.testing.assert_allclose(got[:300], want, rtol=1e-5, atol=1e-6)
+
     def test_zero_weights_and_padding_across_the_cap(self, monkeypatch):
         """Zero weights give the same answer whether the bucket is under the cap.
 
@@ -400,11 +414,10 @@ class TestBandwidthEstimate:
         np.testing.assert_allclose(scaled.chord, unit.chord, rtol=1e-4, atol=1e-5)
 
     def test_padding_never_joins_the_core(self):
-        """A wide bandwidth reaches the far padding, which must still be ignored.
+        """A bandwidth a few times the data's span still leaves the padding out.
 
-        With ``h`` a few times the data's span, the padding rows got a density
-        from the real samples, joined the dense core, and the backbone ran out
-        to them: on this line the chord came out in [1.6, 2.6], not [-0.31, 0.69].
+        The padding must not join the dense core or the backbone; if it did,
+        the chord on this line would run out towards it.
         """
         n = 100
         pts = jnp.stack([jnp.linspace(0.0, 1.0, n), jnp.zeros(n)], axis=1)
