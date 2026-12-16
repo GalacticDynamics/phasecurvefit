@@ -9,14 +9,6 @@ from typing import Any
 import equinox as eqx
 
 
-def _as_count(n: Any, /) -> int:
-    """Return ``n`` as a Python int, as jaxmore does: ``operator.index``.
-
-    Numpy integers and bools pass; a float raises `TypeError`, as in v0.4.
-    """
-    return operator.index(n)
-
-
 class Plan(eqx.Module):
     r"""Epochs scheduled for each phase of autoencoder training.
 
@@ -29,6 +21,8 @@ class Plan(eqx.Module):
     encoder, decoder, joint
         Epochs of phase 1 (the `OrderingNet`), phase 2 (the track net, with the
         encoder frozen) and phase 3 (encoder and decoder together).
+        The counts go through ``operator.index``, as in jaxmore: numpy integers and
+        bools pass, and a float raises `TypeError`, as in v0.4.
 
     Examples
     --------
@@ -39,9 +33,9 @@ class Plan(eqx.Module):
 
     """
 
-    encoder: int = eqx.field(static=True, default=800, converter=_as_count)
-    decoder: int = eqx.field(static=True, default=100, converter=_as_count)
-    joint: int = eqx.field(static=True, default=200, converter=_as_count)
+    encoder: int = eqx.field(static=True, default=800, converter=operator.index)
+    decoder: int = eqx.field(static=True, default=100, converter=operator.index)
+    joint: int = eqx.field(static=True, default=200, converter=operator.index)
 
     def __check_init__(self) -> None:
         for name in ("encoder", "decoder", "joint"):
