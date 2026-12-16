@@ -311,8 +311,9 @@ def _schedule_fraction(
     reads the same value as one run. ``num_epochs <= 1`` is 0: the start value.
     A length given as a Python int takes a path with the same arithmetic as v0.4
     (a division by a constant, which XLA folds), so that the one-shot trainers
-    keep their bits. The clip is on the epoch, not on the fraction: clipping the
-    fraction moves the last bit of ``lambda_p`` once XLA fuses it.
+    keep their bits. On that path the clip is on the epoch, not on the fraction:
+    clipping the fraction moves the last bit of ``lambda_p`` once XLA fuses it. A
+    length given as an array (as `run_phase` always does) clips the fraction.
     """
     if _is_static(num_epochs):
         if num_epochs <= 1:
