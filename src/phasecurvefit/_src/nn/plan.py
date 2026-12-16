@@ -8,6 +8,8 @@ from typing import Any
 
 import equinox as eqx
 
+_MAX_EPOCHS = 2**31 - 1
+
 
 class Plan(eqx.Module):
     r"""Epochs scheduled for each phase of autoencoder training.
@@ -40,8 +42,11 @@ class Plan(eqx.Module):
     def __check_init__(self) -> None:
         for name in ("encoder", "decoder", "joint"):
             n = getattr(self, name)
-            if n < 0:
-                msg = f"Plan.{name} must be a non-negative int, got {n!r}."
+            if not 0 <= n <= _MAX_EPOCHS:
+                msg = (
+                    f"Plan.{name} must be a non-negative int of at most "
+                    f"{_MAX_EPOCHS} (the epoch counters are int32), got {n!r}."
+                )
                 raise ValueError(msg)
 
     def __repr__(self) -> str:

@@ -73,6 +73,9 @@ class TrainState(eqx.Module):
     plain ``jax.jit`` refuses) and, once split with ``eqx.partition``, a ``lax``
     carry. Build one with `init_train_state`; advance it with `run_phase`.
 
+    A state held as numpy arrays (read back from the host) runs too, but is not
+    copied: the leaves a call leaves alone are shared with the state it returns.
+
     Attributes
     ----------
     model

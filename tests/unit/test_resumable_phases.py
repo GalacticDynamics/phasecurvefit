@@ -47,7 +47,7 @@ class Setup:
 
 
 @ft.cache
-def _setup(variant: str) -> Setup:
+def _setup(variant: str, /) -> Setup:
     t = jnp.linspace(0.0, 2.0, N)
     pos = {"x": jnp.cos(t), "y": jnp.sin(t)}
     vel = {"x": -jnp.sin(t), "y": jnp.cos(t)}
@@ -88,18 +88,18 @@ def _setup(variant: str) -> Setup:
     return Setup(model, jnp.concat([qs, ps], axis=1), jnp.arange(N), cfg)
 
 
-def _run(s: Setup, state, phase: Any, n: int):
+def _run(s: Setup, state, phase: Any, n: int, /):
     return pcf.nn.run_phase(state, s.ws, s.idx, config=s.cfg, phase=phase, num_epochs=n)
 
 
 @ft.cache
-def _init(variant: str):
+def _init(variant: str, /):
     s = _setup(variant)
     return pcf.nn.init_train_state(s.model, s.ws, config=s.cfg, key=jr.key(1))
 
 
 @ft.cache
-def _before(variant: str, phase: str):
+def _before(variant: str, phase: str, /):
     """Return the state at the start of ``phase``, the earlier ones run to plan."""
     state = _init(variant)
     for earlier in PHASES[: PHASES.index(phase)]:
@@ -108,30 +108,30 @@ def _before(variant: str, phase: str):
 
 
 @ft.cache
-def _one_run(variant: str, phase: str):
+def _one_run(variant: str, phase: str, /):
     return _run(_setup(variant), _before(variant, phase), phase, TOTAL)
 
 
 @ft.cache
-def _split_run(variant: str, phase: str):
+def _split_run(variant: str, phase: str, /):
     s = _setup(variant)
     state, first = _run(s, _before(variant, phase), phase, PIECE)
     state, second = _run(s, state, phase, PIECE)
     return state, jnp.concatenate([first, second])
 
 
-def _leaves(tree):
+def _leaves(tree, /):
     return jax.tree.leaves(eqx.filter(tree, eqx.is_array))
 
 
-def _assert_same(a, b, *, atol: float = 1e-6):
+def _assert_same(a, b, /, *, atol: float = 1e-6):
     la, lb = _leaves(a), _leaves(b)
     assert len(la) == len(lb)
     for x, y in zip(la, lb, strict=True):
         assert jnp.allclose(x, y, atol=atol, rtol=1e-5)
 
 
-def _assert_resumed(variant: str, phase: str):
+def _assert_resumed(variant: str, phase: str, /):
     one, one_losses = _one_run(variant, phase)
     split, split_losses = _split_run(variant, phase)
     assert jnp.allclose(split_losses, one_losses, atol=1e-6, rtol=1e-5)
@@ -166,7 +166,7 @@ def test_split_run_equals_one_run(variant, phase):
 # --- the schedules, one by one ------------------------------------------------
 
 
-def _trainer(variant: str) -> PathAutoencoderTrainer:
+def _trainer(variant: str, /) -> PathAutoencoderTrainer:
     cfg = _setup(variant).cfg
     coupling = _setup(variant).model.decoder
     return PathAutoencoderTrainer(
@@ -180,7 +180,7 @@ def _trainer(variant: str) -> PathAutoencoderTrainer:
     )
 
 
-def _schedules(trainer, epoch: int, *, num_epochs: int, total):
+def _schedules(trainer, epoch: int, /, *, num_epochs: int, total):
     kw = trainer.prepare_step_kw(
         epoch_idx=jnp.asarray(epoch),
         num_epochs=num_epochs,
@@ -770,9 +770,10 @@ def test_plan_counts_epochs_as_jaxmore_does():
     assert type(plan.joint) is int
 
 
-def test_plan_refuses_a_negative_count():
+@pytest.mark.parametrize("bad", [-1, 2**31])
+def test_plan_refuses_a_count_the_int32_counters_cannot_hold(bad):
     with pytest.raises(ValueError, match="non-negative int"):
-        pcf.nn.Plan(joint=-1)
+        pcf.nn.Plan(joint=bad)
 
 
 @pytest.mark.parametrize("bad", [2.5, np.float64(3.0)])
