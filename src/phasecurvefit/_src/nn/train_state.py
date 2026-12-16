@@ -384,9 +384,9 @@ def _advance(
         (
             model,
             tuple(opt if i == p else o for i, o in enumerate(state.opt)),
-            state.done.at[p].set(new_done),
+            jnp.asarray(state.done).at[p].set(new_done),
             phase_ends,
-            state.carry_key_data.at[p].set(jr.key_data(carry_key)),
+            jnp.asarray(state.carry_key_data).at[p].set(jr.key_data(carry_key)),
         ),
     )
 

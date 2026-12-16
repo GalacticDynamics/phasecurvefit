@@ -541,6 +541,19 @@ def test_the_joint_optimizer_state_starts_from_the_model_the_joint_phase_starts_
     _assert_same(state.opt[2], eqx.filter(bare, spec))
 
 
+def test_a_state_copied_to_the_host_runs_and_equals_the_device_one():
+    """A checkpoint read back as numpy arrays is a state like any other."""
+    s = _setup("plain")
+    start = _before("plain", "joint")
+    host = jax.device_get(start)
+    assert isinstance(host.done, np.ndarray)
+    from_host, host_losses = _run(s, host, "joint", PIECE)
+    from_device, device_losses = _run(s, start, "joint", PIECE)
+    _assert_same(from_host.model, from_device.model)
+    _assert_same(host_losses, device_losses)
+    assert jnp.array_equal(from_host.done, from_device.done)
+
+
 def test_zero_epochs_change_nothing():
     state = _init("plain")
     same, losses = _run(_setup("plain"), state, "encoder", 0)
