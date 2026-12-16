@@ -598,6 +598,24 @@ def test_a_one_epoch_joint_phase_runs_with_a_float32_model_under_x64():
     assert bool(jnp.all(jnp.isfinite(losses)))
 
 
+def test_a_phase_threads_its_carry_key_and_leaves_the_others_alone():
+    """The next piece of a phase continues from the key the last one ended with."""
+    state = _init("plain")
+    after, _ = _run(_setup("plain"), state, "encoder", PIECE)
+    assert not jnp.array_equal(after.carry_key_data[0], state.carry_key_data[0])
+    assert jnp.array_equal(after.carry_key_data[1:], state.carry_key_data[1:])
+
+
+def test_the_joint_phase_reads_the_background_density_of_the_state():
+    """It is fixed at init and must reach the mixture loss, not be recomputed."""
+    s = _setup("membership")
+    state = _before("membership", "joint")
+    other = eqx.tree_at(lambda x: x.log_bg_density, state, state.log_bg_density + 1.0)
+    _, losses = _run(s, state, "joint", 1)
+    _, other_losses = _run(s, other, "joint", 1)
+    assert not jnp.allclose(losses, other_losses)
+
+
 def test_zero_epochs_change_nothing():
     state = _init("plain")
     same, losses = _run(_setup("plain"), state, "encoder", 0)
