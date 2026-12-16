@@ -419,8 +419,9 @@ def run_phase(
     The data and ``config`` are arguments, not part of the state, and must be the
     same on every call of a training. Phases run in order: each phase needs every
     earlier one to have completed its plan (the decoder phase needs the encoder
-    phase, the joint phase needs both), because they build their targets from the
-    encoder it ended with. That is checked when ``state`` is concrete.
+    phase, the joint phase needs both). The decoder and joint phases build their
+    targets from the encoder the encoder phase ended with, and the joint phase
+    starts from the trained decoder. That is checked when ``state`` is concrete.
 
     ``num_epochs`` is a static Python int and sets the length of the loop only.
     Past the end of the plan, the schedules stay at their end values. The whole
