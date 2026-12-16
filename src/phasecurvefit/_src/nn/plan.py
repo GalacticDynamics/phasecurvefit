@@ -12,7 +12,7 @@ import equinox as eqx
 def _as_count(n: Any, /) -> int:
     """Return ``n`` as a Python int, as jaxmore does: ``operator.index``.
 
-    Numpy integers and bools pass; a float raises `TypeError`, as in v0.5.
+    Numpy integers and bools pass; a float raises `TypeError`, as in v0.4.
     """
     return operator.index(n)
 

@@ -407,7 +407,7 @@ def test_width_ends_at_exactly_the_stop_and_the_start():
 
 @pytest.mark.parametrize("n", [0, 1])
 def test_a_ceiling_of_one_epoch_is_exactly_the_start(n):
-    """As in v0.5: ``start``, not ``exp(log(start))``, also for a traced length."""
+    """As before: ``start``, not ``exp(log(start))``, also for a traced length."""
     kw = {"start": 0.05, "stop": 0.1}
     assert bool(pcf.nn.sigma_ceiling(0, n, **kw) == 0.05)
     traced = jax.jit(lambda m: pcf.nn.sigma_ceiling(0, m, **kw))(jnp.asarray(n))
@@ -596,7 +596,7 @@ def test_a_state_made_with_a_width_net_but_no_membership_config_is_refused():
 
 
 def test_an_empty_phase_still_checks_its_inputs():
-    """As in v0.5, velocity errors without a phase-space decoder are refused."""
+    """As before, velocity errors without a phase-space decoder are refused."""
     s = _setup("plain")
     err = jnp.full((*s.ws.shape[:1], s.ws.shape[1] // 2), 0.1)
     with pytest.raises(ValueError, match="need a phase-space decoder"):
