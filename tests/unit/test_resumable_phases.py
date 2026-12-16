@@ -268,6 +268,7 @@ def test_a_compiled_static_plan_gives_the_v04_lambda_p_and_ceiling(n):
     takes the array path, moves the last bit of ``lambda_p`` or of the ceiling.
     """
     trainer = _trainer("membership")
+    assert trainer.membership is not None
     lo, hi = trainer.lambda_p_range
     start, stop = trainer.membership.sigma_ceiling
 
