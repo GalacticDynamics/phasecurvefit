@@ -156,9 +156,10 @@ def test_split_run_equals_one_run(variant, phase):
     """Every phase: 2 epochs and 2 more match 4.
 
     The joint phase ramps lambda_p; with membership the width ceiling and the
-    membership ramp resume mid-schedule, and a learned coupling's ramp too. This
-    does not cover a joint phase that rebuilds its targets from the moving
-    encoder: that needs density weights, and is tested separately below.
+    membership ramp resume mid-schedule, and a learned coupling's ramp too. A
+    joint phase that rebuilds its targets from the moving encoder is covered too
+    (its member mask comes from the encoder at the end of the encoder phase); the
+    density weights are tested separately below.
     """
     _assert_resumed(variant, phase)
 
@@ -224,8 +225,8 @@ def test_schedules_hold_their_end_values_past_the_plan(variant):
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
-def test_traced_and_static_totals_agree(variant):
-    """A traced ``total_epochs`` gives the schedules of a concrete one."""
+def test_a_traced_total_gives_the_schedules_of_an_eager_one(variant):
+    """A ``total_epochs`` traced under jit gives the schedules it gives eagerly."""
     trainer = _trainer(variant)
 
     def traced(total):
@@ -256,6 +257,36 @@ def test_a_static_plan_length_gives_the_v04_bits(n, frac):
     got_ramp = jax.vmap(lambda i: pcf.nn.membership_rampup(i, n, warmup_frac=frac))
     assert jnp.array_equal(got_ceiling(e), ceiling)
     assert jnp.array_equal(got_ramp(e), ramp)
+
+
+@pytest.mark.parametrize("n", [6, 7, 13, 51])
+def test_a_compiled_static_plan_gives_the_v04_lambda_p_and_ceiling(n):
+    """Inside a compiled scan, as the one-shot trainers run it, the bits are v0.4's.
+
+    The eager check above does not fuse the arithmetic; the compiled one does,
+    and that is where a fraction clipped after the division, or a schedule that
+    takes the array path, moves the last bit of ``lambda_p`` or of the ceiling.
+    """
+    trainer = _trainer("membership")
+    lo, hi = trainer.lambda_p_range
+    start, stop = trainer.membership.sigma_ceiling
+
+    def reference(e):
+        frac = e.astype(float) / (n - 1)
+        ceiling = jnp.exp(jnp.log(start) + (jnp.log(stop) - jnp.log(start)) * frac)
+        return lo + (hi - lo) * frac, ceiling
+
+    def head(e):
+        kw = trainer.prepare_step_kw(epoch_idx=e, num_epochs=n, epoch_key=jr.key(0))
+        return kw["lambda_p"], kw["sigma_ceil"]
+
+    def scanned(f):
+        return jax.jit(
+            lambda: jax.lax.scan(lambda c, e: (c, f(e)), 0, jnp.arange(n))[1]
+        )()
+
+    for got, want in zip(scanned(head), scanned(reference), strict=True):
+        assert jnp.array_equal(got, want)
 
 
 @pytest.mark.parametrize("n_epochs", [6, 7, 13])
