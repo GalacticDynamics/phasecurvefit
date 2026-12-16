@@ -359,7 +359,10 @@ def test_the_structure_of_the_state_does_not_change(variant):
 def test_the_plan_is_static_and_planned_holds_its_counts():
     state = _init("plain")
     assert state.plan == _setup("plain").cfg.plan
-    assert not any(isinstance(x, pcf.nn.Plan) for x in jax.tree.leaves(state))
+    # A `Plan` has no array fields, so it flattens to no leaves wherever it sits; only
+    # the field's static flag keeps it out of the treedef's children.
+    plan_field = {f.name: f for f in dataclasses.fields(pcf.nn.TrainState)}["plan"]
+    assert plan_field.metadata["static"]
     assert state.planned.tolist() == [TOTAL, TOTAL, TOTAL]
     assert state.done.tolist() == [0, 0, 0]
 
@@ -552,6 +555,17 @@ def test_a_state_copied_to_the_host_runs_and_equals_the_device_one():
     _assert_same(from_host.model, from_device.model)
     _assert_same(host_losses, device_losses)
     assert jnp.array_equal(from_host.done, from_device.done)
+
+
+@pytest.mark.parametrize(
+    ("batch_size", "error"), [(0, ValueError), (-16, ValueError), (16.0, TypeError)]
+)
+def test_a_bad_batch_size_is_refused_by_an_empty_phase_too(batch_size, error):
+    s = _setup("plain")
+    cfg = dataclasses.replace(s.cfg, batch_size=batch_size)
+    state = pcf.nn.init_train_state(s.model, s.ws, config=cfg, key=jr.key(1))
+    with pytest.raises(error):
+        pcf.nn.run_phase(state, s.ws, s.idx, config=cfg, phase="encoder", num_epochs=0)
 
 
 def test_zero_epochs_change_nothing():

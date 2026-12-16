@@ -432,8 +432,9 @@ def posterior_membership(
                           + (1 - \pi_n) \, \rho_{\mathrm{bg}}}
 
     Here $\sigma(\gamma_n)$ is the fitted width, capped at the ceiling training
-    ended with (``sigma_ceiling`` at the last epoch: its ``stop`` after a joint
-    phase of more than one epoch, its ``start`` after one epoch or none, and the
+    ended with (``sigma_ceiling`` at the last epoch: its ``stop`` when the joint
+    plan is more than one epoch, its ``start`` when the plan is one epoch or none,
+    and the
     value at the last epoch done for a model taken from a `TrainState` part of the
     way through the joint phase), so the posterior uses the same width as the last
     epoch of training.

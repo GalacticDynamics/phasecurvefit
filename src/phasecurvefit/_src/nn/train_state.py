@@ -451,6 +451,11 @@ def run_phase(
             "with: initialise the state with the same config."
         )
         raise ValueError(msg)
+    # The checks of `jaxmore`'s trainer, which an empty phase would otherwise skip.
+    batch_size = operator.index(config.batch_size)
+    if batch_size <= 0:
+        msg = f"batch_size must be a positive int, got {config.batch_size!r}."
+        raise ValueError(msg)
     if n == 0:
         # Nothing to train, but the inputs are checked as a phase of one epoch would:
         # `train_autoencoder` runs empty phases too.

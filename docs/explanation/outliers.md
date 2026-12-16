@@ -77,9 +77,9 @@ and its posterior membership doesn't change. [](density-fields.md) derives this.
 The encoder's output is the prior $\pi_n$. The posterior membership, which
 {func}`~phasecurvefit.nn.posterior_membership` returns, also accounts for how far the
 star landed from the track, and is the number to use. It uses the width capped at the
-last ceiling the fit used: the `stop` of `sigma_ceiling` after a full joint phase of
-more than one epoch, and `start` if the phase had one epoch or none (a fit run in
-pieces reports the ceiling of the last epoch done). Above the cap the
+last ceiling the fit used: the `stop` of `sigma_ceiling` after a full joint phase when
+the joint plan is more than one epoch, and `start` when the plan is one epoch or none
+(a fit run in pieces reports the ceiling of the last epoch done). Above the cap the
 width network gets no gradient, so its own output there can be wider than any width the
 fit used.
 
