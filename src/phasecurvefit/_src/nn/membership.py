@@ -97,11 +97,12 @@ __all__: tuple[str, ...] = (
 )
 
 from dataclasses import KW_ONLY, dataclass
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jaxtyping import Array, Bool, Float, Int, PRNGKeyArray, Real
 
 from phasecurvefit._src._repr import ReprMixin
@@ -296,6 +297,11 @@ class WidthNet(ReprMixin, eqx.Module):
         return sigma if cap is None else jnp.minimum(sigma, cap)
 
 
+def _is_static(n: Any, /) -> bool:
+    """Whether `n` is a plain Python or numpy integer, not an array or tracer."""
+    return isinstance(n, int | np.integer)
+
+
 def _schedule_fraction(
     epoch_idx: Int[Array, ""] | int, num_epochs: Int[Array, ""] | int, /
 ) -> FSz0:
@@ -303,7 +309,16 @@ def _schedule_fraction(
 
     A pure function of ``(epoch_idx, num_epochs)``, so a training run in pieces
     reads the same value as one run. ``num_epochs <= 1`` is 0: the start value.
+    A length given as a Python int takes a path with the same arithmetic as v0.4
+    (a division by a constant, which XLA folds), so that the one-shot trainers
+    keep their bits. The clip is on the epoch, not on the fraction: clipping the
+    fraction moves the last bit of ``lambda_p`` once XLA fuses it.
     """
+    if _is_static(num_epochs):
+        if num_epochs <= 1:
+            return jnp.asarray(0.0, dtype=float)
+        e = jnp.clip(jnp.asarray(epoch_idx), 0, num_epochs - 1)
+        return e.astype(float) / (num_epochs - 1)
     n = jnp.asarray(num_epochs)
     frac = jnp.asarray(epoch_idx, dtype=float) / jnp.maximum(n - 1, 1)
     return jnp.where(n <= 1, 0.0, jnp.clip(frac, 0.0, 1.0))
@@ -382,6 +397,8 @@ def sigma_ceiling(
     frac = _schedule_fraction(epoch_idx, num_epochs)
     log_start, log_stop = jnp.log(start), jnp.log(stop)
     annealed = jnp.exp(log_start + (log_stop - log_start) * frac)
+    if _is_static(num_epochs):
+        return annealed if num_epochs > 1 else jnp.asarray(start, dtype=float)
     return jnp.where(jnp.asarray(num_epochs) <= 1, jnp.asarray(start), annealed)
 
 
@@ -475,6 +492,12 @@ def membership_rampup(
 
     if warmup_frac == 0.0:
         return jnp.asarray(1.0, dtype=float)
+
+    if _is_static(num_epochs):
+        if num_epochs <= 1:
+            return jnp.asarray(1.0, dtype=float)
+        n_warm = warmup_frac * (num_epochs - 1)  # a Python double, rounded once
+        return jnp.clip(jnp.asarray(epoch_idx, dtype=float) / n_warm, 0.0, 1.0)
 
     n = jnp.asarray(num_epochs)
     n_warm = warmup_frac * jnp.maximum(n - 1, 1)

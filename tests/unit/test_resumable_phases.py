@@ -237,6 +237,44 @@ def test_traced_and_static_totals_agree(variant):
         assert jnp.allclose(jitted[name], concrete[name], rtol=1e-6)
 
 
+@pytest.mark.parametrize("n", [2, 7, 13, 51])
+@pytest.mark.parametrize("frac", [0.3, 0.4, 0.5])
+def test_a_static_plan_length_gives_the_v04_bits(n, frac):
+    """The one-shot trainers pass the length as a Python int and keep v0.4's bits.
+
+    The array path differs from them in the last float32 bit for some lengths, so
+    the static one must not share it. Each value is compared with the formula
+    v0.4 used, exactly.
+    """
+    e = jnp.arange(n)
+    start, stop = 0.5, 0.1
+    ceiling = jnp.exp(
+        jnp.log(start) + (jnp.log(stop) - jnp.log(start)) * (e.astype(float) / (n - 1))
+    )
+    ramp = jnp.clip(e.astype(float) / (frac * (n - 1)), 0.0, 1.0)
+    got_ceiling = jax.vmap(lambda i: pcf.nn.sigma_ceiling(i, n, start=start, stop=stop))
+    got_ramp = jax.vmap(lambda i: pcf.nn.membership_rampup(i, n, warmup_frac=frac))
+    assert jnp.array_equal(got_ceiling(e), ceiling)
+    assert jnp.array_equal(got_ramp(e), ramp)
+
+
+@pytest.mark.parametrize("n_epochs", [6, 7, 13])
+def test_a_one_shot_trainer_runs_the_same_eagerly_and_under_jit(n_epochs):
+    """Both see the plan length as a constant, so the compiled bits are the same."""
+    s = _setup("membership")
+    cfg = dataclasses.replace(s.cfg, n_epochs_both=n_epochs).autoencoder_config()
+
+    def fit():
+        return train_ordering_and_track_net(
+            s.model, s.ws, mask=jnp.ones(N, dtype=bool), config=cfg, key=jr.key(2)
+        )
+
+    eager = fit()
+    jitted = eqx.filter_jit(fit)()
+    for a, b in zip(_leaves(eager), _leaves(jitted), strict=True):
+        assert np.array_equal(a, b)
+
+
 # --- under jit ----------------------------------------------------------------
 
 

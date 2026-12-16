@@ -181,6 +181,9 @@ nitpick_ignore_regex: Final[list[tuple[str, str]]] = [
     # optax's recursive ``OptState`` alias, and the ``Phase`` alias of ``run_phase``
     ("py:class", r"^(?:ArrayTree|Phase)$"),
     ("py:class", r"^(?:jax|quax|optax)\._src\..*|^quax\._values\..*"),
+    # ``eqx.Module`` as a base class (``Plan``, ``TrainState``): its inventory entry
+    # is ``equinox.Module``, and docs.kidger.site is not always reachable
+    ("py:class", r"^equinox\._module\..*"),
     # unxt / Python typing names missing from their projects' inventories
     ("py:class", r"^(?:unxt\.)?(?:AbstractQuantity|Quantity)$"),
     ("py:data", r"^typing\.Union$"),

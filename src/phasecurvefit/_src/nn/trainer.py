@@ -32,12 +32,11 @@ from typing import Any
 
 import equinox as eqx
 import jax
-import jax.numpy as jnp
 import jax.random as jr
 import optax
 from jaxtyping import Array, Bool, PRNGKeyArray
 
-from jaxmore.nn import AbstractScanNNTrainer, EpochWindow
+from jaxmore.nn import AbstractScanNNTrainer
 
 # Carry threaded through the epoch/batch scans. The model is the *combined*
 # model; `pack_carry_state` splits it before it reaches `jax.lax.scan`.
@@ -171,10 +170,6 @@ class EqxScanTrainer(AbstractScanNNTrainer):
             batch_size=config.batch_size,
             key=key_run,
             show_pbar=_resolve_pbar(config.show_pbar, (data, key)),
-            # A window of arrays, as `train_state.run_phase` passes it, so the
-            # epoch keys and schedules are the same function of (done, planned)
-            # here as in a run in pieces.
-            window=EpochWindow(jnp.asarray(0), jnp.asarray(config.n_epochs)),
             # Reuse the compiled training loop across calls; jaxmore's default is eager.
             jit=True,
         )
