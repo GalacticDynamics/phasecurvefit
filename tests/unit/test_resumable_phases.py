@@ -300,6 +300,21 @@ def test_a_compiled_static_plan_gives_the_v04_lambda_p_and_ceiling(n):
         assert jnp.array_equal(got, want)
 
 
+@pytest.mark.parametrize("n", [0, 1])
+def test_a_static_plan_of_at_most_one_epoch_has_a_python_float_lambda_p(n):
+    """v0.4 made ``lambda_p`` a Python constant there; an array compiles differently.
+
+    A one-epoch ``train_ordering_and_track_net`` without membership changed its
+    last bits when ``lambda_p`` became an array.
+    """
+    trainer = _trainer("plain")
+    kw = trainer.prepare_step_kw(
+        epoch_idx=jnp.asarray(0), num_epochs=n, epoch_key=jr.key(0)
+    )
+    assert isinstance(kw["lambda_p"], float)
+    assert kw["lambda_p"] == trainer.lambda_p_range[0]
+
+
 @pytest.mark.parametrize("n_epochs", [6, 7, 13])
 def test_a_one_shot_trainer_runs_the_same_eagerly_and_under_jit(n_epochs):
     """Both see the plan length as a constant, so the compiled bits are the same."""

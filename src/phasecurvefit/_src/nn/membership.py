@@ -304,7 +304,7 @@ def _is_static(n: Any, /) -> bool:
 
 def _schedule_fraction(
     epoch_idx: Int[Array, ""] | int, num_epochs: Int[Array, ""] | int, /
-) -> FSz0:
+) -> FSz0 | float:
     """Position of `epoch_idx` in a schedule of `num_epochs`, clipped to [0, 1].
 
     A pure function of ``(epoch_idx, num_epochs)``, so a training run in pieces
@@ -316,7 +316,8 @@ def _schedule_fraction(
     """
     if _is_static(num_epochs):
         if num_epochs <= 1:
-            return jnp.asarray(0.0, dtype=float)
+            # a Python float, as in v0.4: an array here compiles differently
+            return 0.0
         e = jnp.clip(jnp.asarray(epoch_idx), 0, num_epochs - 1)
         return e.astype(float) / (num_epochs - 1)
     n = jnp.asarray(num_epochs)
