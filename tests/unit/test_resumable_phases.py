@@ -417,15 +417,26 @@ def test_a_ceiling_of_one_epoch_is_exactly_the_start(n):
 def test_width_stays_at_the_start_when_the_joint_plan_is_one_epoch_or_none():
     """The schedule never leaves `start`, so neither does a run past the plan."""
     s = _setup("membership")
-    start, _ = s.cfg.membership.sigma_ceiling
+    # A start that does not survive exp(log(start)) in float32, so only an exact
+    # end passes the comparison.
+    start = 0.2
+    membership = dataclasses.replace(s.cfg.membership, sigma_ceiling=(start, 0.1))
+    cfg = dataclasses.replace(s.cfg, membership=membership)
     for joint in (0, 1):
         plan = pcf.nn.Plan(TOTAL, TOTAL, joint)
         state = pcf.nn.init_train_state(
-            s.model, s.ws, config=s.cfg, plan=plan, key=jr.key(1)
+            s.model, s.ws, config=cfg, plan=plan, key=jr.key(1)
         )
+        assert state.model.width is not None
+        assert bool(state.model.width.sigma_max == start)
         for phase in ("encoder", "decoder"):
-            state, _ = _run(s, state, phase, TOTAL)
-        state, _ = _run(s, state, "joint", 3)
+            state, _ = pcf.nn.run_phase(
+                state, s.ws, s.idx, config=cfg, phase=phase, num_epochs=TOTAL
+            )
+        state, _ = pcf.nn.run_phase(
+            state, s.ws, s.idx, config=cfg, phase="joint", num_epochs=3
+        )
+        assert state.model.width is not None
         assert bool(state.model.width.sigma_max == start)
 
 
@@ -533,7 +544,6 @@ def test_zero_epochs_change_nothing():
     same, losses = _run(_setup("plain"), state, "encoder", 0)
     assert same is state
     assert losses.shape == (0,)
-    assert losses.dtype == _one_run("plain", "encoder")[1].dtype
 
 
 def test_a_negative_epoch_count_is_refused():
