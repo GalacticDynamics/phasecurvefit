@@ -192,12 +192,10 @@ def init_train_state(
         # The width reports the ceiling it has trained under: `start` at epoch 0.
         model = _with_final_sigma_max(model, membership, 0, plan.joint)
 
-    bare = eqx.tree_at(lambda m: m.normalizer, model, None)
-    spec = _joint_filter_spec(bare, membership, config.freeze_encoder_final_training)
     opt = (
         config.optimizer.init(eqx.filter(model.encoder, eqx.is_array)),
         config.optimizer.init(eqx.filter(model.decoder, eqx.is_array)),
-        config.optimizer.init(eqx.filter(bare, spec)),
+        _fresh_joint_opt(model, config),
     )
     return TrainState(
         model=model,
@@ -250,18 +248,24 @@ def _check_ready(state: TrainState, phase: Phase, p: int, /) -> None:
             raise ValueError(msg)
 
 
+def _fresh_joint_opt(model: PathAutoencoder, config: TrainingConfig, /) -> Any:
+    """Return the joint phase's optimizer state for ``model`` (no normalizer)."""
+    bare = eqx.tree_at(lambda m: m.normalizer, model, None)
+    spec = _joint_filter_spec(
+        bare, config.membership, config.freeze_encoder_final_training
+    )
+    return config.optimizer.init(eqx.filter(bare, spec))
+
+
 def _joint_opt(state: TrainState, config: TrainingConfig, /) -> Any:
     """Return the joint optimizer state, fresh while the phase is unstarted.
 
     It starts from the model the joint phase starts from, not the initial one (they
     differ for an optimizer whose state copies the parameters).
     """
-    bare = eqx.tree_at(lambda m: m.normalizer, state.model, None)
-    spec = _joint_filter_spec(
-        bare, config.membership, config.freeze_encoder_final_training
+    return _where_tree(
+        state.done[2] == 0, _fresh_joint_opt(state.model, config), state.opt[2]
     )
-    fresh = config.optimizer.init(eqx.filter(bare, spec))
-    return _where_tree(state.done[2] == 0, fresh, state.opt[2])
 
 
 def _build_phase(
@@ -276,8 +280,8 @@ def _build_phase(
     weights: Array | None,
     position_errors: Array | None,
     velocity_errors: Array | None,
-) -> tuple[Any, Any, Any, Any, Any, Any]:
-    """Set up phase ``p``: ``(trainer, data, mask, carry, phase_config, normalizer)``.
+) -> tuple[Any, Any, Any, Any, Any]:
+    """Set up phase ``p``: ``(trainer, data, mask, carry, normalizer)``.
 
     The targets of the later phases are rebuilt here, from the encoder as the first
     phase left it (``phase_ends[0]``) and the data, so every piece of a phase sees
@@ -297,11 +301,11 @@ def _build_phase(
         trainer, data, mask = _ordering_problem(
             model.encoder, all_ws, ordering_indices, cfg, chord=chord, weights=weights
         )
-        return trainer, data, mask, (model.encoder, state.opt[0], carry_key), cfg, None
+        return trainer, data, mask, (model.encoder, state.opt[0], carry_key), None
 
     if p == 1:
         dcfg = config.decoderonly_config()
-        gamma, qs_mean, ps_mean, mask, _ = _decoder_targets(
+        gamma, qs_mean, ps_mean, mask = _decoder_targets(
             encoder,
             all_ws,
             ordering_indices,
@@ -314,7 +318,7 @@ def _build_phase(
         trainer, data = _track_problem(
             model.decoder, gamma, qs_mean, mask, dcfg, weights=weights, ps_mean=ps_mean
         )
-        return trainer, data, mask, (model.decoder, state.opt[1], carry_key), dcfg, None
+        return trainer, data, mask, (model.decoder, state.opt[1], carry_key), None
 
     jcfg = config.autoencoder_config()
     shape = (all_ws.shape[0], all_ws.shape[1] // 2)
@@ -323,7 +327,7 @@ def _build_phase(
     if velocity_errors is not None:
         velocity_errors = _check_error_array(velocity_errors, shape, "velocity_errors")
     _, prob = _encode_all(encoder, all_ws, jr.fold_in(key, _ENCODE_KEY))
-    trainer, data, mask, _, normalizer = _joint_problem(
+    trainer, data, mask, normalizer = _joint_problem(
         model,
         encoder,
         all_ws,
@@ -341,7 +345,6 @@ def _build_phase(
         data,
         mask,
         (bare, _joint_opt(state, config), carry_key),
-        jcfg,
         normalizer,
     )
 
@@ -456,24 +459,12 @@ def run_phase(
     if batch_size <= 0:
         msg = f"batch_size must be a positive int, got {config.batch_size!r}."
         raise ValueError(msg)
-    if n == 0:
-        # Nothing to train, but the inputs are checked as a phase of one epoch would:
-        # `train_autoencoder` runs empty phases too.
-        _build_phase(
-            state,
-            all_ws,
-            ordering_indices,
-            config,
-            p,
-            chord=chord,
-            weights=weights,
-            position_errors=position_errors,
-            velocity_errors=velocity_errors,
-        )
-        return state, jnp.zeros((0,), dtype=jnp.result_type(float))
-    _check_ready(state, phase, p)
+    if n:
+        _check_ready(state, phase, p)
 
-    trainer, data, mask, carry, cfg, normalizer = _build_phase(
+    # An empty phase builds its problem too: `train_autoencoder` runs empty phases,
+    # and their inputs are checked as those of a phase of one epoch.
+    trainer, data, mask, carry, normalizer = _build_phase(
         state,
         all_ws,
         ordering_indices,
@@ -484,14 +475,16 @@ def run_phase(
         position_errors=position_errors,
         velocity_errors=velocity_errors,
     )
+    if n == 0:
+        return state, jnp.zeros((0,), dtype=jnp.result_type(float))
     step_key = jr.fold_in(_as_key(state.key_data), p)
     (part, opt, carry_key), losses = trainer.run(
         carry,
         (mask, data),
         num_epochs=n,
-        batch_size=cfg.batch_size,
+        batch_size=config.batch_size,
         key=step_key,
-        show_pbar=_resolve_pbar(cfg.show_pbar, (data, step_key)),
+        show_pbar=_resolve_pbar(config.show_pbar, (data, step_key)),
         jit=True,
         window=EpochWindow(state.done[p], state.planned[p]),
     )

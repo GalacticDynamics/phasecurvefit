@@ -144,24 +144,23 @@ def _assert_resumed(variant: str, phase: str):
 # --- a split run is one run ---------------------------------------------------
 
 
-@pytest.mark.parametrize("phase", PHASES)
-def test_split_run_equals_one_run(phase):
-    """Every phase: 2 epochs and 2 more match 4. The joint one ramps lambda_p.
+@pytest.mark.parametrize(
+    ("variant", "phase"),
+    [
+        *(("plain", phase) for phase in PHASES),
+        ("membership", "joint"),
+        ("coupled", "joint"),
+    ],
+)
+def test_split_run_equals_one_run(variant, phase):
+    """Every phase: 2 epochs and 2 more match 4.
 
-    This does not cover a joint phase that rebuilds its targets from the moving
+    The joint phase ramps lambda_p; with membership the width ceiling and the
+    membership ramp resume mid-schedule, and a learned coupling's ramp too. This
+    does not cover a joint phase that rebuilds its targets from the moving
     encoder: that needs density weights, and is tested separately below.
     """
-    _assert_resumed("plain", phase)
-
-
-def test_split_joint_run_with_membership_equals_one_run():
-    """The width ceiling and the membership ramp resume mid-schedule."""
-    _assert_resumed("membership", "joint")
-
-
-def test_split_joint_run_with_learned_coupling_equals_one_run():
-    """The coupling ramp of a learned coupling resumes mid-schedule."""
-    _assert_resumed("coupled", "joint")
+    _assert_resumed(variant, phase)
 
 
 # --- the schedules, one by one ------------------------------------------------
@@ -406,6 +405,11 @@ def test_width_ends_at_exactly_the_stop_and_the_start():
     assert bool(_init("membership").model.width.sigma_max == start)
     final, _ = _one_run("membership", "joint")
     assert bool(final.model.width.sigma_max == stop)
+    # Part way through the phase it reports the ceiling of the last epoch done.
+    assert _init("membership").model.width.sigma_max.ndim == 0
+    after, _ = _run(_setup("membership"), _before("membership", "joint"), "joint", 2)
+    mid = pcf.nn.sigma_ceiling(1, TOTAL, start=start, stop=stop)
+    assert jnp.allclose(after.model.width.sigma_max, mid)
 
 
 @pytest.mark.parametrize("n", [0, 1])
@@ -464,18 +468,6 @@ def test_the_one_shot_joint_phase_keeps_a_width_net_the_model_has():
     trained = weight(TOTAL)
     assert not jnp.array_equal(trained.mlp.layers[0].weight, width.mlp.layers[0].weight)
     assert bool(trained.sigma_max == stop)
-
-
-def test_width_reports_the_ceiling_training_reached():
-    start, stop = _setup("membership").cfg.membership.sigma_ceiling
-    state = _init("membership")
-    assert state.model.width.sigma_max.ndim == 0
-    assert jnp.allclose(state.model.width.sigma_max, start)
-    after, _ = _run(_setup("membership"), _before("membership", "joint"), "joint", 2)
-    mid = pcf.nn.sigma_ceiling(1, TOTAL, start=start, stop=stop)
-    assert jnp.allclose(after.model.width.sigma_max, mid)
-    final, _ = _one_run("membership", "joint")
-    assert jnp.allclose(final.model.width.sigma_max, stop)
 
 
 def test_a_phase_cannot_run_before_the_one_it_builds_on():
@@ -568,6 +560,44 @@ def test_a_bad_batch_size_is_refused_by_an_empty_phase_too(batch_size, error):
         pcf.nn.run_phase(state, s.ws, s.idx, config=cfg, phase="encoder", num_epochs=0)
 
 
+@pytest.mark.parametrize("n", [0, 1])
+def test_a_membership_ramp_of_one_epoch_or_none_is_full(n):
+    """A schedule too short to ramp must not switch the membership term off."""
+    assert bool(pcf.nn.membership_rampup(0, n, warmup_frac=0.5) == 1.0)
+    traced = jax.jit(lambda m: pcf.nn.membership_rampup(0, m, warmup_frac=0.5))(
+        jnp.asarray(n)
+    )
+    assert bool(traced == 1.0)
+
+
+def test_the_joint_phase_never_trains_sigma_max():
+    """A cap that the loss ignores must stay out of the optimizer's state."""
+    spec = _joint_filter_spec(
+        _init("membership").model, _setup("membership").cfg.membership, None
+    )
+    assert spec.width.sigma_max is False
+
+
+def test_a_one_epoch_joint_phase_runs_with_a_float32_model_under_x64():
+    """The schedules take the dtype of the loss, so a float32 fit works in x64 mode."""
+    s = _setup("plain")
+    cfg = dataclasses.replace(s.cfg, n_epochs_encoder=1, n_epochs_decoder=1)
+    cfg = dataclasses.replace(cfg, n_epochs_both=1)
+    with jax.enable_x64(enable=True):
+        model = jax.tree.map(
+            lambda x: (
+                x.astype(jnp.float32)
+                if eqx.is_array(x) and jnp.issubdtype(x.dtype, jnp.floating)
+                else x
+            ),
+            s.model,
+        )
+        _, _, losses = pcf.nn.train_autoencoder(
+            model, s.ws.astype(jnp.float32), s.idx, config=cfg, key=jr.key(1)
+        )
+    assert bool(jnp.all(jnp.isfinite(losses)))
+
+
 def test_zero_epochs_change_nothing():
     state = _init("plain")
     same, losses = _run(_setup("plain"), state, "encoder", 0)
@@ -586,16 +616,18 @@ def test_init_needs_a_path_autoencoder():
         pcf.nn.init_train_state(s.model.encoder, s.ws, config=s.cfg, key=jr.key(1))
 
 
-def test_a_membership_fit_needs_a_state_made_with_it():
-    s = _setup("membership")
+@pytest.mark.parametrize(
+    ("config_variant", "state_variant"),
+    [("membership", "plain"), ("plain", "membership")],
+)
+def test_a_state_and_a_config_must_agree_on_membership(config_variant, state_variant):
     with pytest.raises(ValueError, match="differs from the one the state"):
-        _run(s, _before("plain", "joint"), "joint", 1)
-
-
-def test_a_state_made_with_membership_needs_a_config_with_it():
-    plain = _setup("plain")
-    with pytest.raises(ValueError, match="differs from the one the state"):
-        _run(plain, _before("membership", "joint"), "joint", 1)
+        _run(
+            _setup(config_variant),
+            _before(state_variant, "joint"),
+            "joint",
+            1,
+        )
 
 
 def test_a_state_made_with_a_width_net_but_no_membership_config_is_refused():
@@ -689,7 +721,6 @@ def test_plan_replace_and_defaults():
     plan = pcf.nn.Plan()
     assert plan.counts == (800, 100, 200)
     assert plan.replace(joint=400).counts == (800, 100, 400)
-    assert plan.joint == 200
 
 
 def test_plan_repr_lists_the_counts():
@@ -710,7 +741,7 @@ def test_plan_refuses_a_negative_count():
 
 
 @pytest.mark.parametrize("bad", [2.5, np.float64(3.0)])
-def test_plan_refuses_a_float_count_with_a_type_error_as_v05_did(bad):
+def test_plan_refuses_a_float_count_with_a_type_error_as_before(bad):
     with pytest.raises(TypeError):
         pcf.nn.Plan(joint=bad)
 

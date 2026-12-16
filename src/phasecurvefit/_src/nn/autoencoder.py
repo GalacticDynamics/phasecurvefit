@@ -1002,6 +1002,8 @@ def compute_decoder_loss(
     ps_hat, t_hat = _velocity_and_tangent_hats(model, ws, gamma_predict, frame)
 
     def _path_loss() -> FSz0:
+        # The other branch is zeros of `loss_mismember`'s dtype; a schedule value
+        # from a wider default dtype (x64 mode, float32 model) must not widen this.
         return decoder_loss(
             qs_meas=ws[:, :D],
             weights=weights,
@@ -1012,7 +1014,7 @@ def compute_decoder_loss(
             lambda_q=lambda_q,
             lambda_p=lambda_p,
             position_errors=position_errors,
-        )
+        ).astype(loss_mismember.dtype)
 
     # If the encoder currently claims no member in this batch, there is no track
     # constraint to impose, so the path loss is zero and only `loss_mismember`
@@ -1285,7 +1287,7 @@ def train_ordering_and_track_net(
                 is_leaf=lambda x: x is None,
             )
         log_bg_density = _log_bg_density(membership, all_ws)
-    trainer, data, padded_mask, _, normalizer = _joint_problem(
+    trainer, data, padded_mask, normalizer = _joint_problem(
         model,
         model.encoder,
         all_ws,
@@ -1378,10 +1380,9 @@ def _joint_problem(
     "PathAutoencoderTrainer",
     tuple[Array, ...],
     Bool[Array, " M"],
-    PyTree,
     AbstractNormalizer,
 ]:
-    """Build the joint phase: trainer, padded epoch data and mask, filter spec.
+    """Build the joint phase: trainer, padded epoch data and mask, normalizer.
 
     A pure function of the data and ``encoder``, the encoder the phase starts
     from (it only sets the optional density weights), so each piece of a
@@ -1472,7 +1473,7 @@ def _joint_problem(
         membership=membership,
         **trainer_kw,
     )
-    return trainer, padded_data, padded_mask, filter_spec, normalizer
+    return trainer, padded_data, padded_mask, normalizer
 
 
 @eqx.filter_jit
@@ -1530,16 +1531,14 @@ def _decoder_targets(
     Float[Array, "N D"],
     Float[Array, "N D"] | None,
     Bool[Array, " N"],
-    Bool[Array, " N"],
 ]:
     """Build the decoder phase's targets from the encoder the first phase ended with.
 
-    Returns ``(gamma_ord, mean_qs, mean_ps, decoder_mask, is_member)``:
-    the ordering's own gamma of each tracer, the running-mean positions (and
-    velocities, for a phase-space decoder) the decoder fits there, the tracers
-    that train it, and the encoder's membership of every tracer. The encoder is
-    not trained in the decoder phase, so every piece of it, and the joint phase,
-    gets the same targets.
+    Returns ``(gamma_ord, mean_qs, mean_ps, decoder_mask)``: the ordering's own
+    gamma of each tracer, the running-mean positions (and velocities, for a
+    phase-space decoder) the decoder fits there, and the tracers that train it.
+    The encoder is not trained in the decoder phase, so every piece of it gets the
+    same targets.
     """
     # Use the trained encoder to compute membership for all samples.
     # TODO: add an optional exclusion for the progenitor
@@ -1607,7 +1606,7 @@ def _decoder_targets(
     # Masked-out points can have empty windows (NaN targets). They don't enter
     # the loss, but NaN * 0 is still NaN, so zero them explicitly.
     mean_qs = jnp.where(decoder_mask[:, None], mean_qs, 0.0)
-    return gamma_ord, mean_qs, mean_ps, decoder_mask, is_member
+    return gamma_ord, mean_qs, mean_ps, decoder_mask
 
 
 # ===================================================================
@@ -1730,12 +1729,17 @@ def train_autoencoder(
 
     # The phases are `run_phase`'s: a state that runs each to its plan in turn.
     # Imported here: `train_state` builds on this module.
-    from .train_state import _joint_opt, init_train_state, run_phase  # noqa: PLC0415
+    from .train_state import (  # noqa: PLC0415
+        _PHASES,
+        _joint_opt,
+        init_train_state,
+        run_phase,
+    )
 
     plan = config.plan
-    state = init_train_state(model, all_ws, config=config, plan=plan, key=key)
+    state = init_train_state(model, all_ws, config=config, key=key)
     losses_by_phase = []
-    for phase, n in zip(("encoder", "decoder", "joint"), plan.counts, strict=True):
+    for phase, n in zip(_PHASES, plan.counts, strict=True):
         state, phase_losses = run_phase(
             state,
             all_ws,
