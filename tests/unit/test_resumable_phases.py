@@ -224,6 +224,15 @@ def test_schedules_hold_their_end_values_past_the_plan(variant):
         assert jnp.allclose(past[name], last[name])
 
 
+@pytest.mark.parametrize("total", [0, 1])
+def test_lambda_p_stays_at_its_start_past_a_plan_of_at_most_one_epoch(total):
+    """A plan of 0 or 1 epochs has no ramp: later epochs do not jump to the end."""
+    trainer = _trainer("plain")
+    lo, _ = trainer.lambda_p_range
+    got = _schedules(trainer, 3, num_epochs=1, total=jnp.asarray(total))
+    assert jnp.allclose(got["lambda_p"], lo)
+
+
 @pytest.mark.parametrize("variant", VARIANTS)
 def test_a_traced_total_gives_the_schedules_of_a_python_int_one(variant):
     """A ``total_epochs`` array traced under jit agrees with a Python int."""
@@ -683,6 +692,13 @@ def test_a_one_epoch_joint_phase_runs_with_a_float32_model_under_x64():
             model, s.ws.astype(jnp.float32), s.idx, config=cfg, key=jr.key(1)
         )
     assert bool(jnp.all(jnp.isfinite(losses)))
+
+
+def test_a_python_int_is_not_a_key():
+    """As before, an int key is JAX's ``TypeError``, not an ``AttributeError``."""
+    s = _setup("plain")
+    with pytest.raises(TypeError, match="PRNG key"):
+        pcf.nn.train_autoencoder(s.model, s.ws, s.idx, config=s.cfg, key=1)
 
 
 def test_a_phase_threads_its_carry_key_and_leaves_the_others_alone():

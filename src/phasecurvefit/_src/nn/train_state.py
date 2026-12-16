@@ -128,10 +128,12 @@ class TrainState(eqx.Module):
 
 
 def _as_key(key: PRNGKeyArray | UInt32[Array, " 2"], /) -> PRNGKeyArray:
-    """Return a typed key, given one or raw key data."""
-    return (
-        key if jnp.issubdtype(key.dtype, jax.dtypes.prng_key) else jr.wrap_key_data(key)
-    )
+    """Return a typed key, given one or raw key data.
+
+    Anything else, such as a Python int, raises JAX's own ``TypeError``.
+    """
+    typed = hasattr(key, "dtype") and jnp.issubdtype(key.dtype, jax.dtypes.prng_key)
+    return key if typed else jr.wrap_key_data(key)
 
 
 def init_train_state(
@@ -415,10 +417,10 @@ def run_phase(
     r"""Train one phase for ``num_epochs`` more epochs.
 
     The data and ``config`` are arguments, not part of the state, and must be the
-    same on every call of a training. Phases run in order: the decoder phase
-    needs the encoder phase to have completed its plan, and the joint phase the
-    decoder phase, because they build their targets from the encoder it ended
-    with. That is checked when ``state`` is concrete.
+    same on every call of a training. Phases run in order: each phase needs every
+    earlier one to have completed its plan (the decoder phase needs the encoder
+    phase, the joint phase needs both), because they build their targets from the
+    encoder it ended with. That is checked when ``state`` is concrete.
 
     ``num_epochs`` is a static Python int and sets the length of the loop only.
     Past the end of the plan, the schedules stay at their end values. The whole
