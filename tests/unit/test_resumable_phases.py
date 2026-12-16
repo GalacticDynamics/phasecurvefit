@@ -225,14 +225,14 @@ def test_schedules_hold_their_end_values_past_the_plan(variant):
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
-def test_a_traced_total_gives_the_schedules_of_an_eager_one(variant):
-    """A ``total_epochs`` traced under jit gives the schedules it gives eagerly."""
+def test_a_traced_total_gives_the_schedules_of_a_python_int_one(variant):
+    """A ``total_epochs`` array traced under jit agrees with a Python int."""
     trainer = _trainer(variant)
 
     def traced(total):
         return _schedules(trainer, 1, num_epochs=1, total=total)
 
-    concrete = traced(jnp.asarray(TOTAL))
+    concrete = traced(TOTAL)
     jitted = jax.jit(traced)(jnp.asarray(TOTAL))
     for name in concrete:
         assert jnp.allclose(jitted[name], concrete[name], rtol=1e-6)
