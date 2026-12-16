@@ -1696,8 +1696,10 @@ def train_autoencoder(
         Complete training configuration for all three phases.
         If `None` (default), uses default configuration.
     key : PRNGKeyArray
-        Random key for training. Phase ``p`` and epoch ``e`` use
-        ``fold_in(fold_in(key, p), e)``.
+        Random key for training. The step (shuffle) key of phase ``p`` and
+        epoch ``e`` is ``fold_in(fold_in(key, p), e)``; the other keys (each
+        phase's optimizer carry, the encode and running-mean keys, the density
+        key) are derived from ``key`` by ``fold_in`` and ``split``.
 
     Returns
     -------

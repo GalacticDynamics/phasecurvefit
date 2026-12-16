@@ -135,8 +135,8 @@ modelling the track. Training is built on `jaxmore.nn`.
   optimizer states, `done` / `planned`, `phase_ends`, `log_bg_density`, keys;
   one pytree structure for its whole life), `init_train_state` and `run_phase`.
   A phase run for n1 and then n2 epochs equals one run of n1 + n2: epoch keys
-  are `fold_in(key, epoch)` and every schedule is a clipped function of the
-  global epoch and the planned length
+  are `fold_in(fold_in(key, phase), epoch)` and every schedule is a clipped
+  function of the global epoch and the planned length
 - `fill_ordering_gaps(result, autoencoder)`: Fill in skipped indices
 - Membership / outlier rejection (Hogg, Bovy & Lang 2010, sec. 3):
   `MixtureMembershipConfig`, `posterior_membership`, `mixture_membership_loss`,
