@@ -211,8 +211,8 @@ class TestNearestNeighborsWithMomentum:
         """
         q = {"x": jnp.linspace(0.0, 10.0, 11)}
         p = {"x": jnp.ones(11)}
-        result = pcf.orderers.LocalFlowOrderer(start_idx=start, direction="both").order(
-            q, p
+        result = pcf.order(
+            q, p, pcf.orderers.LocalFlowOrderer(start_idx=start, direction="both")
         )
         assert jnp.array_equal(result.indices, jnp.arange(11))
 
@@ -220,8 +220,8 @@ class TestNearestNeighborsWithMomentum:
         """Shuffled, and curved: storage order and a straight axis cannot help."""
         pos, vel, t = arc()
         start = int(np.argsort(t)[len(t) // 2])
-        result = pcf.orderers.LocalFlowOrderer(start_idx=start, direction="both").order(
-            pos, vel
+        result = pcf.order(
+            pos, vel, pcf.orderers.LocalFlowOrderer(start_idx=start, direction="both")
         )
         t_along = np.asarray(t)[np.asarray(result.ordering)]
         assert len(t_along) == len(t)
@@ -232,7 +232,7 @@ class TestNearestNeighborsWithMomentum:
         q = {"x": jnp.linspace(0.0, 10.0, 11)}
         p = {"x": jnp.ones(11)}
         orderer = pcf.orderers.LocalFlowOrderer(start_idx=5, direction="both")
-        idx = jax.jit(lambda a, b: orderer.order(a, b).indices)(q, p)
+        idx = jax.jit(lambda a, b: pcf.order(a, b, orderer).indices)(q, p)
         assert jnp.array_equal(idx, jnp.arange(11))
 
     def test_2d_stream(self):

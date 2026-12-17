@@ -7,6 +7,7 @@ bare magnitudes, so unit handling is a simple strip-in / reattach-out.
 import dataclasses
 
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 import jax.tree as jt
 import numpy as np
@@ -39,11 +40,11 @@ class TestMSTUnxt:
         q, p = _arc_quantity()
         usys = u.unitsystems.galactic
         o = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0)
-        res_q = o.order(q, p, metadata=StateMetadata(usys=usys))
+        res_q = pcf.order(q, p, o, metadata=StateMetadata(usys=usys))
 
         q_plain = {k: u.ustrip(usys, v) for k, v in q.items()}
         p_plain = {k: u.ustrip(usys, v) for k, v in p.items()}
-        res_plain = o.order(q_plain, p_plain)
+        res_plain = pcf.order(q_plain, p_plain, o)
 
         assert jnp.array_equal(res_q.indices, res_plain.indices)
 
@@ -51,8 +52,11 @@ class TestMSTUnxt:
         """Quantity out."""
         q, p = _arc_quantity()
         usys = u.unitsystems.galactic
-        res = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0).order(
-            q, p, metadata=StateMetadata(usys=usys)
+        res = pcf.order(
+            q,
+            p,
+            pcf.orderers.MSTOrderer(k=8, jump_cap=2.0),
+            metadata=StateMetadata(usys=usys),
         )
         assert isinstance(res.positions["x"], u.AbstractQuantity)
         assert isinstance(res.velocities["x"], u.AbstractQuantity)
@@ -64,7 +68,7 @@ class TestMSTUnxt:
         """Missing usys errors."""
         q, p = _arc_quantity()
         with pytest.raises((TypeError, RuntimeError), match="usys"):
-            pcf.orderers.MSTOrderer(k=8, jump_cap=2.0).order(q, p)
+            pcf.order(q, p, pcf.orderers.MSTOrderer(k=8, jump_cap=2.0))
 
 
 class TestDefaultPipelineUnxt:
@@ -108,12 +112,12 @@ class TestLocalFlowUnxt:
         """The Quantity dispatch reaches the same check as the plain one."""
         orderer, q, p, meta = self._nan_line("raise")
         with pytest.raises(ValueError, match="nan_policy='omit'"):
-            orderer.order(q, p, metadata=meta)
+            pcf.order(q, p, orderer, metadata=meta)
 
     def test_quantity_forwards_omit(self):
         """``nan_policy="omit"`` survives the Quantity dispatch."""
         orderer, q, p, meta = self._nan_line("omit")
-        res = orderer.order(q, p, metadata=meta)
+        res = pcf.order(q, p, orderer, metadata=meta)
         assert jnp.array_equal(res.indices, jnp.arange(5))
 
     def test_localflow_quantity_delegates_to_walk(self):
@@ -124,7 +128,7 @@ class TestLocalFlowUnxt:
         orderer = pcf.orderers.LocalFlowOrderer(
             metric_scale=u.Q(1.0, "kpc"), start_idx=0
         )
-        res = orderer.order(q, p, metadata=StateMetadata(usys=usys))
+        res = pcf.order(q, p, orderer, metadata=StateMetadata(usys=usys))
         direct = pcf.order(
             q,
             p,
@@ -138,19 +142,26 @@ class TestLocalFlowUnxt:
 def test_quantity_localflow_takes_its_start_from_init():
     """The Quantity path must resolve ``start_idx`` like the plain one.
 
-    It reaches ``_local_flow_walk`` directly, so an unresolved ``None`` would
-    arrive as a start index rather than being taken from ``init``.
+    Units are stripped in the base class and the walk runs on bare numbers, so
+    an unresolved ``None`` would arrive as a start index rather than being
+    taken from the prior.
     """
     q, p = _arc_quantity()
     usys = u.unitsystems.galactic
     md = StateMetadata(usys=usys)
-    prior = pcf.orderers.MSTOrderer(k=8, jump_cap=5.0, on_disconnected="largest").order(
-        q, p, metadata=md
+    prior = pcf.order(
+        q,
+        p,
+        pcf.orderers.MSTOrderer(k=8, jump_cap=5.0, on_disconnected="largest"),
+        metadata=md,
     )
-    chained = (
+    chained = pcf.order(
+        q,
+        p,
         pcf.orderers.MSTOrderer(k=8, jump_cap=5.0, on_disconnected="largest")
-        | pcf.orderers.LocalFlowOrderer()
-    ).order(q, p, metadata=md)
+        | pcf.orderers.LocalFlowOrderer(),
+        metadata=md,
+    )
     assert int(np.asarray(chained.ordering)[0]) == int(np.asarray(prior.ordering)[0])
 
 
@@ -166,15 +177,14 @@ def test_quantity_localflow_takes_its_start_from_init():
 def test_quantity_localflow_reports_velocity_awareness(metric, expected):
     """The Quantity path must set ``velocity_aware`` like the plain one.
 
-    It reaches ``_local_flow_walk`` directly rather than through the plain-array
-    dispatch, so the flag has to be set in both places or a later stage silently
-    drops back to position-only on unit-ful input. The value follows the metric,
-    not ``metric_scale``.
+    Units are stripped before the walk runs, so the flag must survive that round
+    trip or a later stage silently drops back to position-only on unit-ful
+    input. The value follows the metric, not ``metric_scale``.
     """
     q, p = _arc_quantity()
     usys = u.unitsystems.galactic
     orderer = pcf.orderers.LocalFlowOrderer(config=pcf.WalkConfig(metric=metric))
-    result = orderer.order(q, p, metadata=StateMetadata(usys=usys))
+    result = pcf.order(q, p, orderer, metadata=StateMetadata(usys=usys))
     assert result.velocity_aware is expected
 
 
@@ -182,14 +192,13 @@ def test_localflow_quantity_agrees_with_plain_field_by_field():
     """Every field of the result must agree between the plain and Quantity paths.
 
     #71: ``velocity_aware`` (#56), ``chord`` (#67) and the ``init``-derived
-    start index (#70) each silently diverged here in turn, because the
-    Quantity dispatch reaches ``_local_flow_walk`` directly instead of
-    delegating to the plain one. Comparing the whole result with
-    ``eqx.tree_equal`` -- which checks static fields (``gamma_range``,
-    ``velocity_aware``) as well as array leaves -- rather than naming a fixed
-    set of fields, means a *future* field that goes missing from the Quantity
-    path fails this test instead of shipping silently, which is the actual
-    acceptance criterion in #71.
+    start index (#70) each silently diverged here in turn, when the Quantity
+    dispatch was a separate code path from the plain one. Comparing the whole
+    result with ``eqx.tree_equal`` -- which checks static fields
+    (``gamma_range``, ``velocity_aware``) as well as array leaves -- rather than
+    naming a fixed set of fields, means a *future* field that goes missing from
+    the Quantity path fails this test instead of shipping silently, which is the
+    actual acceptance criterion in #71.
     """
     q, p = _arc_quantity()
     usys = u.unitsystems.galactic
@@ -198,8 +207,8 @@ def test_localflow_quantity_agrees_with_plain_field_by_field():
     p_plain = {k: u.ustrip(usys, v) for k, v in p.items()}
 
     prior = pcf.orderers.MSTOrderer(k=8, jump_cap=5.0, on_disconnected="largest")
-    init_plain = prior.order(q_plain, p_plain)
-    init_q = prior.order(q, p, metadata=md)
+    init_plain = pcf.order(q_plain, p_plain, prior)
+    init_q = pcf.order(q, p, prior, metadata=md)
     # If MST's own Quantity dispatch ever diverged from its plain one, this
     # test's real target (LocalFlowOrderer's dispatches) would fail on a
     # difference it did not cause -- assert the shared premise explicitly so
@@ -209,8 +218,9 @@ def test_localflow_quantity_agrees_with_plain_field_by_field():
     orderer = pcf.orderers.LocalFlowOrderer(
         config=pcf.WalkConfig(metric=pcf.metrics.FullPhaseSpaceDistanceMetric())
     )
-    result_plain = orderer.order(q_plain, p_plain, init=init_plain)
-    result_q = orderer.order(q, p, metadata=md, init=init_q)
+    result_plain = pcf.order(q_plain, p_plain, orderer, prior=init_plain)
+    result_q = pcf.order(q, p, orderer, metadata=md, prior=init_q)
+    assert isinstance(result_q, pcf.orderers.OrderingResult)
 
     # Strip result_q's Quantity-valued fields back to plain arrays so both
     # results share one pytree structure -- only then can eqx.tree_equal walk
@@ -262,11 +272,12 @@ def test_chord_value_matches_the_stripped_pipeline():
     usys = u.unitsystems.galactic
     orderer = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0)
 
-    got = orderer.order(q, p, metadata=StateMetadata(usys=usys)).chord
+    got = pcf.order(q, p, orderer, metadata=StateMetadata(usys=usys)).chord
 
-    stripped = orderer.order(
+    stripped = pcf.order(
         {k: u.ustrip(usys, v) for k, v in q.items()},
         {k: u.ustrip(usys, v) for k, v in p.items()},
+        orderer,
     ).chord
 
     assert got.unit == u.unit("pc")
@@ -292,8 +303,11 @@ def test_chord_unit_falls_back_when_components_disagree(x_unit, y_unit, expected
     q, p = _arc_quantity()
     q["x"] = u.uconvert(x_unit, q["x"])
     q["y"] = u.uconvert(y_unit, q["y"])
-    result = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0).order(
-        q, p, metadata=StateMetadata(usys=u.unitsystems.galactic)
+    result = pcf.order(
+        q,
+        p,
+        pcf.orderers.MSTOrderer(k=8, jump_cap=2.0),
+        metadata=StateMetadata(usys=u.unitsystems.galactic),
     )
     assert result.chord.unit == u.unit(expected)
 
@@ -306,17 +320,29 @@ def test_chord_unit_falls_back_when_components_disagree(x_unit, y_unit, expected
 def test_chord_unit_falls_back_for_localflow_too(x_unit, y_unit, expected):
     """The same ``_chord_unit`` fallback must hold on the LocalFlowOrderer path.
 
-    That dispatch reaches ``_local_flow_walk`` directly rather than going
-    through the same code as MSTOrderer/SOMOrderer, so the fallback has to be
-    exercised here separately -- the MST-only coverage above would not catch a
-    regression specific to this path.
+    The walk builds its chord in its own code, not the code MSTOrderer and
+    SOMOrderer share, so the fallback has to be exercised here separately: the
+    MST-only coverage above would not catch a regression specific to this path.
     """
     q, p = _arc_quantity()
     q["x"] = u.uconvert(x_unit, q["x"])
     q["y"] = u.uconvert(y_unit, q["y"])
     orderer = pcf.orderers.LocalFlowOrderer(metric_scale=u.Q(1.0, "kpc"))
-    result = orderer.order(q, p, metadata=StateMetadata(usys=u.unitsystems.galactic))
+    result = pcf.order(
+        q, p, orderer, metadata=StateMetadata(usys=u.unitsystems.galactic)
+    )
     assert result.chord.unit == u.unit(expected)
+
+
+def test_quantity_hyperparameter_with_plain_tracers_is_refused():
+    """A Quantity ``metric_scale`` has no unit system to strip into on bare arrays."""
+    q, p = _arc_quantity()
+    usys = u.unitsystems.galactic
+    q_plain = {k: u.ustrip(usys, v) for k, v in q.items()}
+    p_plain = {k: u.ustrip(usys, v) for k, v in p.items()}
+    orderer = pcf.orderers.SOMOrderer(n_prototypes=12, metric_scale=u.Q(50.0, "Myr"))
+    with pytest.raises(TypeError, match="hyperparameter is a Quantity"):
+        pcf.order(q_plain, p_plain, orderer)
 
 
 def test_som_quantity_metric_scale_accepts_a_time_unit():
@@ -334,11 +360,16 @@ def test_som_quantity_metric_scale_accepts_a_time_unit():
     """
     q, p = _arc_quantity()
     usys = u.unitsystems.galactic
-    result = pcf.orderers.SOMOrderer(
-        n_prototypes=12,
-        metric=pcf.metrics.FullPhaseSpaceDistanceMetric(),
-        metric_scale=u.Q(50.0, "Myr"),
-    ).order(q, p, metadata=StateMetadata(usys=usys))
+    result = pcf.order(
+        q,
+        p,
+        pcf.orderers.SOMOrderer(
+            n_prototypes=12,
+            metric=pcf.metrics.FullPhaseSpaceDistanceMetric(),
+            metric_scale=u.Q(50.0, "Myr"),
+        ),
+        metadata=StateMetadata(usys=usys),
+    )
     assert int(result.n_visited) == 120
 
     # The Quantity path must agree with the stripped one, not just avoid
@@ -346,11 +377,15 @@ def test_som_quantity_metric_scale_accepts_a_time_unit():
     # also pass the assertion above.
     q_plain = {k: u.ustrip(usys, v) for k, v in q.items()}
     p_plain = {k: u.ustrip(usys, v) for k, v in p.items()}
-    stripped = pcf.orderers.SOMOrderer(
-        n_prototypes=12,
-        metric=pcf.metrics.FullPhaseSpaceDistanceMetric(),
-        metric_scale=float(u.ustrip(usys, u.Q(50.0, "Myr"))),
-    ).order(q_plain, p_plain)
+    stripped = pcf.order(
+        q_plain,
+        p_plain,
+        pcf.orderers.SOMOrderer(
+            n_prototypes=12,
+            metric=pcf.metrics.FullPhaseSpaceDistanceMetric(),
+            metric_scale=float(u.ustrip(usys, u.Q(50.0, "Myr"))),
+        ),
+    )
     assert jnp.array_equal(result.indices, stripped.indices)
 
 
@@ -374,6 +409,121 @@ def test_local_flow_quantity_without_x_key():
     rename = {"x": "phi1", "y": "phi2"}
     q_phi = {rename[k]: v for k, v in q.items()}
     p_phi = {rename[k]: v for k, v in p.items()}
-    expected = orderer.order(q, p, metadata=meta)
-    result = orderer.order(q_phi, p_phi, metadata=meta)
+    expected = pcf.order(q, p, orderer, metadata=meta)
+    result = pcf.order(q_phi, p_phi, orderer, metadata=meta)
     assert jnp.array_equal(result.indices, expected.indices)
+
+
+# --- the State API with Quantities: init, step, run, project, params --------
+
+_STATE_N = 40
+_STATE_META = StateMetadata(usys=u.unitsystems.galactic)
+
+
+def _arc_quantity_in(n=_STATE_N, *, unit="kpc"):
+    t = np.linspace(0.0, 1.0, n)
+    scale = {"kpc": 1.0, "pc": 1000.0}[unit]
+    q = {
+        "x": u.Q(jnp.asarray(10.0 * t * scale), unit),
+        "y": u.Q(jnp.asarray(np.sin(3.0 * t) * scale), unit),
+    }
+    p = {
+        "x": u.Q(jnp.ones(n), "km/s"),
+        "y": u.Q(jnp.asarray(3.0 * np.cos(3.0 * t)), "km/s"),
+    }
+    return q, p
+
+
+_STATE_MST = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0)
+_STATE_SOM = pcf.orderers.SOMOrderer(n_prototypes=10, n_epochs=6)
+_STATE_ORDERERS = {
+    "walk": pcf.orderers.LocalFlowOrderer(metric_scale=u.Q(1.0, "kpc")),
+    "mst": _STATE_MST,
+    "ridge": pcf.orderers.RidgeOrderer(bandwidth=u.Q(0.3, "kpc")),
+    "som": _STATE_SOM,
+    "mst|som": _STATE_MST | _STATE_SOM,
+}
+
+
+@pytest.fixture(params=list(_STATE_ORDERERS), ids=list(_STATE_ORDERERS))
+def state_orderer(request):
+    return _STATE_ORDERERS[request.param]
+
+
+def _state_fit(orderer, q, p):
+    state = orderer.init(None, q, p, metadata=_STATE_META)
+    state, _ = orderer.run(
+        state, q, p, orderer.num_steps(_STATE_N), metadata=_STATE_META
+    )
+    return state
+
+
+def test_state_methods_match_order_with_quantities(state_orderer):
+    """``init`` + ``run`` + ``project`` with Quantities equals ``pcf.order``."""
+    q, p = _arc_quantity_in()
+    want = pcf.order(q, p, state_orderer, metadata=_STATE_META)
+    got = state_orderer.project(
+        _state_fit(state_orderer, q, p), q, p, metadata=_STATE_META
+    )
+    assert got.indices.tolist() == want.indices.tolist()
+    assert isinstance(got.chord, u.AbstractQuantity)
+    assert got.chord.unit == want.chord.unit
+    # An anchor independent of ``pcf.order``: the arc runs 0 to 10 kpc in x, so
+    # its chord spans a little over 10 kpc.
+    span = np.nanmax(u.ustrip("kpc", got.chord)) - np.nanmin(u.ustrip("kpc", got.chord))
+    assert 9.5 < span < 12.0
+    np.testing.assert_allclose(
+        u.ustrip("kpc", got.chord), u.ustrip("kpc", want.chord), equal_nan=True
+    )
+
+
+def test_a_state_holds_bare_numbers_not_quantities(state_orderer):
+    """The State is in ``metadata.usys`` as plain arrays, never a Quantity."""
+    q, p = _arc_quantity_in()
+    state = _state_fit(state_orderer, q, p)
+    for leaf in jax.tree.leaves(state):
+        assert not isinstance(leaf, u.AbstractQuantity)
+        assert isinstance(leaf, (jax.Array, np.ndarray))
+
+
+@pytest.mark.parametrize("name", ["walk", "som"])
+def test_step_equals_run_of_one_with_quantities(name):
+    orderer = _STATE_ORDERERS[name]
+    q, p = _arc_quantity_in()
+    state = orderer.init(None, q, p, metadata=_STATE_META)
+    stepped, _ = orderer.step(state, q, p, metadata=_STATE_META)
+    ran, _ = orderer.run(state, q, p, 1, metadata=_STATE_META)
+    for a, b in zip(jax.tree.leaves(stepped), jax.tree.leaves(ran), strict=True):
+        np.testing.assert_allclose(a, b, equal_nan=True)
+
+
+def test_params_projects_data_in_other_units(state_orderer):
+    """A fit in kpc projects pc data: the chord comes back in pc, 1000x as large."""
+    q, p = _arc_quantity_in()
+    q_pc, p_pc = _arc_quantity_in(unit="pc")
+    params = state_orderer.params(_state_fit(state_orderer, q, p))
+    in_kpc = state_orderer.project(params, q, p, metadata=_STATE_META)
+    in_pc = state_orderer.project(params, q_pc, p, metadata=_STATE_META)
+    assert in_pc.indices.tolist() == in_kpc.indices.tolist()
+    assert in_pc.chord.unit == u.unit("pc")
+    np.testing.assert_allclose(
+        u.ustrip("pc", in_pc.chord),
+        1000.0 * u.ustrip("kpc", in_kpc.chord),
+        rtol=1e-4,
+        equal_nan=True,
+    )
+
+
+@pytest.mark.parametrize("method", ["init", "step", "run", "project"])
+def test_state_methods_need_a_unit_system_for_quantities(method):
+    orderer = _STATE_ORDERERS["mst"]
+    q, p = _arc_quantity_in()
+    state = orderer.init(None, q, p, metadata=_STATE_META)
+    call = {
+        "init": lambda: orderer.init(None, q, p),
+        "step": lambda: orderer.step(state, q, p),
+        "run": lambda: orderer.run(state, q, p, 1),
+        "project": lambda: orderer.project(state, q, p),
+    }[method]
+    with pytest.raises(TypeError, match="usys"):
+        call()
