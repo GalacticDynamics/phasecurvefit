@@ -8,7 +8,8 @@ from scipy.stats import spearmanr
 
 import phasecurvefit as pcf
 from phasecurvefit import som
-from phasecurvefit._src.som import _bin_prototypes, _safe_norm, _tube_e_step
+from phasecurvefit._src.phasespace import safe_norm as _safe_norm
+from phasecurvefit._src.som import _bin_prototypes, _tube_e_step
 
 
 def _fit(pos, vel, k=8, **kwargs):

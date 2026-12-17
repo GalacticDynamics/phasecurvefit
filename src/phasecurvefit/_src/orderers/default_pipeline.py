@@ -10,14 +10,17 @@ top level instead of needing ``base``'s lazy, ``noqa: PLC0415`` imports.
 
 __all__: tuple[str, ...] = ("default_pipeline",)
 
+from typing import Any
+
 import jax
-from jaxtyping import Array, Float
+from jaxtyping import Array, Float, PRNGKeyArray
 
 from zeroth import zeroth
 
 from phasecurvefit._src.abstract_result import AbstractResult
 from phasecurvefit._src.algorithm import StateMetadata
 from phasecurvefit._src.custom_types import VectorComponents
+from phasecurvefit._src.orderers.base import order
 from phasecurvefit._src.orderers.mst import MSTOrderer
 from phasecurvefit._src.orderers.som import SOMOrderer
 
@@ -26,6 +29,7 @@ def default_pipeline(
     positions: VectorComponents,
     velocities: VectorComponents,
     *,
+    key: PRNGKeyArray | None = None,
     metadata: StateMetadata | None = None,
     weights: Float[Array, " n_obs"] | None = None,
     position_errors: VectorComponents | None = None,
@@ -75,6 +79,9 @@ def default_pipeline(
     ----------
     positions, velocities
         Phase-space tracers, as for :func:`~phasecurvefit.order`.
+    key
+        Passed to :func:`~phasecurvefit.order` for both stages; neither draws
+        random numbers.
     metadata
         Passed through to both stages.
     position_errors
@@ -130,14 +137,14 @@ def default_pipeline(
         on_disconnected="connect",
         nan_policy="omit",
     )
-    mst_result = mst.order(
-        positions,
-        velocities,
-        metadata=metadata,
-        weights=weights,
-        position_errors=position_errors,
-        velocity_errors=velocity_errors,
-    )
+    kw: dict[str, Any] = {
+        "key": key,
+        "metadata": metadata,
+        "weights": weights,
+        "position_errors": position_errors,
+        "velocity_errors": velocity_errors,
+    }
+    mst_result = order(positions, velocities, mst, **kw)
     try:
         n_visited = int(mst_result.n_visited)
     except jax.errors.ConcretizationTypeError:
@@ -151,12 +158,4 @@ def default_pipeline(
     # one too, unless the caller says otherwise.
     som_kwargs.setdefault("nan_policy", "omit")
     som = SOMOrderer(n_prototypes=n_prototypes, **som_kwargs)  # type: ignore[arg-type]  # SOMOrderer validates its own keywords
-    return som.order(
-        positions,
-        velocities,
-        metadata=metadata,
-        init=mst_result,
-        weights=weights,
-        position_errors=position_errors,
-        velocity_errors=velocity_errors,
-    )
+    return order(positions, velocities, som, prior=mst_result, **kw)

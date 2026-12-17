@@ -193,7 +193,9 @@ arc_vel = {"x": -jnp.sin(t), "y": jnp.cos(t)}
 chord = jax.jit(
     lambda q, p: pcf.order(q, p, pcf.orderers.SOMOrderer(n_prototypes=8)).chord
 )(arc, arc_vel)
+eager = pcf.order(arc, arc_vel, pcf.orderers.SOMOrderer(n_prototypes=8)).chord
 assert chord.shape == (60,)
+assert jnp.allclose(chord, eager, atol=1e-4, equal_nan=True)
 ```
 
 Chained after another stage it can too, and so can the default pipeline. Samples the
@@ -202,7 +204,9 @@ earlier stage left unvisited stay unvisited:
 ```{code-cell} python
 chain = pcf.orderers.MSTOrderer() | pcf.orderers.SOMOrderer(n_prototypes=8)
 chord = jax.jit(lambda q, p: pcf.order(q, p, chain).chord)(arc, arc_vel)
+eager = pcf.order(arc, arc_vel, chain).chord
 assert chord.shape == (60,)
+assert jnp.allclose(chord, eager, atol=1e-4, equal_nan=True)
 ```
 
 ## Build an ensemble
