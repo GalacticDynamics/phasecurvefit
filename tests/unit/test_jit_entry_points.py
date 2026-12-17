@@ -138,7 +138,7 @@ def test_fit_track_traces_with_a_mixture_membership(epochs):
     assert jnp.allclose(
         jnp.stack(traced.track_range), jnp.stack(eager.track_range), atol=1e-2
     )
-    # The width ceiling the fit ended with is a static float, equal in both.
+    # The width ceiling the fit ended with is an array leaf, equal in both.
     assert traced.model.width.sigma_max == eager.model.width.sigma_max
 
 

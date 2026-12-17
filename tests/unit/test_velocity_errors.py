@@ -16,7 +16,7 @@ import pytest
 
 import phasecurvefit as pcf
 from phasecurvefit._src.checks import _check_error_array, check_velocity_errors
-from phasecurvefit._src.nn import autoencoder as ae_mod
+from phasecurvefit._src.nn import autoencoder as ae_mod, train_state as ts_mod
 from phasecurvefit._src.nn.autoencoder import compute_decoder_loss
 from phasecurvefit._src.nn.phase_space_loss import _phase_space_sample_terms
 from phasecurvefit._src.nn.physical import physical_scales
@@ -356,13 +356,13 @@ def test_result_overload_converts_the_errors(fast_config, monkeypatch):
     result = pcf.order(pos, vel, velocity_errors=ve)
     model, _, _ = _model()
     seen = {}
-    real = ae_mod.train_ordering_and_track_net
+    real = ae_mod._joint_problem
 
     def spy(*args, **kwargs):
         seen.update(kwargs)
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(ae_mod, "train_ordering_and_track_net", spy)
+    monkeypatch.setattr(ts_mod, "_joint_problem", spy)
     pcf.nn.train_autoencoder(model, result, config=fast_config(), key=jr.key(0))
     want = model.normalizer.transform_velocity_errors(ve)
     # The trainer sees the errors rescaled; the direction of the rescale is
@@ -536,13 +536,13 @@ def test_explicit_errors_override_the_results(fast_config, monkeypatch):
     result = pcf.order(pos, vel, velocity_errors=on_result)
     model, _, _ = _model()
     seen = {}
-    real = ae_mod.train_ordering_and_track_net
+    real = ae_mod._joint_problem
 
     def spy(*args, **kwargs):
         seen.update(kwargs)
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(ae_mod, "train_ordering_and_track_net", spy)
+    monkeypatch.setattr(ts_mod, "_joint_problem", spy)
     pcf.nn.train_autoencoder(
         model, result, config=fast_config(), velocity_errors=explicit, key=jr.key(0)
     )

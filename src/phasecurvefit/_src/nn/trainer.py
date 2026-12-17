@@ -176,13 +176,21 @@ class EqxScanTrainer(AbstractScanNNTrainer):
         return model, opt_state, epoch_losses
 
     def prepare_step_kw(
-        self, /, *, epoch_idx: Array, num_epochs: int, epoch_key: PRNGKeyArray
+        self,
+        /,
+        *,
+        epoch_idx: Array,
+        num_epochs: int,
+        epoch_key: PRNGKeyArray,
+        **kw: Any,
     ) -> Mapping[str, Any]:
         """Pass `filter_spec` to `make_step`: one source of truth for the split.
 
-        Subclasses that add per-epoch kwargs must merge in ``super()``'s.
+        Subclasses that add per-epoch kwargs must merge in ``super()``'s. ``kw``
+        holds ``total_epochs``, the length of the whole training, when the run
+        has an `EpochWindow`; schedules read it there.
         """
-        del epoch_idx, num_epochs, epoch_key
+        del epoch_idx, num_epochs, epoch_key, kw
         return {"filter_spec": self.filter_spec}
 
     def pack_carry_state(

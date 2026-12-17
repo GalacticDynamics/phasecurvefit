@@ -12,7 +12,7 @@ from jaxtyping import Array, Float
 from jaxmore.nn import masked_mean
 
 import phasecurvefit as pcf
-from phasecurvefit._src.nn import autoencoder as ae_mod
+from phasecurvefit._src.nn import train_state as ts_mod
 from phasecurvefit._src.nn.autoencoder import (
     EncoderDecoderTrainingConfig,
     PathAutoencoderTrainer,
@@ -627,7 +627,7 @@ def test_velocity_key_order_fails_before_training(monkeypatch):
         msg = "Phase 1 ran before the key order was checked"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(ae_mod, "train_ordering_net", no_training)
+    monkeypatch.setattr(ts_mod, "_ordering_problem", no_training)
     with pytest.raises(ValueError, match="order"):
         pcf.nn.train_autoencoder(
             model, ws, jnp.arange(N), config=_small_config(), key=jr.key(3)
