@@ -127,21 +127,11 @@ mask's rounded caps. We draw the track over `track_range`, the range of $\gamma$
 covers.
 
 ```{code-cell} ipython3
-model = pcf.nn.PathAutoencoder.make(
-    normalizer=pcf.nn.StandardScalerNormalizer(pos, vel),
-    gamma_range=ordering.gamma_range,
-    key=jax.random.key(0),
-)
-config = pcf.nn.TrainingConfig(
-    n_epochs_encoder=400,
-    freeze_encoder_final_training=True,
-    batch_size=1000,
-    track_ends="mask",
-    show_pbar=False,
-)
-fitted, _, _ = pcf.nn.train_autoencoder(
-    model, ordering, config=config, key=jax.random.key(1)
-)
+trainer = pcf.nn.TrackTrainer(freeze_encoder=True, batch_size=1000)
+plan = pcf.nn.Plan(encoder=400, decoder=100, joint=200)
+state = trainer.init(jax.random.key(1), pos, vel, ordering, plan=plan)
+state, _ = trainer.run(state, trainer.prepare(pos, vel, ordering))
+fitted = trainer.result(state, pos, vel, ordering, track_ends="mask")
 track = fitted(jnp.linspace(*fitted.track_range, 500))
 
 fig, ax = plt.subplots(figsize=(10, 4))
@@ -174,8 +164,8 @@ ax.set(aspect="equal", xlabel="x", ylabel="y")
 ax.legend(loc="upper right");
 ```
 
-The track lies close to the curve along its whole length, and both ends stop
-within 0.1 of the ends of the curve.
+The track lies close to the curve along its whole length, and each end stops about
+0.1 or less from the end of the curve.
 
 +++
 

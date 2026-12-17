@@ -231,11 +231,7 @@ The MST's ordering feeds the autoencoder exactly as the walk's did in the [strea
 `sigma_init` and `sigma_ceiling` are in the *normalised* coordinates the model trains in (roughly, units of the data's standard deviation), not in kpc. The width ceiling starts loose and anneals down to 0.3, and `warmup_frac=0.4` ramps the membership term in over the first 40% of the phase, so the track settles before membership can reject much.
 
 ```{code-cell} ipython3
-key, model_key, train_key = jr.split(key, 3)
-normalizer = pcf.nn.StandardScalerNormalizer(qs, ps)
-model = pcf.nn.PathAutoencoder.make(
-    normalizer, gamma_range=mstresult.gamma_range, key=model_key
-)
+key, train_key = jr.split(key)
 
 # Opt in to mixture-model membership (Hogg, Bovy & Lang 2010). The encoder's
 # membership becomes a calibrated *posterior* driven by the reconstruction
@@ -249,12 +245,12 @@ membership = pcf.nn.MixtureMembershipConfig(
 )
 # Fewer epochs than the defaults (800 encoder, 200 joint) keep this page fast,
 # and reject the same interlopers.
-config = pcf.nn.TrainingConfig(
-    n_epochs_encoder=200, n_epochs_both=100, membership=membership
-)
-result, _, losses = pcf.nn.train_autoencoder(
-    model, mstresult, config=config, key=train_key
-)
+trainer = pcf.nn.TrackTrainer(membership=membership)
+plan = pcf.nn.Plan(encoder=200, decoder=100, joint=100)
+state = trainer.init(train_key, qs, ps, mstresult, plan=plan)
+state, info = trainer.run(state, trainer.prepare(qs, ps, mstresult))
+result = trainer.result(state, qs, ps, mstresult)
+losses = info.loss
 ```
 
 ```{code-cell} ipython3
@@ -340,7 +336,7 @@ ax.legend()
 plt.show()
 ```
 
-**What to look for:** the interlopers are dark (low posterior), while the stream stays bright. The counts printed above give 30 of 30 interlopers below 0.5 and 7969 of 8000 stream stars at or above it. The 31 genuine stars below 0.5 are the ones described in the paragraph above the figure.
+**What to look for:** the interlopers are dark (low posterior), while the stream stays bright. When I ran it, the counts printed above gave 29 of 30 interlopers below 0.5 and 7976 of 8000 stream stars at or above it. The 24 genuine stars below 0.5 are the ones described in the paragraph above the figure.
 
 ## Takeaways
 

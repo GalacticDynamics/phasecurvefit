@@ -651,24 +651,19 @@ directions, and this track checks that it does.</p>
 network <span class="math notranslate nohighlight">\(v(\gamma)\)</span> and, optionally, a coupling. We use a
 <code class="docutils literal notranslate"><span class="pre">LearnedTangentCoupling</span></code>, whose strength <span class="math notranslate nohighlight">\(\kappa(\gamma)\)</span> is a small network, so
 the fit finds where the velocity follows the track.</p>
+<p>We build the decoder from fixed keys, so both fits below start from the same
+weights.</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">normalizer</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">StandardScalerNormalizer</span><span class="p">(</span><span class="n">positions</span><span class="p">,</span> <span class="n">velocities</span><span class="p">)</span>
-<span class="n">qs</span><span class="p">,</span> <span class="n">ps</span> <span class="o">=</span> <span class="n">normalizer</span><span class="o">.</span><span class="n">transform</span><span class="p">(</span><span class="n">positions</span><span class="p">,</span> <span class="n">velocities</span><span class="p">)</span>
-<span class="n">ws</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">concat</span><span class="p">([</span><span class="n">qs</span><span class="p">,</span> <span class="n">ps</span><span class="p">],</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>  <span class="c1"># the normalized (position, velocity) rows</span>
-
-<span class="n">key</span> <span class="o">=</span> <span class="n">jr</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
-<span class="n">k_q</span><span class="p">,</span> <span class="n">k_v</span><span class="p">,</span> <span class="n">k_model</span><span class="p">,</span> <span class="n">k_coupling</span><span class="p">,</span> <span class="n">k_train</span> <span class="o">=</span> <span class="n">jr</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="mi">5</span><span class="p">)[:</span><span class="mi">5</span><span class="p">]</span>
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">key</span> <span class="o">=</span> <span class="n">jr</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+<span class="n">k_q</span><span class="p">,</span> <span class="n">k_v</span><span class="p">,</span> <span class="n">k_coupling</span><span class="p">,</span> <span class="n">k_train</span> <span class="o">=</span> <span class="n">jr</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="mi">4</span><span class="p">)</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">make_model</span><span class="p">(</span><span class="n">coupling</span><span class="p">):</span>
-    <span class="n">decoder</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">PhaseSpaceTrackNet</span><span class="p">(</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">make_decoder</span><span class="p">(</span><span class="n">coupling</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">PhaseSpaceTrackNet</span><span class="p">(</span>
         <span class="n">q</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackNet</span><span class="p">(</span><span class="n">out_size</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">width_size</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span> <span class="n">depth</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">k_q</span><span class="p">),</span>
         <span class="n">v</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackNet</span><span class="p">(</span><span class="n">out_size</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">width_size</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span> <span class="n">depth</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">k_v</span><span class="p">),</span>
         <span class="n">coupling</span><span class="o">=</span><span class="n">coupling</span><span class="p">,</span>
-    <span class="p">)</span>
-    <span class="k">return</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">PathAutoencoder</span><span class="o">.</span><span class="n">make</span><span class="p">(</span>
-        <span class="n">normalizer</span><span class="p">,</span> <span class="n">gamma_range</span><span class="o">=</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">),</span> <span class="n">decoder</span><span class="o">=</span><span class="n">decoder</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">k_model</span>
     <span class="p">)</span>
 </pre></div>
 </div>
@@ -686,27 +681,26 @@ track is noiseless, so we take <span class="math notranslate nohighlight">\(\sig
 <p>The next section shows what happens at the default weights of 1. For now we use 100.</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">config</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrainingConfig</span><span class="p">(</span>
-    <span class="n">n_epochs_encoder</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
-    <span class="n">n_epochs_decoder</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
-    <span class="n">n_epochs_both</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span>
-    <span class="n">batch_size</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span>
-    <span class="n">lambda_q</span><span class="o">=</span><span class="mf">100.0</span><span class="p">,</span>
-    <span class="n">lambda_v</span><span class="o">=</span><span class="mf">100.0</span><span class="p">,</span>
-    <span class="n">show_pbar</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-<span class="p">)</span>
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">trainer</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackTrainer</span><span class="p">(</span><span class="n">batch_size</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span> <span class="n">lambda_q</span><span class="o">=</span><span class="mf">100.0</span><span class="p">,</span> <span class="n">lambda_v</span><span class="o">=</span><span class="mf">100.0</span><span class="p">)</span>
+<span class="n">plan</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">Plan</span><span class="p">(</span><span class="n">encoder</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">decoder</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">joint</span><span class="o">=</span><span class="mi">1000</span><span class="p">)</span>
 
 <span class="c1"># The samples are already in order along the track, so we hand that ordering to</span>
 <span class="c1"># the trainer. For real data an orderer produces it; see the other tutorials.</span>
-<span class="n">ordering</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">n</span><span class="p">)</span>
-
-<span class="n">result</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">losses</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">train_autoencoder</span><span class="p">(</span>
-    <span class="n">make_model</span><span class="p">(</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">LearnedTangentCoupling</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="n">k_coupling</span><span class="p">)),</span>
-    <span class="n">ws</span><span class="p">,</span>
-    <span class="n">ordering</span><span class="p">,</span>
-    <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span>
-    <span class="n">key</span><span class="o">=</span><span class="n">k_train</span><span class="p">,</span>
+<span class="n">ordering</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">OrderingResult</span><span class="p">(</span>
+    <span class="n">positions</span><span class="p">,</span> <span class="n">velocities</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">n</span><span class="p">),</span> <span class="n">gamma_range</span><span class="o">=</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span>
 <span class="p">)</span>
+
+<span class="n">state</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">init</span><span class="p">(</span>
+    <span class="n">k_train</span><span class="p">,</span>
+    <span class="n">positions</span><span class="p">,</span>
+    <span class="n">velocities</span><span class="p">,</span>
+    <span class="n">ordering</span><span class="p">,</span>
+    <span class="n">plan</span><span class="o">=</span><span class="n">plan</span><span class="p">,</span>
+    <span class="n">decoder</span><span class="o">=</span><span class="n">make_decoder</span><span class="p">(</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">LearnedTangentCoupling</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="n">k_coupling</span><span class="p">)),</span>
+<span class="p">)</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">prepare</span><span class="p">(</span><span class="n">positions</span><span class="p">,</span> <span class="n">velocities</span><span class="p">,</span> <span class="n">ordering</span><span class="p">)</span>
+<span class="n">state</span><span class="p">,</span> <span class="n">info</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">data</span><span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">result</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">positions</span><span class="p">,</span> <span class="n">velocities</span><span class="p">,</span> <span class="n">ordering</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
@@ -753,7 +747,7 @@ fitted strength, <code class="docutils literal notranslate"><span class="pre">co
 </div>
 </div>
 <div class="cell_output docutils container">
-<img alt="../_images/17492191e6d0fd4137c0edc24c03b9dd65a4193797bb37f7a9ef58fb7c45c90b.png" src="../_images/17492191e6d0fd4137c0edc24c03b9dd65a4193797bb37f7a9ef58fb7c45c90b.png" />
+<img alt="../_images/c94f73de05dc1788e0311c6d83ea1b47485a604ec7b3c28578740945f0a02ef2.png" src="../_images/c94f73de05dc1788e0311c6d83ea1b47485a604ec7b3c28578740945f0a02ef2.png" />
 </div>
 </div>
 <section id="where-does-the-velocity-depart-from-the-track">
@@ -786,11 +780,11 @@ the path and the velocity disagree.</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<img alt="../_images/4df2837f764582f6d57f6ec7e5f77e278aea70b64783e9b328e39f90db6a14b3.png" src="../_images/4df2837f764582f6d57f6ec7e5f77e278aea70b64783e9b328e39f90db6a14b3.png" />
+<img alt="../_images/7b3201f2e7d4c4a76eaa2bd37d907e8b76b87dbc1fa2fabd2ddd66f2afdaac32.png" src="../_images/7b3201f2e7d4c4a76eaa2bd37d907e8b76b87dbc1fa2fabd2ddd66f2afdaac32.png" />
 <div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>median misalignment inside the tilt:  0.48 rad
-median misalignment outside the tilt: 0.007 rad
-mean kappa inside the tilt:      11.8
-mean kappa outside the tilt:    733.7
+median misalignment outside the tilt: 0.005 rad
+mean kappa inside the tilt:      11.4
+mean kappa outside the tilt:    887.3
 </pre></div>
 </div>
 </div>
@@ -815,27 +809,24 @@ coupling does not force the velocity onto the track.</p>
 <p>The loss weights decide whether the coupling listens to the data or overrides them.
 At the default weights of 1, the coupling’s log prior outweighs the squared-error
 terms. It then bends the position track to hide the misalignment, and the fitted
-strength rises everywhere. <code class="docutils literal notranslate"><span class="pre">train_autoencoder</span></code> warns about this when a decoder has a
+strength rises everywhere. <code class="docutils literal notranslate"><span class="pre">TrackTrainer.init</span></code> warns about this when a decoder has a
 coupling and both weights are 1.</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">default_config</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrainingConfig</span><span class="p">(</span>
-    <span class="n">n_epochs_encoder</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
-    <span class="n">n_epochs_decoder</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
-    <span class="n">n_epochs_both</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span>
-    <span class="n">batch_size</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span>
-    <span class="n">show_pbar</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-<span class="p">)</span>
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">default_trainer</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackTrainer</span><span class="p">(</span><span class="n">batch_size</span><span class="o">=</span><span class="mi">32</span><span class="p">)</span>
 
 <span class="k">with</span> <span class="n">warnings</span><span class="o">.</span><span class="n">catch_warnings</span><span class="p">(</span><span class="n">record</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="k">as</span> <span class="n">caught</span><span class="p">:</span>
     <span class="n">warnings</span><span class="o">.</span><span class="n">simplefilter</span><span class="p">(</span><span class="s2">&quot;always&quot;</span><span class="p">)</span>
-    <span class="n">bent</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">train_autoencoder</span><span class="p">(</span>
-        <span class="n">make_model</span><span class="p">(</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">LearnedTangentCoupling</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="n">k_coupling</span><span class="p">)),</span>
-        <span class="n">ws</span><span class="p">,</span>
+    <span class="n">state_b</span> <span class="o">=</span> <span class="n">default_trainer</span><span class="o">.</span><span class="n">init</span><span class="p">(</span>
+        <span class="n">k_train</span><span class="p">,</span>
+        <span class="n">positions</span><span class="p">,</span>
+        <span class="n">velocities</span><span class="p">,</span>
         <span class="n">ordering</span><span class="p">,</span>
-        <span class="n">config</span><span class="o">=</span><span class="n">default_config</span><span class="p">,</span>
-        <span class="n">key</span><span class="o">=</span><span class="n">k_train</span><span class="p">,</span>
+        <span class="n">plan</span><span class="o">=</span><span class="n">plan</span><span class="p">,</span>
+        <span class="n">decoder</span><span class="o">=</span><span class="n">make_decoder</span><span class="p">(</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">LearnedTangentCoupling</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="n">k_coupling</span><span class="p">)),</span>
     <span class="p">)</span>
+<span class="n">state_b</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">default_trainer</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">state_b</span><span class="p">,</span> <span class="n">data</span><span class="p">)</span>
+<span class="n">bent</span> <span class="o">=</span> <span class="n">default_trainer</span><span class="o">.</span><span class="n">result</span><span class="p">(</span><span class="n">state_b</span><span class="p">,</span> <span class="n">positions</span><span class="p">,</span> <span class="n">velocities</span><span class="p">,</span> <span class="n">ordering</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">caught</span><span class="p">)</span><span class="si">}</span><span class="s2"> warning(s); the first starts:&quot;</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">caught</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">message</span><span class="p">)[:</span><span class="mi">110</span><span class="p">],</span> <span class="s2">&quot;...&quot;</span><span class="p">)</span>
 

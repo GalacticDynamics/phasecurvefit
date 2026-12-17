@@ -517,7 +517,8 @@ document.write(`
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#fit-track"><code class="docutils literal notranslate"><span class="pre">fit_track</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#bootstrap-track"><code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#trainingconfig"><code class="docutils literal notranslate"><span class="pre">TrainingConfig</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#tracktrainer"><code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#plan"><code class="docutils literal notranslate"><span class="pre">Plan</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mixturemembershipconfig"><code class="docutils literal notranslate"><span class="pre">MixtureMembershipConfig</span></code></a></li>
 </ul>
             </nav>
@@ -818,9 +819,21 @@ or background mixture (<a class="reference internal" href="../how-to/som.html"><
 <td><p><code class="docutils literal notranslate"><span class="pre">SOMMixture()</span></code></p></td>
 <td><p>a <code class="docutils literal notranslate"><span class="pre">SOMMixture</span></code> for the SOM stage, to leave out of the ordering samples it calls background; <code class="docutils literal notranslate"><span class="pre">None</span></code> keeps every sample (<a class="reference internal" href="../explanation/autoencoder.html"><span class="std std-doc">The autoencoder</span></a>)</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">training_config</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">trainer</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
-<td><p>a <code class="docutils literal notranslate"><span class="pre">TrainingConfig</span></code>; <code class="docutils literal notranslate"><span class="pre">None</span></code> uses its defaults</p></td>
+<td><p>a <code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code>; <code class="docutils literal notranslate"><span class="pre">None</span></code> uses its defaults</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">plan</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>a <code class="docutils literal notranslate"><span class="pre">Plan</span></code> of epochs per phase; <code class="docutils literal notranslate"><span class="pre">None</span></code> is <code class="docutils literal notranslate"><span class="pre">Plan()</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">decoder</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>the track net: <code class="docutils literal notranslate"><span class="pre">None</span></code> (a position-only <code class="docutils literal notranslate"><span class="pre">TrackNet</span></code>), a module such as a <code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet</span></code>, or a function from a key to one</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">track_ends</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&quot;half_max&quot;</span></code></p></td>
+<td><p>how <code class="docutils literal notranslate"><span class="pre">track_range</span></code> finds the ends: <code class="docutils literal notranslate"><span class="pre">&quot;half_max&quot;</span></code> where the line density falls to half, or <code class="docutils literal notranslate"><span class="pre">&quot;mask&quot;</span></code> from the caps of a mask made by thickening a curve (<a class="reference internal" href="../explanation/density-fields.html"><span class="std std-doc">Density fields</span></a>)</p></td>
 </tr>
 </tbody>
 </table>
@@ -882,11 +895,12 @@ track’s uncertainty (<a class="reference internal" href="../how-to/track-uncer
 </table>
 </div>
 </section>
-<section id="trainingconfig">
-<h2><code class="docutils literal notranslate"><span class="pre">TrainingConfig</span></code><a class="headerlink" href="#trainingconfig" title="Link to this heading">#</a></h2>
-<p><a class="reference internal" href="api.html#phasecurvefit.nn.TrainingConfig" title="phasecurvefit.nn.TrainingConfig"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrainingConfig</span></code></a>: autoencoder training
+<section id="tracktrainer">
+<h2><code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code><a class="headerlink" href="#tracktrainer" title="Link to this heading">#</a></h2>
+<p><a class="reference internal" href="api.html#phasecurvefit.nn.TrackTrainer" title="phasecurvefit.nn.TrackTrainer"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrackTrainer</span></code></a>: autoencoder training
 (<a class="reference internal" href="../how-to/autoencoder.html"><span class="std std-doc">Fill gaps and fit a track with the autoencoder</span></a>). Phase 1 trains the encoder, phase 2 the decoder,
-phase 3 both (<a class="reference internal" href="../explanation/autoencoder.html"><span class="std std-doc">The autoencoder</span></a>).</p>
+phase 3 both (<a class="reference internal" href="../explanation/autoencoder.html"><span class="std std-doc">The autoencoder</span></a>). Every option is static, and the
+number of epochs is a <code class="docutils literal notranslate"><span class="pre">Plan</span></code>, below.</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <thead>
 <tr class="row-odd"><th class="head"><p>Option</p></th>
@@ -903,29 +917,13 @@ phase 3 both (<a class="reference internal" href="../explanation/autoencoder.htm
 <td><p><code class="docutils literal notranslate"><span class="pre">100</span></code></p></td>
 <td><p>samples per batch</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">show_pbar</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
-<td><p>show a progress bar: <code class="docutils literal notranslate"><span class="pre">None</span></code> shows one when run eagerly and none when traced; <code class="docutils literal notranslate"><span class="pre">True</span></code> or <code class="docutils literal notranslate"><span class="pre">False</span></code> force it</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">member_threshold</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">member_threshold</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">0.5</span></code></p></td>
 <td><p>membership probability above which a sample counts as a member</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">n_epochs_encoder</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">800</span></code></p></td>
-<td><p>phase 1 epochs</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">lambda_prob</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">1.0</span></code></p></td>
 <td><p>weight of the membership loss terms</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">n_epochs_decoder</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">100</span></code></p></td>
-<td><p>phase 2 epochs</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">n_epochs_both</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">200</span></code></p></td>
-<td><p>phase 3 epochs</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lambda_q</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">1.0</span></code></p></td>
@@ -943,17 +941,46 @@ phase 3 both (<a class="reference internal" href="../explanation/autoencoder.htm
 <td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
 <td><p>weight samples by inverse density: <code class="docutils literal notranslate"><span class="pre">True</span></code>, or a mapping of keyword arguments passed to the density estimate; use with care</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">freeze_encoder_final_training</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">target_window</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">0.05</span></code></p></td>
+<td><p>width in <span class="math notranslate nohighlight">\(\gamma\)</span> of the running mean the decoder fits in phase 2</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">freeze_encoder</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
 <td><p>freeze the encoder during phase 3; <code class="docutils literal notranslate"><span class="pre">None</span></code> freezes it when <code class="docutils literal notranslate"><span class="pre">membership</span></code> is set, and then its membership head still trains</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">membership</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">membership</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
 <td><p>a <code class="docutils literal notranslate"><span class="pre">MixtureMembershipConfig</span></code> to turn on outlier rejection, see below</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">track_ends</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">&quot;half_max&quot;</span></code></p></td>
-<td><p>how <code class="docutils literal notranslate"><span class="pre">track_range</span></code> finds the ends: <code class="docutils literal notranslate"><span class="pre">&quot;half_max&quot;</span></code> where the line density falls to half, or <code class="docutils literal notranslate"><span class="pre">&quot;mask&quot;</span></code> from the caps of a mask made by thickening a curve (<a class="reference internal" href="../explanation/density-fields.html"><span class="std std-doc">Density fields</span></a>)</p></td>
+</tbody>
+</table>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">TrackTrainer.result</span></code> takes <code class="docutils literal notranslate"><span class="pre">track_ends</span></code>, which <code class="docutils literal notranslate"><span class="pre">fit_track</span></code> passes on (see above).</p>
+</section>
+<section id="plan">
+<h2><code class="docutils literal notranslate"><span class="pre">Plan</span></code><a class="headerlink" href="#plan" title="Link to this heading">#</a></h2>
+<p><a class="reference internal" href="api.html#phasecurvefit.nn.Plan" title="phasecurvefit.nn.Plan"><code class="xref py py-class docutils literal notranslate"><span class="pre">Plan</span></code></a>: the number of epochs of each training phase. It sets
+the length of every schedule of the training.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Option</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">encoder</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">800</span></code></p></td>
+<td><p>phase 1 epochs</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">decoder</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">100</span></code></p></td>
+<td><p>phase 2 epochs</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">joint</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">200</span></code></p></td>
+<td><p>phase 3 epochs</p></td>
 </tr>
 </tbody>
 </table>
@@ -1068,7 +1095,8 @@ mixture model (<a class="reference internal" href="../how-to/outliers.html"><spa
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#fit-track"><code class="docutils literal notranslate"><span class="pre">fit_track</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#bootstrap-track"><code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#trainingconfig"><code class="docutils literal notranslate"><span class="pre">TrainingConfig</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#tracktrainer"><code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#plan"><code class="docutils literal notranslate"><span class="pre">Plan</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mixturemembershipconfig"><code class="docutils literal notranslate"><span class="pre">MixtureMembershipConfig</span></code></a></li>
 </ul>
   </nav></div>

@@ -130,9 +130,9 @@ plt.show()
 ## Fitting
 
 To keep the notebook fast and self-contained we drive the membership functions
-directly rather than running the full three-phase `train_autoencoder`. The pieces
-are exactly the ones the library uses, so the behaviour is what
-`TrainingConfig(membership=...)` gives you.
+directly rather than running the full three-phase training of a `TrackTrainer`. The
+pieces are exactly the ones the library uses, so the behaviour is what
+`TrackTrainer(membership=...)` gives you.
 
 ```{code-cell} ipython3
 class Encoder(eqx.Module):
@@ -398,8 +398,7 @@ print("\n^ without the ramp, membership collapses and the whole stream is reject
 
 ## Using it for real
 
-Everything above is what `TrainingConfig(membership=...)` does for you inside
-`train_autoencoder`. Here is the same fit through the public API, end to end,
+Everything above is what `TrackTrainer(membership=...)` does for you. Here is the same fit through the public API, end to end,
 on the same data.
 
 The library works with named, unitful components, so we wrap the arrays as
@@ -425,11 +424,6 @@ walkresult = pcf.orderers.MSTOrderer(
 ).order(qs, ps, metadata=pcf.StateMetadata(usys=usys))
 
 # 2. Build the autoencoder and train it with mixture-model membership.
-model_key, train_key = jr.split(jr.key(0))
-normalizer = pcf.nn.StandardScalerNormalizer(qs, ps)
-model = pcf.nn.PathAutoencoder.make(
-    normalizer, gamma_range=walkresult.gamma_range, key=model_key
-)
 membership = pcf.nn.MixtureMembershipConfig(
     sigma_init=0.1,  # your guess at the stream width (normalised units)
     sigma_ceiling=(0.5, 0.1),  # anneal the width ceiling down
@@ -437,10 +431,11 @@ membership = pcf.nn.MixtureMembershipConfig(
 )
 # 500 joint epochs, down from 1000 to keep this page fast, flagged the same stars
 # with v0.4.
-config = pcf.nn.TrainingConfig(n_epochs_both=500, membership=membership)
-result, opt_states, losses = pcf.nn.train_autoencoder(
-    model, walkresult, config=config, key=train_key
-)
+trainer = pcf.nn.TrackTrainer(membership=membership)
+plan = pcf.nn.Plan(encoder=800, decoder=100, joint=500)
+state = trainer.init(jr.key(0), qs, ps, walkresult, plan=plan)
+state, info = trainer.run(state, trainer.prepare(qs, ps, walkresult))
+result = trainer.result(state, qs, ps, walkresult)
 
 # 3. Calibrated posterior membership -- NOT the encoder's raw `prob`.
 #    `posterior_membership` expects coordinates in the normalised training frame.

@@ -535,8 +535,8 @@ on a mock stream with injected interlopers.</p>
 <h2>Turn it on<a class="headerlink" href="#turn-it-on" title="Link to this heading">#</a></h2>
 <p>Membership modelling is opt-in: with <code class="docutils literal notranslate"><span class="pre">membership=None</span></code>, the default, training keeps
 the three-phase classifier loss, whose velocity term changed in v0.5 (<a class="reference internal" href="../reference/migration/v0.4-to-v0.5.html"><span class="std std-doc">Migrating from v0.4 to v0.5</span></a>).
-Pass a <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.MixtureMembershipConfig" title="phasecurvefit.nn.MixtureMembershipConfig"><code class="xref py py-class docutils literal notranslate"><span class="pre">MixtureMembershipConfig</span></code></a> in the
-<a class="reference internal" href="../reference/api.html#phasecurvefit.nn.TrainingConfig" title="phasecurvefit.nn.TrainingConfig"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrainingConfig</span></code></a>. Here the data are 200 points on an arc
+Pass a <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.MixtureMembershipConfig" title="phasecurvefit.nn.MixtureMembershipConfig"><code class="xref py py-class docutils literal notranslate"><span class="pre">MixtureMembershipConfig</span></code></a> to the
+<a class="reference internal" href="../reference/api.html#phasecurvefit.nn.TrackTrainer" title="phasecurvefit.nn.TrackTrainer"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrackTrainer</span></code></a>. Here the data are 200 points on an arc
 with 10 interlopers scattered around it. The epoch counts are small to keep the
 example fast; use the defaults, or more, on real data.</p>
 <div class="cell docutils container">
@@ -546,7 +546,7 @@ example fast; use the defaults, or more, on real data.</p>
 <span class="kn">import</span><span class="w"> </span><span class="nn">phasecurvefit</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pcf</span>
 
 <span class="n">ang</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">pi</span><span class="p">,</span> <span class="mi">200</span><span class="p">)</span>
-<span class="n">k_bg</span><span class="p">,</span> <span class="n">k_model</span><span class="p">,</span> <span class="n">k_train</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="mi">3</span><span class="p">)</span>
+<span class="n">k_bg</span><span class="p">,</span> <span class="n">k_train</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">))</span>
 <span class="n">bg</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">uniform</span><span class="p">(</span><span class="n">k_bg</span><span class="p">,</span> <span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">10</span><span class="p">),</span> <span class="n">minval</span><span class="o">=-</span><span class="mf">6.0</span><span class="p">,</span> <span class="n">maxval</span><span class="o">=</span><span class="mf">6.0</span><span class="p">)</span>
 <span class="n">pos</span> <span class="o">=</span> <span class="p">{</span>
     <span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">concat</span><span class="p">([</span><span class="mi">5</span> <span class="o">*</span> <span class="n">jnp</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">ang</span><span class="p">),</span> <span class="n">bg</span><span class="p">[</span><span class="mi">0</span><span class="p">]]),</span>
@@ -558,27 +558,17 @@ example fast; use the defaults, or more, on real data.</p>
 <span class="p">}</span>
 
 <span class="n">ordering</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">)</span>
-<span class="n">model</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">PathAutoencoder</span><span class="o">.</span><span class="n">make</span><span class="p">(</span>
-    <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">StandardScalerNormalizer</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">),</span>
-    <span class="n">gamma_range</span><span class="o">=</span><span class="n">ordering</span><span class="o">.</span><span class="n">gamma_range</span><span class="p">,</span>
-    <span class="n">key</span><span class="o">=</span><span class="n">k_model</span><span class="p">,</span>
-<span class="p">)</span>
 
 <span class="n">membership</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">MixtureMembershipConfig</span><span class="p">(</span>
     <span class="n">sigma_init</span><span class="o">=</span><span class="mf">0.1</span><span class="p">,</span>  <span class="c1"># your guess at the track width, in normalised units</span>
     <span class="n">sigma_ceiling</span><span class="o">=</span><span class="p">(</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">),</span>  <span class="c1"># shrink the width ceiling during training</span>
     <span class="n">warmup_frac</span><span class="o">=</span><span class="mf">0.3</span><span class="p">,</span>  <span class="c1"># fit the track before rejecting anything</span>
 <span class="p">)</span>
-<span class="n">config</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrainingConfig</span><span class="p">(</span>
-    <span class="n">n_epochs_encoder</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
-    <span class="n">n_epochs_decoder</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span>
-    <span class="n">n_epochs_both</span><span class="o">=</span><span class="mi">200</span><span class="p">,</span>
-    <span class="n">membership</span><span class="o">=</span><span class="n">membership</span><span class="p">,</span>
-    <span class="n">show_pbar</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-<span class="p">)</span>
-<span class="n">result</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">losses</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">train_autoencoder</span><span class="p">(</span>
-    <span class="n">model</span><span class="p">,</span> <span class="n">ordering</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">k_train</span>
-<span class="p">)</span>
+<span class="n">trainer</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackTrainer</span><span class="p">(</span><span class="n">membership</span><span class="o">=</span><span class="n">membership</span><span class="p">)</span>
+<span class="n">plan</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">Plan</span><span class="p">(</span><span class="n">encoder</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">decoder</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">joint</span><span class="o">=</span><span class="mi">200</span><span class="p">)</span>
+<span class="n">state</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">init</span><span class="p">(</span><span class="n">k_train</span><span class="p">,</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">ordering</span><span class="p">,</span> <span class="n">plan</span><span class="o">=</span><span class="n">plan</span><span class="p">)</span>
+<span class="n">state</span><span class="p">,</span> <span class="n">info</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">trainer</span><span class="o">.</span><span class="n">prepare</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">ordering</span><span class="p">))</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">result</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">ordering</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
@@ -625,7 +615,7 @@ whole dataset background and never recover.</p></li>
 </ul>
 <p>With <code class="docutils literal notranslate"><span class="pre">membership</span></code> set, the encoder’s <span class="math notranslate nohighlight">\(\gamma\)</span> is also frozen during the joint phase,
 because an encoder that keeps training can make the same collapse happen. Leave
-<code class="docutils literal notranslate"><span class="pre">freeze_encoder_final_training</span></code> at its default (<a class="reference internal" href="../explanation/outliers.html"><span class="std std-doc">Outlier rejection with a mixture model</span></a>
+<code class="docutils literal notranslate"><span class="pre">TrackTrainer.freeze_encoder</span></code> at its default (<a class="reference internal" href="../explanation/outliers.html"><span class="std std-doc">Outlier rejection with a mixture model</span></a>
 explains why).</p>
 </section>
 <section id="what-to-expect">
@@ -689,18 +679,17 @@ membership, since the track has Gaussian tails.</p></li>
 the mixture and the two settings a wide curve needs (<a class="reference internal" href="autoencoder.html"><span class="std std-doc">Fill gaps and fit a track with the autoencoder</span></a>):</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">config</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrainingConfig</span><span class="p">(</span>
-    <span class="n">freeze_encoder_final_training</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">trainer</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackTrainer</span><span class="p">(</span>
+    <span class="n">freeze_encoder</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
     <span class="n">batch_size</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span>
     <span class="n">membership</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">MixtureMembershipConfig</span><span class="p">(),</span>
-    <span class="n">show_pbar</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
 <span class="p">)</span>
 </pre></div>
 </div>
 </div>
 </div>
-<p>Pass the weighted ordering to <code class="docutils literal notranslate"><span class="pre">train_autoencoder</span></code> as above, and it reads the weights
-from there. A weight sets how much a pixel counts in the fit, not whether it is a
+<p>Pass the weighted ordering to <code class="docutils literal notranslate"><span class="pre">trainer.init</span></code> and <code class="docutils literal notranslate"><span class="pre">trainer.prepare</span></code> as above, and
+<code class="docutils literal notranslate"><span class="pre">prepare</span></code> reads the weights from there. A weight sets how much a pixel counts in the fit, not whether it is a
 member, so the faint pixels at the edges of the curve stay members
 (<a class="reference internal" href="../explanation/density-fields.html"><span class="std std-doc">Density fields</span></a> derives why).</p>
 <p>On the density-field tutorial’s image, with pixels of 0.1 and three bright blobs

@@ -26,10 +26,7 @@ import phasecurvefit as pcf
 pos = {"x": jnp.linspace(0, 5, 50), "y": jnp.sin(jnp.linspace(0, jnp.pi, 50))}
 vel = {"x": jnp.ones(50), "y": jnp.cos(jnp.linspace(0, jnp.pi, 50))}
 
-config = pcf.nn.TrainingConfig(show_pbar=False)
-ordering, result, losses = pcf.fit_track(
-    pos, vel, key=jax.random.key(0), training_config=config
-)
+ordering, result, losses = pcf.fit_track(pos, vel, key=jax.random.key(0))
 ```
 
 `ordering` is the default pipeline's result, `result` the trained
@@ -45,32 +42,33 @@ Pass `outlier_mixture=None` to keep every sample in the ordering:
 
 ```{code-cell} python
 ordering, result, losses = pcf.fit_track(
-    pos,
-    vel,
-    key=jax.random.key(0),
-    outlier_mixture=None,
-    training_config=config,
+    pos, vel, key=jax.random.key(0), outlier_mixture=None
 )
 ```
 
 ## Step by step
 
-Build the pieces yourself to use a different orderer, a pre-built model, or another
-decoder. `train_autoencoder` accepts any orderer's result:
+Build the pieces yourself to use a different orderer or another decoder. A
+{class}`~phasecurvefit.nn.TrackTrainer` holds the loss weights, and a
+{class}`~phasecurvefit.nn.Plan` holds the number of epochs of each phase. The trainer
+accepts any orderer's result. `init` builds the autoencoder, `prepare` packs the data,
+`run` trains, and `result` reads the fit:
 
 ```{code-cell} python
 ordering = pcf.order(pos, vel)
 
-key = jax.random.key(0)
-normalizer = pcf.nn.StandardScalerNormalizer(pos, vel)
-autoencoder = pcf.nn.PathAutoencoder.make(
-    normalizer, gamma_range=ordering.gamma_range, key=key
-)
-
-result, _, losses = pcf.nn.train_autoencoder(
-    autoencoder, ordering, config=config, key=key
-)
+trainer = pcf.nn.TrackTrainer()
+plan = pcf.nn.Plan()  # 800 encoder, 100 decoder and 200 joint epochs
+state = trainer.init(jax.random.key(0), pos, vel, ordering, plan=plan)
+data = trainer.prepare(pos, vel, ordering)
+state, info = trainer.run(state, data)
+result = trainer.result(state, pos, vel, ordering)
+losses = info.loss
 ```
+
+`state.model` is the trained {class}`~phasecurvefit.nn.PathAutoencoder`. The state
+remembers how many epochs each phase has run, so you can call `run` again with
+`num_epochs={"joint": 100}` to train the joint phase for longer.
 
 ## Read the result
 
@@ -98,30 +96,33 @@ read the loss curve and check the final model.
 
 ## Change the training settings
 
-{class}`~phasecurvefit.nn.TrainingConfig` sets the epochs and loss weights of each
-phase:
+The {class}`~phasecurvefit.nn.Plan` sets the epochs of each phase, and the
+{class}`~phasecurvefit.nn.TrackTrainer` sets the loss weights:
 
 ```{code-cell} python
-config = pcf.nn.TrainingConfig(
-    n_epochs_encoder=800,  # encoder only
-    n_epochs_decoder=100,  # decoder only
-    n_epochs_both=200,  # both networks together
+plan = pcf.nn.Plan(
+    encoder=800,  # encoder only
+    decoder=100,  # decoder only
+    joint=200,  # both networks together
+)
+trainer = pcf.nn.TrackTrainer(
     batch_size=100,
     lambda_prob=1.0,  # membership loss weight
     lambda_q=1.0,  # spatial reconstruction loss weight
     lambda_p=(0.1, 0.5),  # velocity alignment weight, ramped over phase 3
-    show_pbar=False,
 )
-result, _, losses = pcf.nn.train_autoencoder(
-    autoencoder, ordering, config=config, key=key
-)
+state = trainer.init(jax.random.key(0), pos, vel, ordering, plan=plan)
+state, info = trainer.run(state, trainer.prepare(pos, vel, ordering))
+result = trainer.result(state, pos, vel, ordering)
 ```
+
+`fit_track` takes the same two objects as `trainer=` and `plan=`.
 
 - `lambda_p` is the `(start, stop)` of the velocity-alignment ramp in the joint
   phase. Larger values weight the velocity term more. On the mock stream of the
   [migration guide](../reference/migration/v0.4-to-v0.5.md), the ramps `(0.3, 1.5)`
   and `(1.0, 5.0)` also moved the track away from the samples. The defaults are `(0.1, 0.5)`.
-- `n_epochs_encoder` defaults to 800. A few hundred gives a quicker, rougher fit.
+- `Plan.encoder` defaults to 800. A few hundred gives a quicker, rougher fit.
 - `batch_size`: larger batches are more stable but use more memory.
 
 [](../reference/options.md) lists every setting with its default.
@@ -133,24 +134,16 @@ the encoder in the joint phase and use large batches ([](../explanation/density-
 explains why):
 
 ```{code-cell} python
-config = pcf.nn.TrainingConfig(
-    freeze_encoder_final_training=True,
-    batch_size=1000,
-    show_pbar=False,
-)
+trainer = pcf.nn.TrackTrainer(freeze_encoder=True, batch_size=1000)
 ```
 
-If the image is a mask, such as a segmentation map, also set `track_ends="mask"` so
-the track ends where the curve inside the mask ends, rather than partway into the
-mask's rounded ends:
+If the image is a mask, such as a segmentation map, also pass `track_ends="mask"` when
+you read the result, so the track ends where the curve inside the mask ends, rather
+than partway into the mask's rounded ends. `trainer.result` and `fit_track` both take
+it:
 
-```{code-cell} python
-config = pcf.nn.TrainingConfig(
-    freeze_encoder_final_training=True,
-    batch_size=1000,
-    track_ends="mask",
-    show_pbar=False,
-)
+```python
+result = trainer.result(state, pos, vel, ordering, track_ends="mask")
 ```
 
 ## Track the velocity as well
@@ -169,35 +162,34 @@ velocity direction to the tangent of the position track. This example uses the
 the fitted strength has not moved far from its starting value:
 
 ```{code-cell} python
-kq, kv, kc, kae = jax.random.split(jax.random.key(1), 4)
+def make_decoder(key):
+    kq, kv, kc = jax.random.split(key, 3)
+    return pcf.nn.PhaseSpaceTrackNet(
+        q=pcf.nn.TrackNet(out_size=2, key=kq),
+        v=pcf.nn.TrackNet(out_size=2, key=kv),
+        coupling=pcf.nn.LearnedTangentCoupling(key=kc),
+    )
 
-decoder = pcf.nn.PhaseSpaceTrackNet(
-    q=pcf.nn.TrackNet(out_size=2, key=kq),
-    v=pcf.nn.TrackNet(out_size=2, key=kv),
-    coupling=pcf.nn.LearnedTangentCoupling(key=kc),
-)
-normalizer = pcf.nn.StandardScalerNormalizer(pos, vel)
-autoencoder = pcf.nn.PathAutoencoder.make(
-    normalizer, gamma_range=ordering.gamma_range, decoder=decoder, key=kae
-)
 
-config = pcf.nn.TrainingConfig(
-    n_epochs_encoder=100,
-    n_epochs_decoder=50,
-    n_epochs_both=100,
+trainer = pcf.nn.TrackTrainer(
     lambda_q=100.0,  # see the note on weights below
     lambda_v=100.0,
-    show_pbar=False,
 )
-result, _, losses = pcf.nn.train_autoencoder(
-    autoencoder, ordering, config=config, key=jax.random.key(1)
+plan = pcf.nn.Plan(encoder=100, decoder=50, joint=100)
+state = trainer.init(
+    jax.random.key(1), pos, vel, ordering, plan=plan, decoder=make_decoder
 )
+state, info = trainer.run(state, trainer.prepare(pos, vel, ordering))
+result = trainer.result(state, pos, vel, ordering)
 
 gamma = jnp.linspace(*result.track_range, 5)
 track_pos, track_vel = result.phase_space(gamma)
 theta = result.misalignment(gamma)  # radians, in [0, pi]
 kappa = result.coupling_kappa(gamma)  # fitted strength along the track
 ```
+
+`decoder=` takes the decoder itself or, as here, a function from a key to a decoder,
+which gives fresh weights for each key.
 
 `track_pos` and `track_vel` are dicts of components in physical units, with the keys of
 the data you trained on. `track_pos` equals `result(gamma)`.
@@ -240,7 +232,7 @@ two weights as inverse variances, `lambda_q = lambda_v = 1 / (2 sigma**2)`, with
 `sigma` of 0.07 gives about 100, the value used above and in the validation tests. With
 the default weight of 1 the coupling can outweigh the data. A fixed coupling then bends
 the position track to hide a real misalignment, and a learned strength rises
-everywhere. `train_autoencoder` warns when a decoder has a coupling and both weights
+everywhere. `TrackTrainer.init` warns when a decoder has a coupling and both weights
 are left at 1. A planned fitted velocity dispersion $\sigma_v(\gamma)$ will set the
 velocity weight automatically.
 
@@ -263,15 +255,18 @@ quadrature: each squared velocity residual is divided by $1 + 2 \lambda_v e^2$, 
 $e$ in normalized units. So a zero error changes nothing, and a poorly measured
 velocity pulls less on the velocity track, with or without `membership=`. They combine
 with `position_errors`. `pcf.order` takes `velocity_errors` too and puts them on its
-result, so {func}`~phasecurvefit.nn.train_autoencoder` finds them there. A decoder
-without a velocity raises an error if given them.
+result, so {meth}`~phasecurvefit.nn.TrackTrainer.prepare` finds them there, or you
+can pass them to `prepare` yourself. A decoder without a velocity raises an error if
+given them.
 
 ```{code-cell} python
 vel_err = {k: jnp.full_like(v, 0.1) for k, v in vel.items()}
 ordering_err = pcf.order(pos, vel, velocity_errors=vel_err)
-result_err, _, _ = pcf.nn.train_autoencoder(
-    autoencoder, ordering_err, config=config, key=jax.random.key(1)
+state_err = trainer.init(
+    jax.random.key(1), pos, vel, ordering_err, plan=plan, decoder=make_decoder
 )
+state_err, _ = trainer.run(state_err, trainer.prepare(pos, vel, ordering_err))
+result_err = trainer.result(state_err, pos, vel, ordering_err)
 ```
 
 ## Use a faster, training-free track

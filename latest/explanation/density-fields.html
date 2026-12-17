@@ -696,7 +696,8 @@ cap past each end that holds real weight, and the half-density point falls partw
 into it. On the tutorial’s image the wide end stops 0.33 past the true end (measured with
 v0.4), where the cap reaches 0.7 past the curve. The image alone can’t tell a short curve with a cap
 from a longer, blurrier one, so the user has to say which it is.</p>
-<p><code class="docutils literal notranslate"><span class="pre">TrainingConfig(track_ends=&quot;mask&quot;)</span></code> says the image is a mask. A curve thickened to
+<p><code class="docutils literal notranslate"><span class="pre">track_ends=&quot;mask&quot;</span></code>, passed to <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.TrackTrainer.result" title="phasecurvefit.nn.TrackTrainer.result"><code class="xref py py-meth docutils literal notranslate"><span class="pre">result()</span></code></a> or
+<a class="reference internal" href="../reference/api.html#phasecurvefit.fit_track" title="phasecurvefit.fit_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">fit_track()</span></code></a>, says the image is a mask. A curve thickened to
 half-width <span class="math notranslate nohighlight">\(w\)</span> has a cap that reaches <span class="math notranslate nohighlight">\(w\)</span> past its end, so each end is placed <span class="math notranslate nohighlight">\(w\)</span> in
 from the farthest sample along the track. <span class="math notranslate nohighlight">\(w\)</span> is the widest any sample reaches across
 the track near that end. This rule uses the samples’ positions and ignores their

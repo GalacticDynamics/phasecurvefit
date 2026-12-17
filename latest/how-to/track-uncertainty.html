@@ -552,11 +552,9 @@ resamples, since the band’s 95% level comes from the tails of the members.</p>
 <span class="p">}</span>
 <span class="n">vel</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="o">-</span><span class="n">jnp</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">ang</span><span class="p">),</span> <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">ang</span><span class="p">)}</span>
 
-<span class="n">config</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrainingConfig</span><span class="p">(</span>
-    <span class="n">n_epochs_encoder</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">n_epochs_decoder</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">n_epochs_both</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">show_pbar</span><span class="o">=</span><span class="kc">False</span>
-<span class="p">)</span>
+<span class="n">plan</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">Plan</span><span class="p">(</span><span class="n">encoder</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">decoder</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">joint</span><span class="o">=</span><span class="mi">50</span><span class="p">)</span>
 <span class="n">ensemble</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">bootstrap_track</span><span class="p">(</span>
-    <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">n_samples</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">training_config</span><span class="o">=</span><span class="n">config</span>
+    <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">n_samples</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">plan</span><span class="o">=</span><span class="n">plan</span>
 <span class="p">)</span>
 <span class="nb">len</span><span class="p">(</span><span class="n">ensemble</span><span class="o">.</span><span class="n">members</span><span class="p">)</span>
 </pre></div>
@@ -610,7 +608,7 @@ the track, and not at equal <span class="math notranslate nohighlight">\(\gamma\
 </div>
 </div>
 <div class="cell_output docutils container">
-<img alt="../_images/6e1d2f9fad1bd150c4e9e0a89a297e30c0a3f88c66fbe20a8ddde19721eaa415.png" src="../_images/6e1d2f9fad1bd150c4e9e0a89a297e30c0a3f88c66fbe20a8ddde19721eaa415.png" />
+<img alt="../_images/a9d8602307f467bc9767d0a58eead50d2805bd17083fe40146b6e9e0d4ca350b.png" src="../_images/a9d8602307f467bc9767d0a58eead50d2805bd17083fe40146b6e9e0d4ca350b.png" />
 </div>
 </div>
 <p>The radius is NaN where fewer than the requested fraction of members reach that far,
@@ -645,27 +643,26 @@ error. With a <a class="reference internal" href="../reference/api.html#phasecur
 likelihood, so the fitted width <code class="docutils literal notranslate"><span class="pre">model.width</span></code> is the width of the track itself, with
 the measurement error taken out. Without one, each position residual is weighted by
 its inverse variance. <code class="docutils literal notranslate"><span class="pre">pcf.order</span></code> takes <code class="docutils literal notranslate"><span class="pre">position_errors</span></code> too and puts them on its
-result, so <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.train_autoencoder" title="phasecurvefit.nn.train_autoencoder"><code class="xref py py-func docutils literal notranslate"><span class="pre">train_autoencoder()</span></code></a> finds them there; the orderers
-do not use them yet.</p>
+result, so <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.TrackTrainer.prepare" title="phasecurvefit.nn.TrackTrainer.prepare"><code class="xref py py-meth docutils literal notranslate"><span class="pre">prepare()</span></code></a> finds them there; the
+orderers do not use them yet.</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">err</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">full</span><span class="p">(</span><span class="mi">200</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">),</span> <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">full</span><span class="p">(</span><span class="mi">200</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">)}</span>
-<span class="n">config</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrainingConfig</span><span class="p">(</span>
-    <span class="n">n_epochs_encoder</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
-    <span class="n">n_epochs_decoder</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span>
-    <span class="n">n_epochs_both</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span>
-    <span class="n">membership</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">MixtureMembershipConfig</span><span class="p">(),</span>
-    <span class="n">show_pbar</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-<span class="p">)</span>
+<span class="n">trainer</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackTrainer</span><span class="p">(</span><span class="n">membership</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">MixtureMembershipConfig</span><span class="p">())</span>
 <span class="n">_</span><span class="p">,</span> <span class="n">fitted</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">fit_track</span><span class="p">(</span>
-    <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">position_errors</span><span class="o">=</span><span class="n">err</span><span class="p">,</span> <span class="n">training_config</span><span class="o">=</span><span class="n">config</span>
+    <span class="n">pos</span><span class="p">,</span>
+    <span class="n">vel</span><span class="p">,</span>
+    <span class="n">key</span><span class="o">=</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span>
+    <span class="n">position_errors</span><span class="o">=</span><span class="n">err</span><span class="p">,</span>
+    <span class="n">trainer</span><span class="o">=</span><span class="n">trainer</span><span class="p">,</span>
+    <span class="n">plan</span><span class="o">=</span><span class="n">plan</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="n">fitted</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">width</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="mf">0.0</span><span class="p">))</span>
 </pre></div>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Array(0.04721463, dtype=float32)
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Array(0.04721454, dtype=float32)
 </pre></div>
 </div>
 </div>

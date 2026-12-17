@@ -632,7 +632,7 @@ below show that the decoder alone carries only part of the variance.</p>
 <p>The test data are a sine-shaped arc, <span class="math notranslate nohighlight">\(x = 10 s\)</span>, <span class="math notranslate nohighlight">\(y = 2 \sin(1.5 \pi s)\)</span>, with 400
 samples, a Gaussian width of 0.2 across the track, and velocities along it. There
 were 12 independent datasets and 20 members per ensemble, with the default
-<a class="reference internal" href="../reference/api.html#phasecurvefit.nn.TrainingConfig" title="phasecurvefit.nn.TrainingConfig"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrainingConfig</span></code></a> of v0.4, whose <code class="docutils literal notranslate"><span class="pre">lambda_p</span></code> ramp was
+<code class="docutils literal notranslate"><span class="pre">TrainingConfig</span></code> of v0.4, whose <code class="docutils literal notranslate"><span class="pre">lambda_p</span></code> ramp was
 <code class="docutils literal notranslate"><span class="pre">(1.0,</span> <span class="pre">5.0)</span></code>. In v0.4 the velocity term had no gradient, and v0.5 changes both that and
 the default ramp (see <a class="reference internal" href="../reference/migration/v0.4-to-v0.5.html"><span class="std std-doc">Migrating from v0.4 to v0.5</span></a>), so I have not
 re-measured these numbers with v0.5. At 46 points along the true curve, I took

@@ -14,9 +14,9 @@ local-flow walk returns `WalkLocalFlowResult`, a subclass with the same fields.
 | `backbone` | an ordered polyline that calling the result interpolates along, or `None` for the walk, which interpolates between the visited samples |
 | `backbone_size` | the number of valid leading vertices when `backbone` is padded to a fixed shape, as the MST does under `jit`; `None` when every vertex is valid |
 | `chord` | arc length along the curve for each sample, in input order, with `nan` for unvisited samples; all built-in orderers set it, and `None` means an orderer did not |
-| `position_errors` | the per-tracer 1σ position errors passed to `order()`, a dict with the positions' keys in the caller's units, or `None` when none were passed; no orderer uses them yet, and {func}`~phasecurvefit.nn.train_autoencoder` reads them from here |
-| `velocity_errors` | the per-tracer 1σ velocity errors passed to `order()`, a dict with the velocities' keys in the caller's units, or `None`; only a phase-space decoder uses them, and {func}`~phasecurvefit.nn.train_autoencoder` reads them from here |
-| `weights` | the per-sample weights passed to `order()`, in input order, or `None` when none were passed; {func}`~phasecurvefit.nn.train_autoencoder` reads them from here |
+| `position_errors` | the per-tracer 1σ position errors passed to `order()`, a dict with the positions' keys in the caller's units, or `None` when none were passed; no orderer uses them yet, and {meth}`~phasecurvefit.nn.TrackTrainer.prepare` reads them from here |
+| `velocity_errors` | the per-tracer 1σ velocity errors passed to `order()`, a dict with the velocities' keys in the caller's units, or `None`; only a phase-space decoder uses them, and {meth}`~phasecurvefit.nn.TrackTrainer.prepare` reads them from here |
+| `weights` | the per-sample weights passed to `order()`, in input order, or `None` when none were passed; {meth}`~phasecurvefit.nn.TrackTrainer.prepare` reads them from here |
 | `velocity_aware` | whether the orderer's metric uses velocity |
 
 In `indices`, the position in the array is the step along the ordering and the value
@@ -45,7 +45,7 @@ indices = [3, 7, 1, 5, -1, -1]
 
 ## The autoencoder's result
 
-{func}`~phasecurvefit.nn.train_autoencoder` and {func}`~phasecurvefit.fit_track`
+{meth}`~phasecurvefit.nn.TrackTrainer.result` and {func}`~phasecurvefit.fit_track`
 return an {class}`~phasecurvefit.nn.AutoencoderResult`. It has `positions`,
 `velocities` and `gamma_range` as above, plus:
 
@@ -55,6 +55,6 @@ return an {class}`~phasecurvefit.nn.AutoencoderResult`. It has `positions`,
 | `gamma` | $\gamma$ for every sample |
 | `membership_prob` | the encoder's membership probability for every sample |
 | `model` | the trained network |
-| `track_range` | the range of $\gamma$ the track covers, for drawing it. By default each end is where the weighted number of members per unit length along the track falls below half its value just inside; with `TrainingConfig(track_ends="mask")` each end is read from the cap of a mask. Inside `gamma_range`, which still accepts every sample's $\gamma$ |
+| `track_range` | the range of $\gamma$ the track covers, for drawing it. By default each end is where the weighted number of members per unit length along the track falls below half its value just inside; with `track_ends="mask"` each end is read from the cap of a mask. Inside `gamma_range`, which still accepts every sample's $\gamma$ |
 
 Calling it, `result(gamma)`, evaluates the fitted track ([](../how-to/autoencoder.md)).

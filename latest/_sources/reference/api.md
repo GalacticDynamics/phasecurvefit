@@ -250,8 +250,8 @@ Neural network for interpolating skipped tracers. See [Autoencoder Guide](../how
 :show-inheritance:
 ```
 
-```{autoclass} phasecurvefit.nn.TrainingConfig
-:members:
+```{autoclass} phasecurvefit.nn.TrackTrainer
+:members: init, prepare, run, step, encode, result
 ```
 
 ```{autoclass} phasecurvefit.nn.Plan
@@ -259,6 +259,18 @@ Neural network for interpolating skipped tracers. See [Autoencoder Guide](../how
 ```
 
 ```{autoclass} phasecurvefit.nn.TrainState
+```
+
+```{autoclass} phasecurvefit.nn.TrainData
+```
+
+```{autoclass} phasecurvefit.nn.TrainInfo
+```
+
+```{autoclass} phasecurvefit.nn.Projection
+```
+
+```{autoexception} phasecurvefit.nn.AlreadyDoneError
 ```
 
 ```{autoclass} phasecurvefit.nn.AbstractTrackNet
@@ -330,16 +342,7 @@ Neural network for interpolating skipped tracers. See [Autoencoder Guide](../how
 
 ### Training Functions
 
-```{autofunction} phasecurvefit.nn.train_autoencoder
-```
-
 ```{autofunction} phasecurvefit.nn.fill_ordering_gaps
-```
-
-```{autofunction} phasecurvefit.nn.init_train_state
-```
-
-```{autofunction} phasecurvefit.nn.run_phase
 ```
 
 ```{autofunction} phasecurvefit.nn.train_ordering_net

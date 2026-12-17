@@ -22,7 +22,7 @@ you have and what you want to the call to use and the page to read.
 | You want | phasecurvefit gives | Read more |
 |---|---|---|
 | the order of the samples along the curve | `result.ordering`, or `pcf.order_w(result)` for the reordered arrays | [](quickstart.md), [](../reference/result.md) |
-| an ordering coordinate $\gamma$ for every sample | `fitted.gamma` from {func}`~phasecurvefit.fit_track` or {func}`~phasecurvefit.nn.train_autoencoder` | [](../how-to/autoencoder.md) |
+| an ordering coordinate $\gamma$ for every sample | `fitted.gamma` from {func}`~phasecurvefit.fit_track` or {class}`~phasecurvefit.nn.TrackTrainer` | [](../how-to/autoencoder.md) |
 | a smooth mean track $x(\gamma)$ | calling the fitted result, `fitted(gamma)` | [](../how-to/autoencoder.md), [](../how-to/interpolate.md) |
 | a track fast enough for every step of an MCMC | {class}`~phasecurvefit.nn.RunningMeanDecoder`, which needs no training | [](../tutorials/stream_runningmean.md) |
 | a probability that each sample belongs to the curve | `fitted.membership_prob`, or {func}`~phasecurvefit.nn.posterior_membership` with the mixture model | [](../how-to/outliers.md) |
