@@ -35,9 +35,12 @@ def test_default_pipeline_traces():
     assert out.indices.shape == (N,)
 
 
-def test_ridge_raises_a_clear_error_under_jit():
-    with pytest.raises(TypeError, match="cannot be traced"):
-        jax.jit(lambda q, p: pcf.order(q, p, pcf.orderers.RidgeOrderer()))(POS, VEL)
+def test_ridge_traces_and_matches_eager():
+    orderer = pcf.orderers.RidgeOrderer()
+    eager = pcf.order(POS, VEL, orderer)
+    traced = jax.jit(lambda q, p: pcf.order(q, p, orderer))(POS, VEL)
+    assert jnp.array_equal(traced.indices, eager.indices)
+    assert jnp.allclose(traced.chord, eager.chord, atol=1e-5)
 
 
 CFG = pcf.nn.TrainingConfig(
