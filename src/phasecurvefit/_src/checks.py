@@ -1,7 +1,9 @@
 """Input checks: ``ValueError`` on concrete inputs, ``eqx.error_if`` when traced."""
 
 __all__: tuple[str, ...] = (
+    "check_direction",
     "check_matching_keys",
+    "check_metric_scale",
     "check_nan_policy",
     "check_position_errors",
     "check_velocity_errors",
@@ -67,6 +69,32 @@ def check_nan_policy(nan_policy: object, /) -> None:
     """Raise ``ValueError`` unless ``nan_policy`` is ``"raise"`` or ``"omit"``."""
     if nan_policy not in ("raise", "omit"):
         msg = f"nan_policy must be 'raise' or 'omit', got {nan_policy!r}."
+        raise ValueError(msg)
+
+
+def check_direction(direction: object, /) -> None:
+    """Raise ``ValueError`` unless ``direction`` is a walk direction."""
+    if direction not in ("forward", "backward", "both"):
+        msg = f"direction must be 'forward', 'backward' or 'both', got {direction!r}."
+        raise ValueError(msg)
+
+
+def check_metric_scale(metric_scale: object, /) -> None:
+    """Raise ``ValueError`` on a negative ``metric_scale`` (zero is allowed).
+
+    The scale converts a velocity term into position units, so a negative one
+    flips that term's sign. Zero is the documented position-only limit. A
+    ``Quantity`` is checked by its value, and a scale with no value yet (an
+    abstract ``jit`` tracer) is left alone: concretising it would fail, and
+    ``None`` means "unset".
+    """
+    value = getattr(metric_scale, "value", metric_scale)
+    if value is None or (
+        isinstance(value, jax.core.Tracer) and value.to_concrete_value() is None  # type: ignore[no-untyped-call]  # untyped jax internal
+    ):
+        return
+    if bool(jnp.any(jnp.asarray(value) < 0)):
+        msg = f"metric_scale must be non-negative, got {metric_scale!r}."
         raise ValueError(msg)
 
 

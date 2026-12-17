@@ -1,0 +1,83 @@
+"""Construction-time validation and dtype handling shared by the orderers."""
+
+import jax
+import jax.numpy as jnp
+import pytest
+
+import phasecurvefit as pcf
+
+_FULL = pcf.metrics.FullPhaseSpaceDistanceMetric()
+
+
+def test_localflow_direction_rejected_at_construction():
+    """A misspelt ``direction`` raises a ``ValueError`` naming the allowed values."""
+    with pytest.raises(ValueError, match="'forward', 'backward' or 'both'"):
+        pcf.orderers.LocalFlowOrderer(direction="sideways")  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("direction", ["forward", "backward", "both"])
+def test_localflow_direction_accepted(direction):
+    """Each documented direction still builds."""
+    assert pcf.orderers.LocalFlowOrderer(direction=direction).direction == direction
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda s: pcf.orderers.SOMOrderer(metric=_FULL, metric_scale=s),
+        lambda s: pcf.orderers.LocalFlowOrderer(metric_scale=s),
+    ],
+    ids=["som", "localflow"],
+)
+def test_negative_metric_scale_rejected(make):
+    """A negative scale flips the velocity term's sign, so it is refused."""
+    with pytest.raises(ValueError, match="metric_scale must be non-negative"):
+        make(-1.0)
+    with pytest.raises(ValueError, match="metric_scale must be non-negative"):
+        make(jnp.asarray(-1.0))
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda s: pcf.orderers.SOMOrderer(metric=_FULL, metric_scale=s),
+        lambda s: pcf.orderers.LocalFlowOrderer(metric_scale=s),
+    ],
+    ids=["som", "localflow"],
+)
+def test_zero_and_positive_metric_scale_accepted(make):
+    """Zero is the documented position-only limit, positive is the usual case."""
+    assert make(0.0).metric_scale == 0.0
+    assert make(2.5).metric_scale == 2.5
+
+
+def test_metric_scale_quantity_checked_by_value():
+    """A ``Quantity`` scale works, and a negative one is still refused."""
+    u = pytest.importorskip("unxt")
+    pcf.orderers.SOMOrderer(metric=_FULL, metric_scale=u.Q(1.0, "Myr"))
+    with pytest.raises(ValueError, match="metric_scale must be non-negative"):
+        pcf.orderers.SOMOrderer(metric=_FULL, metric_scale=u.Q(-1.0, "kpc"))
+
+
+def test_metric_scale_traced_under_jit_not_concretised():
+    """Building the orderer with a jit-traced scale neither raises nor concretises."""
+
+    @jax.jit
+    def build(scale):
+        return pcf.orderers.LocalFlowOrderer(metric_scale=scale).metric_scale * 2.0
+
+    assert float(build(1.5)) == 3.0
+
+
+def test_som_integer_tracers():
+    """Integer positions and velocities are cast to float for the SOM fit."""
+    n = 30
+    q = {"x": jnp.arange(n), "y": jnp.arange(n) % 3}
+    p = {"x": jnp.ones(n, int), "y": jnp.ones(n, int)}
+    som = pcf.order(q, p, pcf.orderers.SOMOrderer(n_prototypes=5))
+    assert jnp.issubdtype(som.chord.dtype, jnp.floating)
+    assert jnp.array_equal(jnp.sort(som.indices), jnp.arange(n))
+    default = pcf.order(q, p)
+    assert jnp.array_equal(jnp.sort(default.indices), jnp.arange(n))
+    # The result keeps the caller's arrays as given.
+    assert jnp.issubdtype(som.positions["x"].dtype, jnp.integer)
