@@ -2,14 +2,14 @@
 
 Collapses the multi-step recipe in the quickstart and autoencoder guides
 (:func:`~phasecurvefit.orderers.default_pipeline` feeding a
-:class:`~phasecurvefit.nn.PathAutoencoder`) into a single function, for
+:class:`~phasecurvefit.nn.TrackTrainer`) into a single function, for
 callers who want a fitted track without assembling the steps themselves.
 """
 
 __all__: tuple[str, ...] = ("TrackEnsemble", "bootstrap_track", "fit_track")
 
-from collections.abc import Mapping
-from typing import Any
+from collections.abc import Callable, Mapping
+from typing import Any, Literal
 
 import equinox as eqx
 import jax
@@ -21,13 +21,10 @@ from phasecurvefit._src._repr import ReprMixin
 from phasecurvefit._src.abstract_result import AbstractResult
 from phasecurvefit._src.algorithm import StateMetadata
 from phasecurvefit._src.custom_types import VectorComponents
-from phasecurvefit._src.nn.autoencoder import (
-    PathAutoencoder,
-    TrainingConfig,
-    train_autoencoder,
-)
-from phasecurvefit._src.nn.normalize import StandardScalerNormalizer
+from phasecurvefit._src.nn.plan import Plan
 from phasecurvefit._src.nn.result import AutoencoderResult
+from phasecurvefit._src.nn.track_net import AbstractTrackNet
+from phasecurvefit._src.nn.track_trainer import TrackTrainer
 from phasecurvefit._src.orderers.default_pipeline import default_pipeline
 from phasecurvefit._src.som import SOMMixture
 
@@ -44,15 +41,20 @@ def fit_track(
     position_errors: VectorComponents | None = None,
     n_prototypes: int = 15,
     outlier_mixture: SOMMixture | None = _DEFAULT_MIXTURE,
-    training_config: TrainingConfig | None = None,
+    trainer: TrackTrainer | None = None,
+    plan: Plan | None = None,
+    decoder: AbstractTrackNet
+    | Callable[[PRNGKeyArray], AbstractTrackNet]
+    | None = None,
+    track_ends: Literal["half_max", "mask"] = "half_max",
 ) -> tuple[AbstractResult, AutoencoderResult, Float[Array, " n_epochs"]]:
     """Order, refine, and fit a smooth track through phase-space tracers.
 
     Runs :func:`~phasecurvefit.orderers.default_pipeline` (the MST backbone
-    refined by a SOM stage), builds a
-    :class:`~phasecurvefit.nn.PathAutoencoder` sized to match, and trains it
-    with :func:`~phasecurvefit.nn.train_autoencoder` -- the same three steps
-    as the quickstart and autoencoder guides, in one call.
+    refined by a SOM stage), then trains a
+    :class:`~phasecurvefit.nn.PathAutoencoder` on its ordering with a
+    :class:`~phasecurvefit.nn.TrackTrainer` -- the same steps as the
+    quickstart and autoencoder guides, in one call.
 
     For control over any individual step (a different orderer, a
     pre-built model, a decoder swap, ...), call the pieces directly instead;
@@ -63,18 +65,19 @@ def fit_track(
     positions, velocities
         Phase-space tracers.
     key
-        Split once for model initialization and once for training.
+        The training key: the networks' initial weights and every epoch's
+        key come from it.
     metadata
         Passed through to :func:`~phasecurvefit.orderers.default_pipeline`.
     weights
         Per-tracer weights, e.g. the density at each pixel of a density field.
         Passed to :func:`~phasecurvefit.orderers.default_pipeline`, whose result
-        carries them on to :func:`~phasecurvefit.nn.train_autoencoder`.
+        carries them on to the training.
     position_errors
         1-sigma measurement error of each tracer's position, as a dict with the
         same keys as ``positions`` and in their units (a Quantity if they are).
         Only the final fit uses them: the MST and SOM ordering ignore them. With
-        ``training_config=TrainingConfig(membership=MixtureMembershipConfig())``
+        ``trainer=TrackTrainer(membership=MixtureMembershipConfig())``
         they join the foreground width in the mixture likelihood, so the fitted
         width is the intrinsic width of the track and a poorly measured tracer
         neither pulls hard on the track nor counts as background for sitting
@@ -94,9 +97,19 @@ def fit_track(
         keeps them all. ``None`` keeps every tracer in the ordering. With fewer
         than ``n_prototypes`` tracers the SOM stage, and so the rejection, is
         skipped. It works with ``weights``.
-    training_config
-        Passed to :func:`~phasecurvefit.nn.train_autoencoder`. ``None`` uses
-        its own defaults.
+    trainer
+        The :class:`~phasecurvefit.nn.TrackTrainer`. ``None`` uses its
+        defaults.
+    plan
+        Epochs per training phase, a :class:`~phasecurvefit.nn.Plan`. ``None``
+        is ``Plan()``: 800 encoder, 100 decoder and 200 joint epochs.
+    decoder
+        The track net, passed to :meth:`~phasecurvefit.nn.TrackTrainer.init`:
+        ``None`` (a q-only ``TrackNet``), a module such as a
+        ``PhaseSpaceTrackNet``, or a callable from a key to one.
+    track_ends
+        How the result's ``track_range`` finds the ends of the curve; see
+        :meth:`~phasecurvefit.nn.TrackTrainer.result`.
 
     Returns
     -------
@@ -118,11 +131,9 @@ def fit_track(
     >>> ang = jnp.linspace(0.0, jnp.pi, 60)
     >>> pos = {"x": 5.0 * jnp.cos(ang), "y": 5.0 * jnp.sin(ang)}
     >>> vel = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
-    >>> cfg = pcf.nn.TrainingConfig(
-    ...     n_epochs_encoder=5, n_epochs_decoder=5, n_epochs_both=5, show_pbar=False
-    ... )
+    >>> plan = pcf.nn.Plan(encoder=5, decoder=5, joint=5)
     >>> ordering, fitted, losses = pcf.fit_track(
-    ...     pos, vel, key=jax.random.key(0), n_prototypes=12, training_config=cfg
+    ...     pos, vel, key=jax.random.key(0), n_prototypes=12, plan=plan
     ... )
     >>> int(ordering.n_visited)
     60
@@ -130,7 +141,6 @@ def fit_track(
     2
 
     """
-    key_model, key_train = jr.split(key)
     ordering_result = default_pipeline(
         positions,
         velocities,
@@ -140,17 +150,19 @@ def fit_track(
         n_prototypes=n_prototypes,
         outlier_mixture=outlier_mixture,
     )
-    normalizer = StandardScalerNormalizer(positions, velocities)
-    model = PathAutoencoder.make(
-        normalizer=normalizer, gamma_range=ordering_result.gamma_range, key=key_model
+    trainer = TrackTrainer() if trainer is None else trainer
+    plan = Plan() if plan is None else plan
+    state = trainer.init(
+        key, positions, velocities, ordering_result, plan=plan, decoder=decoder
     )
-    autoencoder_result, _opt_state, losses = train_autoencoder(
-        model,
-        ordering_result,
-        config=training_config,
-        key=key_train,
+    data = trainer.prepare(positions, velocities, ordering_result)
+    # Explicit counts, not the eager-only `num_epochs=None`, so this traces.
+    counts = dict(zip(("encoder", "decoder", "joint"), plan.counts, strict=True))
+    state, info = trainer.run(state, data, num_epochs=counts)
+    autoencoder_result = trainer.result(
+        state, positions, velocities, ordering_result, track_ends=track_ends
     )
-    return ordering_result, autoencoder_result, losses
+    return ordering_result, autoencoder_result, info.loss
 
 
 class TrackEnsemble(ReprMixin, eqx.Module):
@@ -320,7 +332,7 @@ def bootstrap_track(
         resampling: it narrows where the tracers are precise, and does not add
         the measurement error on top.
     **fit_options
-        Any other option of :func:`fit_track`, such as ``training_config`` or
+        Any other option of :func:`fit_track`, such as ``trainer``, ``plan`` or
         ``outlier_mixture``, passed to every call.
 
     Returns
@@ -336,16 +348,9 @@ def bootstrap_track(
     >>> ang = jnp.linspace(0.0, jnp.pi, 60)
     >>> pos = {"x": 5.0 * jnp.cos(ang), "y": 5.0 * jnp.sin(ang)}
     >>> vel = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
-    >>> cfg = pcf.nn.TrainingConfig(
-    ...     n_epochs_encoder=5, n_epochs_decoder=5, n_epochs_both=5, show_pbar=False
-    ... )
+    >>> plan = pcf.nn.Plan(encoder=5, decoder=5, joint=5)
     >>> ens = pcf.bootstrap_track(
-    ...     pos,
-    ...     vel,
-    ...     key=jax.random.key(0),
-    ...     n_samples=2,
-    ...     n_prototypes=12,
-    ...     training_config=cfg,
+    ...     pos, vel, key=jax.random.key(0), n_samples=2, n_prototypes=12, plan=plan
     ... )
     >>> len(ens.members)
     2

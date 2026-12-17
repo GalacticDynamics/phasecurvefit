@@ -80,7 +80,7 @@ def default_pipeline(
     position_errors
         Per-tracer 1-sigma position errors, a dict with the positions' keys.
         Neither stage uses them yet; both carry them on the result, where
-        :func:`~phasecurvefit.nn.train_autoencoder` reads them.
+        :class:`~phasecurvefit.nn.TrackTrainer` reads them.
     velocity_errors
         The same for the velocities; only a phase-space decoder uses them.
     weights

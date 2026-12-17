@@ -822,7 +822,7 @@ def mixture_membership_loss(
 class MixtureMembershipConfig:
     r"""Configuration for mixture-model membership (outlier rejection).
 
-    Pass an instance of this to `phasecurvefit.nn.TrainingConfig.membership` to
+    Pass an instance of this to `phasecurvefit.nn.TrackTrainer` as ``membership`` to
     swap the classifier-style membership loss for the generative mixture model
     of Hogg, Bovy & Lang (2010), §3.
 
@@ -873,13 +873,13 @@ class MixtureMembershipConfig:
     >>> membership = pcf.nn.MixtureMembershipConfig(
     ...     sigma_init=0.1, sigma_ceiling=(0.5, 0.1)
     ... )
-    >>> cfg = pcf.nn.TrainingConfig(membership=membership, show_pbar=False)
-    >>> cfg.membership.sigma_init
+    >>> trainer = pcf.nn.TrackTrainer(membership=membership)
+    >>> trainer.membership.sigma_init
     0.1
 
     The default is None, i.e. the legacy classifier membership:
 
-    >>> pcf.nn.TrainingConfig().membership is None
+    >>> pcf.nn.TrackTrainer().membership is None
     True
 
     """

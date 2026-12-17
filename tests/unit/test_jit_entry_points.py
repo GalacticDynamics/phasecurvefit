@@ -9,9 +9,12 @@ from jax.extend.source_info_util import summarize
 import phasecurvefit as pcf
 
 N = 40
-T = jnp.linspace(0.0, 6.0, N)
-POS = {"x": T, "y": jnp.sin(T)}
-VEL = {"x": jnp.ones(N), "y": jnp.cos(T)}
+# An arc, so no component is constant. A constant velocity component has zero
+# spread, and `StandardScalerNormalizer` then divides its last-ulp rounding by
+# 1e-8: an O(1) feature that differs between the eager and the compiled fit.
+ANG = jnp.linspace(0.0, 2.5, N)
+POS = {"x": 5.0 * jnp.cos(ANG), "y": 5.0 * jnp.sin(ANG)}
+VEL = {"x": -jnp.sin(ANG), "y": jnp.cos(ANG)}
 
 
 @pytest.mark.parametrize(
@@ -43,13 +46,12 @@ def test_ridge_traces_and_matches_eager():
     assert jnp.allclose(traced.chord, eager.chord, atol=1e-5)
 
 
-CFG = pcf.nn.TrainingConfig(
-    n_epochs_encoder=20, n_epochs_decoder=20, n_epochs_both=20, show_pbar=False
-)
+TRAINER = pcf.nn.TrackTrainer()
+PLAN = pcf.nn.Plan(encoder=20, decoder=20, joint=20)
 
 
 def _fit(q, p, key):
-    return pcf.fit_track(q, p, key=key, training_config=CFG)
+    return pcf.fit_track(q, p, key=key, trainer=TRAINER, plan=PLAN)
 
 
 def test_fit_track_traces_and_matches_eager():
@@ -81,7 +83,7 @@ def test_bootstrap_track_traces():
     key = jax.random.key(1)
 
     def run(q, p, k):
-        return pcf.bootstrap_track(q, p, key=k, n_samples=2, training_config=CFG)
+        return pcf.bootstrap_track(q, p, key=k, n_samples=2, trainer=TRAINER, plan=PLAN)
 
     eager = run(POS, VEL, key)
     out = eqx.filter_jit(run)(POS, VEL, key)
@@ -108,7 +110,7 @@ def test_fit_track_traces_with_quantities():
     meta = pcf.StateMetadata(usys=u.unitsystems.galactic)
 
     def run(q, p, key):
-        return pcf.fit_track(q, p, key=key, metadata=meta, training_config=CFG)
+        return pcf.fit_track(q, p, key=key, metadata=meta, trainer=TRAINER, plan=PLAN)
 
     key = jax.random.key(0)
     _, eager, _ = run(q, p, key)
@@ -124,16 +126,11 @@ def test_fit_track_traces_with_a_mixture_membership(epochs):
 
     One epoch per stage takes the width ceiling's other branch (``start``).
     """
-    cfg = pcf.nn.TrainingConfig(
-        n_epochs_encoder=epochs,
-        n_epochs_decoder=epochs,
-        n_epochs_both=epochs,
-        membership=pcf.nn.MixtureMembershipConfig(),
-        show_pbar=False,
-    )
+    trainer = pcf.nn.TrackTrainer(membership=pcf.nn.MixtureMembershipConfig())
+    plan = pcf.nn.Plan(encoder=epochs, decoder=epochs, joint=epochs)
 
     def run(q, p, key):
-        return pcf.fit_track(q, p, key=key, training_config=cfg)
+        return pcf.fit_track(q, p, key=key, trainer=trainer, plan=plan)
 
     key = jax.random.key(0)
     _, eager, _ = run(POS, VEL, key)
@@ -213,49 +210,39 @@ def test_order_has_no_host_callbacks():
     assert _callbacks(jaxpr.jaxpr) == []
 
 
-def _fit_cfg(**kw):
-    return pcf.nn.TrainingConfig(
-        n_epochs_encoder=2, n_epochs_decoder=2, n_epochs_both=2, **kw
-    )
+FIT_PLAN = pcf.nn.Plan(encoder=2, decoder=2, joint=2)
 
 
-@pytest.mark.parametrize("show_pbar", [None, False])
-def test_fit_track_has_no_host_callbacks(show_pbar):
-    """The default (``show_pbar=None``) adds no progress-bar callback when traced."""
-    cfg = _fit_cfg(show_pbar=show_pbar)
+def _fit_options(membership=None, /):
+    """Return the ``fit_track`` options of a two-epoch-per-phase fit."""
+    return {"trainer": pcf.nn.TrackTrainer(membership=membership), "plan": FIT_PLAN}
+
+
+def test_fit_track_has_no_host_callbacks():
+    """A traced fit adds no callback (no progress bar, no host check)."""
+    opts = _fit_options()
     jaxpr, *_ = eqx.filter_make_jaxpr(
-        lambda q, p, k: pcf.fit_track(q, p, key=k, training_config=cfg)
+        lambda q, p, k: pcf.fit_track(q, p, key=k, **opts)
     )(POS, VEL, jax.random.key(0))
     assert _callbacks(jaxpr.jaxpr) == []
 
 
 def test_fit_track_vmapped_has_no_host_callbacks():
     """A batched fit adds no callback either: its error branches stay a ``cond``."""
-    cfg = _fit_cfg()
+    opts = _fit_options()
     keys = jax.random.split(jax.random.key(0), 2)
     jaxpr, *_ = eqx.filter_make_jaxpr(
-        eqx.filter_vmap(lambda k: pcf.fit_track(POS, VEL, key=k, training_config=cfg))
+        eqx.filter_vmap(lambda k: pcf.fit_track(POS, VEL, key=k, **opts))
     )(keys)
     assert _callbacks(jaxpr.jaxpr) == []
 
 
 def test_bootstrap_track_has_no_host_callbacks():
-    cfg = _fit_cfg()
+    opts = _fit_options()
     jaxpr, *_ = eqx.filter_make_jaxpr(
-        lambda q, p, k: pcf.bootstrap_track(
-            q, p, key=k, n_samples=2, training_config=cfg
-        )
+        lambda q, p, k: pcf.bootstrap_track(q, p, key=k, n_samples=2, **opts)
     )(POS, VEL, jax.random.key(0))
     assert _callbacks(jaxpr.jaxpr) == []
-
-
-def test_show_pbar_true_still_adds_its_callback_when_traced():
-    """The bar is on request only; this keeps the walker above honest."""
-    cfg = _fit_cfg(show_pbar=True)
-    jaxpr, *_ = eqx.filter_make_jaxpr(
-        lambda q, p, k: pcf.fit_track(q, p, key=k, training_config=cfg)
-    )(POS, VEL, jax.random.key(0))
-    assert "debug_callback" in _callbacks(jaxpr.jaxpr)
 
 
 # --- vmap -------------------------------------------------------------------
@@ -282,11 +269,11 @@ def _check_batch(out, n, /):
 @pytest.mark.heavy
 @pytest.mark.parametrize("membership", MEMBERSHIPS)
 def test_fit_track_vmaps_over_keys(membership):
-    cfg = _fit_cfg(show_pbar=False, membership=membership)
+    opts = _fit_options(membership)
     keys = jax.random.split(jax.random.key(0), 2)
 
     def run(k):
-        return pcf.fit_track(POS, VEL, key=k, training_config=cfg)
+        return pcf.fit_track(POS, VEL, key=k, **opts)
 
     out = eqx.filter_vmap(run)(keys)
     _check_batch(out, 2)
@@ -299,25 +286,25 @@ def test_fit_track_vmaps_over_keys(membership):
 @pytest.mark.parametrize("membership", MEMBERSHIPS)
 def test_fit_track_vmaps_over_bootstrap_resamples(membership):
     """Resamples of the data, stacked on a leading axis, fit in one program."""
-    cfg = _fit_cfg(show_pbar=False, membership=membership)
+    opts = _fit_options(membership)
     key = jax.random.key(0)
     draws = jax.random.randint(jax.random.key(5), (2, N), 0, N)
 
     def run(rows):
         q = {k: v[rows] for k, v in POS.items()}
         p = {k: v[rows] for k, v in VEL.items()}
-        return pcf.fit_track(q, p, key=key, training_config=cfg)
+        return pcf.fit_track(q, p, key=key, **opts)
 
     _check_batch(eqx.filter_vmap(run)(draws), 2)
 
 
 @pytest.mark.heavy
 def test_bootstrap_track_vmaps_over_keys():
-    cfg = _fit_cfg(show_pbar=False)
+    opts = _fit_options()
     keys = jax.random.split(jax.random.key(1), 2)
 
     def run(k):
-        return pcf.bootstrap_track(POS, VEL, key=k, n_samples=2, training_config=cfg)
+        return pcf.bootstrap_track(POS, VEL, key=k, n_samples=2, **opts)
 
     out = eqx.filter_vmap(run)(keys)
     floats = jax.tree.leaves(eqx.filter(out, eqx.is_inexact_array))

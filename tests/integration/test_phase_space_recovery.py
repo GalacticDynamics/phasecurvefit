@@ -29,15 +29,8 @@ ALPHA = 0.5  # tilt (radians) of the velocity over the middle third
 # terms, so any coupling bends the q net to hide the tilt and the learned kappa
 # rises everywhere. Weights of 100 correspond to a Gaussian width of about 0.07
 # in standardized units, which is what a noiseless stream supports.
-CONFIG = pcf.nn.TrainingConfig(
-    n_epochs_encoder=100,
-    n_epochs_decoder=100,
-    n_epochs_both=1000,
-    batch_size=32,
-    lambda_q=100.0,
-    lambda_v=100.0,
-    show_pbar=False,
-)
+TRAINER = pcf.nn.TrackTrainer(batch_size=32, lambda_q=100.0, lambda_v=100.0)
+PLAN = pcf.nn.Plan(encoder=100, decoder=100, joint=1000)
 
 
 def _drifting_arc(alpha):
@@ -65,11 +58,22 @@ def _dicts(q, v):
     return pos, vel
 
 
+def _train(pos, vel, decoder, key, /, *, velocity_errors=None):
+    """Train ``decoder`` on the stream in input order; return the result."""
+    n = pos["x"].shape[0]
+    ordering = pcf.orderers.OrderingResult(
+        pos, vel, jnp.arange(n), gamma_range=(0.0, 1.0)
+    )
+    state = TRAINER.init(key, pos, vel, ordering, plan=PLAN, decoder=decoder)
+    data = TRAINER.prepare(pos, vel, ordering, velocity_errors=velocity_errors)
+    state, _ = TRAINER.run(state, data)
+    return TRAINER.result(state, pos, vel, ordering)
+
+
 def _fit(q, v, decoder_kind, coupling=None, *, seed=0):
     """Train on an ordered stream; ``decoder_kind`` is "phase_space" or "q_only"."""
     pos, vel = _dicts(q, v)
-    norm = pcf.nn.StandardScalerNormalizer(pos, vel)
-    kq, kv, kae, ktrain = jr.split(jr.key(seed), 4)
+    kq, kv, ktrain = jr.split(jr.key(seed), 3)
     decoder = pcf.nn.TrackNet(out_size=2, width_size=32, depth=2, key=kq)
     if decoder_kind == "phase_space":
         decoder = pcf.nn.PhaseSpaceTrackNet(
@@ -77,15 +81,7 @@ def _fit(q, v, decoder_kind, coupling=None, *, seed=0):
             v=pcf.nn.TrackNet(out_size=2, width_size=32, depth=2, key=kv),
             coupling=coupling,
         )
-    model = pcf.nn.PathAutoencoder.make(
-        norm, gamma_range=(0.0, 1.0), decoder=decoder, key=kae
-    )
-    qs, ps = norm.transform(pos, vel)
-    ws = jnp.concat([qs, ps], axis=1)
-    result, _, _ = pcf.nn.train_autoencoder(
-        model, ws, jnp.arange(N), config=CONFIG, key=ktrain
-    )
-    return result
+    return _train(pos, vel, decoder, ktrain)
 
 
 def _star_gamma(result):
@@ -291,30 +287,18 @@ def test_velocity_errors_downweight_corrupted_velocities():
     v_bad[bad, 0] += 3.0
     pos, vel = _dicts(q, v_bad)
     norm = pcf.nn.StandardScalerNormalizer(pos, vel)
-    qs, ps = norm.transform(pos, vel)
-    ws = jnp.concat([qs, ps], axis=1)
     _, truth = norm.transform(*_dicts(q, v))
     sigma = jnp.where(jnp.asarray(bad), 5.0, 0.05)
-    errors = norm.transform_velocity_errors({"x": sigma, "y": sigma})
+    errors = {"x": sigma, "y": sigma}  # data units; `prepare` rescales them
 
     def clean_error(velocity_errors, seed):
-        kq, kv, kae, ktrain = jr.split(jr.key(seed), 4)
+        kq, kv, ktrain = jr.split(jr.key(seed), 3)
         decoder = pcf.nn.PhaseSpaceTrackNet(
             q=pcf.nn.TrackNet(out_size=2, width_size=32, depth=2, key=kq),
             v=pcf.nn.TrackNet(out_size=2, width_size=32, depth=2, key=kv),
             coupling=None,
         )
-        model = pcf.nn.PathAutoencoder.make(
-            norm, gamma_range=(0.0, 1.0), decoder=decoder, key=kae
-        )
-        result, _, _ = pcf.nn.train_autoencoder(
-            model,
-            ws,
-            jnp.arange(N),
-            config=CONFIG,
-            velocity_errors=velocity_errors,
-            key=ktrain,
-        )
+        result = _train(pos, vel, decoder, ktrain, velocity_errors=velocity_errors)
         gamma = _star_gamma(result)
         _, v_pred = result.phase_space(gamma)
         v_pred = jnp.stack([v_pred["x"], v_pred["y"]], axis=1)

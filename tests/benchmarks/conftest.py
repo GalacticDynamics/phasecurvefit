@@ -95,18 +95,24 @@ def medium_autoencoder(medium_wlf_result, rng_key):
     return _autoencoder(medium_wlf_result, rng_key)
 
 
+def _train_track(walk_result, plan, key, trainer=None):
+    """Train a fresh autoencoder on ``walk_result``; return ``(result, losses)``."""
+    trainer = pcf.nn.TrackTrainer() if trainer is None else trainer
+    q, p = walk_result.positions, walk_result.velocities
+    state = trainer.init(key, q, p, walk_result, plan=plan)
+    state, info = trainer.run(state, trainer.prepare(q, p, walk_result))
+    return trainer.result(state, q, p, walk_result), info.loss
+
+
+@pytest.fixture
+def train_track():
+    """Return the function that trains a fresh autoencoder, to benchmark."""
+    return _train_track
+
+
 @pytest.fixture
 def trained_autoencoder(simple_wlf_result, rng_key):
     """Create and train an autoencoder."""
-    walkresult = simple_wlf_result
-    normalizer = pcf.nn.StandardScalerNormalizer(
-        walkresult.positions, walkresult.velocities
-    )
-    ae = pcf.nn.PathAutoencoder.make(
-        normalizer, gamma_range=walkresult.gamma_range, key=rng_key
-    )
-
-    config = pcf.nn.TrainingConfig(n_epochs_encoder=5, n_epochs_both=5, show_pbar=False)
-    result, _, _ = pcf.nn.train_autoencoder(ae, walkresult, config=config, key=rng_key)
-
+    plan = pcf.nn.Plan(encoder=5, joint=5)
+    result, _ = _train_track(simple_wlf_result, plan, rng_key)
     return result.model, result

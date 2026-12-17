@@ -128,23 +128,19 @@ network $v(\gamma)$ and, optionally, a coupling. We use a
 `LearnedTangentCoupling`, whose strength $\kappa(\gamma)$ is a small network, so
 the fit finds where the velocity follows the track.
 
+We build the decoder from fixed keys, so both fits below start from the same
+weights.
+
 ```{code-cell} ipython3
-normalizer = pcf.nn.StandardScalerNormalizer(positions, velocities)
-qs, ps = normalizer.transform(positions, velocities)
-ws = jnp.concat([qs, ps], axis=1)  # the normalized (position, velocity) rows
-
 key = jr.key(0)
-k_q, k_v, k_model, k_coupling, k_train = jr.split(key, 5)[:5]
+k_q, k_v, k_coupling, k_train = jr.split(key, 4)
 
 
-def make_model(coupling):
-    decoder = pcf.nn.PhaseSpaceTrackNet(
+def make_decoder(coupling):
+    return pcf.nn.PhaseSpaceTrackNet(
         q=pcf.nn.TrackNet(out_size=2, width_size=32, depth=2, key=k_q),
         v=pcf.nn.TrackNet(out_size=2, width_size=32, depth=2, key=k_v),
         coupling=coupling,
-    )
-    return pcf.nn.PathAutoencoder.make(
-        normalizer, gamma_range=(0.0, 1.0), decoder=decoder, key=k_model
     )
 ```
 
@@ -160,27 +156,26 @@ track is noiseless, so we take $\sigma = 0.07$, which gives about 100.
 The next section shows what happens at the default weights of 1. For now we use 100.
 
 ```{code-cell} ipython3
-config = pcf.nn.TrainingConfig(
-    n_epochs_encoder=100,
-    n_epochs_decoder=100,
-    n_epochs_both=1000,
-    batch_size=32,
-    lambda_q=100.0,
-    lambda_v=100.0,
-    show_pbar=False,
-)
+trainer = pcf.nn.TrackTrainer(batch_size=32, lambda_q=100.0, lambda_v=100.0)
+plan = pcf.nn.Plan(encoder=100, decoder=100, joint=1000)
 
 # The samples are already in order along the track, so we hand that ordering to
 # the trainer. For real data an orderer produces it; see the other tutorials.
-ordering = jnp.arange(n)
-
-result, _, losses = pcf.nn.train_autoencoder(
-    make_model(pcf.nn.LearnedTangentCoupling(key=k_coupling)),
-    ws,
-    ordering,
-    config=config,
-    key=k_train,
+ordering = pcf.orderers.OrderingResult(
+    positions, velocities, jnp.arange(n), gamma_range=(0.0, 1.0)
 )
+
+state = trainer.init(
+    k_train,
+    positions,
+    velocities,
+    ordering,
+    plan=plan,
+    decoder=make_decoder(pcf.nn.LearnedTangentCoupling(key=k_coupling)),
+)
+data = trainer.prepare(positions, velocities, ordering)
+state, info = trainer.run(state, data)
+result = trainer.result(state, positions, velocities, ordering)
 ```
 
 ## Read the result
@@ -264,27 +259,24 @@ coupling does not force the velocity onto the track.
 The loss weights decide whether the coupling listens to the data or overrides them.
 At the default weights of 1, the coupling's log prior outweighs the squared-error
 terms. It then bends the position track to hide the misalignment, and the fitted
-strength rises everywhere. `train_autoencoder` warns about this when a decoder has a
+strength rises everywhere. `TrackTrainer.init` warns about this when a decoder has a
 coupling and both weights are 1.
 
 ```{code-cell} ipython3
-default_config = pcf.nn.TrainingConfig(
-    n_epochs_encoder=100,
-    n_epochs_decoder=100,
-    n_epochs_both=1000,
-    batch_size=32,
-    show_pbar=False,
-)
+default_trainer = pcf.nn.TrackTrainer(batch_size=32)
 
 with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always")
-    bent, _, _ = pcf.nn.train_autoencoder(
-        make_model(pcf.nn.LearnedTangentCoupling(key=k_coupling)),
-        ws,
+    state_b = default_trainer.init(
+        k_train,
+        positions,
+        velocities,
         ordering,
-        config=default_config,
-        key=k_train,
+        plan=plan,
+        decoder=make_decoder(pcf.nn.LearnedTangentCoupling(key=k_coupling)),
     )
+state_b, _ = default_trainer.run(state_b, data)
+bent = default_trainer.result(state_b, positions, velocities, ordering)
 print(f"{len(caught)} warning(s); the first starts:")
 print(str(caught[0].message)[:110], "...")
 

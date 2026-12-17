@@ -94,7 +94,7 @@ class OrderingResult(AbstractResult):
         Per-tracer 1-sigma position errors, as passed to ``order()``: a dict with
         the positions' keys, in their units. ``None`` (default) means none were
         given. No orderer uses them yet; they are carried so that
-        :func:`~phasecurvefit.nn.train_autoencoder` picks them up from the result,
+        :meth:`~phasecurvefit.nn.TrackTrainer.prepare` picks them up from the result,
         as it does ``weights``.
     velocity_errors : dict[str, Array] | None
         Per-tracer 1-sigma velocity errors: a dict with the velocities' keys, in
@@ -104,7 +104,7 @@ class OrderingResult(AbstractResult):
         Per-observation weights, in **input order**, as passed to ``order()``.
         ``None`` (default) means every observation counts equally. Orderers
         carry them through unchanged so that
-        :func:`~phasecurvefit.nn.train_autoencoder` picks them up from the
+        :meth:`~phasecurvefit.nn.TrackTrainer.prepare` picks them up from the
         result. A density field enters as one observation per pixel, weighted
         by the density there.
     velocity_aware : bool

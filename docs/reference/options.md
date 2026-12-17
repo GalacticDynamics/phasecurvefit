@@ -105,7 +105,10 @@ or background mixture ([](../how-to/som.md)).
 | `position_errors` | `None` | 1σ position error of each sample, a dict with the positions' keys; used in the joint phase of training (see [](../how-to/track-uncertainty.md)) |
 | `n_prototypes` | `15` | SOM lattice points; with fewer samples the SOM stage is skipped |
 | `outlier_mixture` | `SOMMixture()` | a `SOMMixture` for the SOM stage, to leave out of the ordering samples it calls background; `None` keeps every sample ([](../explanation/autoencoder.md)) |
-| `training_config` | `None` | a `TrainingConfig`; `None` uses its defaults |
+| `trainer` | `None` | a `TrackTrainer`; `None` uses its defaults |
+| `plan` | `None` | a `Plan` of epochs per phase; `None` is `Plan()` |
+| `decoder` | `None` | the track net: `None` (a position-only `TrackNet`), a module such as a `PhaseSpaceTrackNet`, or a function from a key to one |
+| `track_ends` | `"half_max"` | how `track_range` finds the ends: `"half_max"` where the line density falls to half, or `"mask"` from the caps of a mask made by thickening a curve ([](../explanation/density-fields.md)) |
 
 ## `bootstrap_track`
 
@@ -127,29 +130,39 @@ track's uncertainty ([](../how-to/track-uncertainty.md)). It takes every option 
 | `offsets(gamma)` | `n_dense` | `1000` | points per member track searched for the nearest one |
 | `radius(gamma, level)` | `level` | `0.68` | fraction of members inside the tube |
 
-## `TrainingConfig`
+## `TrackTrainer`
 
-{class}`~phasecurvefit.nn.TrainingConfig`: autoencoder training
+{class}`~phasecurvefit.nn.TrackTrainer`: autoencoder training
 ([](../how-to/autoencoder.md)). Phase 1 trains the encoder, phase 2 the decoder,
-phase 3 both ([](../explanation/autoencoder.md)).
+phase 3 both ([](../explanation/autoencoder.md)). Every option is static, and the
+number of epochs is a `Plan`, below.
 
 | Option | Default | Meaning |
 |---|---|---|
 | `optimizer` | the library's default Optax optimizer | Optax optimizer for all phases |
 | `batch_size` | `100` | samples per batch |
-| `show_pbar` | `None` | show a progress bar: `None` shows one when run eagerly and none when traced; `True` or `False` force it |
 | `member_threshold` | `0.5` | membership probability above which a sample counts as a member |
-| `n_epochs_encoder` | `800` | phase 1 epochs |
 | `lambda_prob` | `1.0` | weight of the membership loss terms |
-| `n_epochs_decoder` | `100` | phase 2 epochs |
-| `n_epochs_both` | `200` | phase 3 epochs |
 | `lambda_q` | `1.0` | weight of position reconstruction in phase 3 |
 | `lambda_p` | `(0.1, 0.5)` | `(start, stop)` of the velocity-alignment weight, ramped over phase 3 |
 | `lambda_v` | `1.0` | weight of the velocity reconstruction error of a phase-space decoder, in phases 2 and 3; ignored by position-only decoders ([](../how-to/autoencoder.md)) |
 | `weight_by_density` | `False` | weight samples by inverse density: `True`, or a mapping of keyword arguments passed to the density estimate; use with care |
-| `freeze_encoder_final_training` | `None` | freeze the encoder during phase 3; `None` freezes it when `membership` is set, and then its membership head still trains |
+| `target_window` | `0.05` | width in $\gamma$ of the running mean the decoder fits in phase 2 |
+| `freeze_encoder` | `None` | freeze the encoder during phase 3; `None` freezes it when `membership` is set, and then its membership head still trains |
 | `membership` | `None` | a `MixtureMembershipConfig` to turn on outlier rejection, see below |
-| `track_ends` | `"half_max"` | how `track_range` finds the ends: `"half_max"` where the line density falls to half, or `"mask"` from the caps of a mask made by thickening a curve ([](../explanation/density-fields.md)) |
+
+`TrackTrainer.result` takes `track_ends`, which `fit_track` passes on (see above).
+
+## `Plan`
+
+{class}`~phasecurvefit.nn.Plan`: the number of epochs of each training phase. It sets
+the length of every schedule of the training.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `encoder` | `800` | phase 1 epochs |
+| `decoder` | `100` | phase 2 epochs |
+| `joint` | `200` | phase 3 epochs |
 
 ## `MixtureMembershipConfig`
 

@@ -304,35 +304,33 @@ Two choices matter for a self-intersecting curve like this one:
   We instead use `FourierTrackNet`, which feeds Fourier features
   $[\gamma, \sin(\pi k\gamma), \cos(\pi k\gamma)]$ ($k = 1 \dots K$) to the MLP,
   giving it the high-frequency capacity to follow the loops. The decoder is
-  fully swappable via `PathAutoencoder.make(decoder=...)`.
+  fully swappable via `TrackTrainer.init(..., decoder=...)`.
 - **The joint phase.** The joint ("both") phase optimises a *different*
   composite objective (membership + velocity alignment). With v0.4, on this hard
   topology, it inflated the reported loss without improving the geometry. v0.5 changed
   that phase's velocity term and I have not repeated the comparison. We set
-  `n_epochs_both=0` and stop after the decoder phase, whose spatial
+  `Plan(joint=0)` and stop after the decoder phase, whose spatial
   reconstruction was best here with v0.4.
 
 ```{code-cell} ipython3
-key, model_key, train_key = jr.split(key, 3)
-enc_key, dec_key = jr.split(model_key)
-normalizer = pcf.nn.StandardScalerNormalizer(qs, ps)
+key, tkey = jr.split(key)
+
 
 # Fourier-feature decoder: high-frequency capacity for the sharp petal excursions
 # (a plain TrackNet over-smooths a 5-fold self-intersection).
-decoder = pcf.nn.FourierTrackNet(
-    out_size=2, n_frequencies=12, width_size=256, depth=4, key=dec_key
-)
-ae_model = pcf.nn.PathAutoencoder.make(
-    normalizer, gamma_range=res_vel.gamma_range, decoder=decoder, key=enc_key
-)
+def make_decoder(key):
+    return pcf.nn.FourierTrackNet(
+        out_size=2, n_frequencies=12, width_size=256, depth=4, key=key
+    )
+
 
 # Stop after the decoder phase (see above): no joint phase on this hard topology.
-config = pcf.nn.TrainingConfig(
-    n_epochs_encoder=400, n_epochs_decoder=600, n_epochs_both=0
-)
-result, _, losses = pcf.nn.train_autoencoder(
-    ae_model, res_vel, key=train_key, config=config
-)
+trainer = pcf.nn.TrackTrainer()
+plan = pcf.nn.Plan(encoder=400, decoder=600, joint=0)
+state = trainer.init(tkey, qs, ps, res_vel, plan=plan, decoder=make_decoder)
+state, info = trainer.run(state, trainer.prepare(qs, ps, res_vel))
+result = trainer.result(state, qs, ps, res_vel)
+losses = info.loss
 ```
 
 ```{code-cell} ipython3
@@ -373,4 +371,4 @@ plt.show()
 
 - On a self-crossing curve, a positions-only MST short-circuits at the crossings. `sever_cos_threshold` cuts links between tracers moving in different directions and recovers the ordering.
 - The decoder is swappable: `FourierTrackNet` gives it the capacity for sharp bends.
-- Judge the final track by its geometry, not by the loss. Here, with v0.4, stopping after the decoder phase (`n_epochs_both=0`) gave the better track.
+- Judge the final track by its geometry, not by the loss. Here, with v0.4, stopping after the decoder phase (`Plan(joint=0)`) gave the better track.

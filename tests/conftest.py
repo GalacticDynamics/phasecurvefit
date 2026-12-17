@@ -9,7 +9,7 @@ Each fixture is a *factory*: it returns a callable, so a test asks for the
 curve it needs rather than accepting one module's defaults.
 """
 
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import jax.numpy as jnp
 import numpy as np
@@ -208,21 +208,19 @@ def epitrochoid():
 
 
 @pytest.fixture(scope="session")
-def fast_config():
-    """Build a ``TrainingConfig`` small enough to run in a unit test.
+def fast_training():
+    """Build a ``(TrackTrainer, Plan)`` pair small enough to run in a unit test.
 
-    Keyword overrides replace any field.
+    Keyword overrides replace any field: ``encoder``, ``decoder`` and ``joint``
+    go to the `Plan`, everything else to the `TrackTrainer`.
     """
 
     def make(**overrides):
-        defaults = {
-            "n_epochs_encoder": 3,
-            "n_epochs_decoder": 2,
-            "n_epochs_both": 2,
-            "batch_size": 10,
-            "show_pbar": False,
-        }
-        return pcf.nn.TrainingConfig(**{**defaults, **overrides})
+        plan_kw: dict[str, Any] = {"encoder": 3, "decoder": 2, "joint": 2}
+        trainer_kw: dict[str, Any] = {"batch_size": 10}
+        for k, v in overrides.items():
+            (plan_kw if k in plan_kw else trainer_kw)[k] = v
+        return pcf.nn.TrackTrainer(**trainer_kw), pcf.nn.Plan(**plan_kw)
 
     return make
 

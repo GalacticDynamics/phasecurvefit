@@ -11,15 +11,12 @@ import phasecurvefit as pcf
 pytestmark = pytest.mark.heavy
 
 
-def _train(mst, *, n_epochs, seed=0):
-    normalizer = pcf.nn.StandardScalerNormalizer(mst.positions, mst.velocities)
-    k1, k2 = jr.split(jr.key(seed))
-    model = pcf.nn.PathAutoencoder.make(normalizer, gamma_range=mst.gamma_range, key=k1)
-    cfg = pcf.nn.TrainingConfig(
-        n_epochs_encoder=n_epochs, n_epochs_both=n_epochs, show_pbar=False
-    )
-    result, *_ = pcf.nn.train_autoencoder(model, mst, config=cfg, key=k2)
-    return result
+def _train(mst, *, plan, decoder=None, seed=0):
+    trainer = pcf.nn.TrackTrainer()
+    q, p = mst.positions, mst.velocities
+    state = trainer.init(jr.key(seed), q, p, mst, plan=plan, decoder=decoder)
+    state, _ = trainer.run(state, trainer.prepare(q, p, mst))
+    return trainer.result(state, q, p, mst)
 
 
 class TestMSTAutoencoderIntegration:
@@ -29,7 +26,7 @@ class TestMSTAutoencoderIntegration:
         """MST result feeds autoencoder."""
         pos, vel, _ = sine_arc(80, amp=2.0, shuffle=False)
         mst = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0).order(pos, vel)
-        result = _train(mst, n_epochs=5)
+        result = _train(mst, plan=pcf.nn.Plan(encoder=5, joint=5))
         assert result is not None
         assert result.gamma.shape == (len(pos["x"]),)
         assert jnp.all(jnp.isfinite(result.gamma))
@@ -38,7 +35,7 @@ class TestMSTAutoencoderIntegration:
         """Encoder gamma monotone in arclength."""
         pos, vel, _ = sine_arc(80, amp=2.0, shuffle=False)
         mst = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0).order(pos, vel)
-        result = _train(mst, n_epochs=200)
+        result = _train(mst, plan=pcf.nn.Plan(encoder=200, joint=200))
         gamma_in_order = np.asarray(result.gamma)[np.asarray(mst.ordering)]
         rho = np.corrcoef(np.arange(gamma_in_order.size), gamma_in_order)[0, 1]
         assert abs(rho) > 0.9
@@ -62,18 +59,12 @@ class TestMSTAutoencoderIntegration:
             on_disconnected="largest",
         ).order(pos, vel)
 
-        normalizer = pcf.nn.StandardScalerNormalizer(pos, vel)
-        k1, k2, k3 = jr.split(jr.key(0), 3)
         decoder = pcf.nn.FourierTrackNet(
-            out_size=2, n_frequencies=10, width_size=128, depth=3, key=k1
+            out_size=2, n_frequencies=10, width_size=128, depth=3, key=jr.key(1)
         )
-        model = pcf.nn.PathAutoencoder.make(
-            normalizer, gamma_range=mst.gamma_range, decoder=decoder, key=k2
+        result = _train(
+            mst, plan=pcf.nn.Plan(encoder=500, decoder=800, joint=0), decoder=decoder
         )
-        cfg = pcf.nn.TrainingConfig(
-            n_epochs_encoder=500, n_epochs_decoder=800, n_epochs_both=0, show_pbar=False
-        )
-        result, *_ = pcf.nn.train_autoencoder(model, mst, config=cfg, key=k3)
 
         gamma_lo, gamma_hi = result.gamma_range
         path = result(jnp.linspace(gamma_lo, gamma_hi, 1000))

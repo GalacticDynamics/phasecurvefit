@@ -15,6 +15,29 @@ def _ordering_config(n_epochs, batch_size=16):
     )
 
 
+def _train(model, all_ws, indices, config, /, *, chord=None, key):
+    """Train the encoder, then refit the running-mean decoder to it.
+
+    The recipe of the `RunningMeanDecoder` docstring: `train_ordering_net` on
+    the encoder, then ``decoder.update`` with the trained encoder.
+    """
+    encoder, _, losses = pcf.nn.train_ordering_net(
+        model.encoder, all_ws, indices, config, chord=chord, key=key
+    )
+    model = eqx.tree_at(lambda m: m.encoder, model, encoder)
+    model = eqx.tree_at(lambda m: m.decoder, model, model.decoder.update(model, all_ws))
+    return model, losses
+
+
+def _train_on(model, ordering, config, /, *, key):
+    """`_train` on an `OrderingResult`."""
+    qs, ps = model.normalizer.transform(ordering.positions, ordering.velocities)
+    all_ws = jnp.concat([qs, ps], axis=1)
+    return _train(
+        model, all_ws, ordering.indices, config, chord=ordering.chord, key=key
+    )
+
+
 class TestEncoderExternalDecoder:
     """Tests for EncoderExternalDecoder class."""
 
@@ -276,7 +299,7 @@ class TestRunningMeanDecoder:
 
 
 class TestTrainEncoderExternalDecoder:
-    """Tests for train_autoencoder function."""
+    """Tests for training the encoder and refitting the running-mean decoder."""
 
     @pytest.fixture
     def sample_data(self):
@@ -311,12 +334,11 @@ class TestTrainEncoderExternalDecoder:
 
         config = _ordering_config(5)
 
-        result, opt_state, losses = pcf.nn.train_autoencoder(
-            model, ws_norm, sample_data["ordering"], config=config, key=jr.key(1)
+        trained, losses = _train(
+            model, ws_norm, sample_data["ordering"], config, key=jr.key(1)
         )
 
-        assert isinstance(result, pcf.nn.AutoencoderResult)
-        assert isinstance(result.model, pcf.nn.EncoderExternalDecoder)
+        assert isinstance(trained, pcf.nn.EncoderExternalDecoder)
         assert losses.shape == (5,)
         assert jnp.all(jnp.isfinite(losses))
 
@@ -341,12 +363,9 @@ class TestTrainEncoderExternalDecoder:
 
         # Train
         config = _ordering_config(5)
-        result, opt_state, losses = pcf.nn.train_autoencoder(
-            model, result, config=config, key=jr.key(1)
-        )
+        trained, losses = _train_on(model, result, config, key=jr.key(1))
 
-        assert isinstance(result, pcf.nn.AutoencoderResult)
-        assert isinstance(result.model, pcf.nn.EncoderExternalDecoder)
+        assert isinstance(trained, pcf.nn.EncoderExternalDecoder)
         assert losses.shape == (5,)
 
     def test_training_reduces_loss(self, model, sample_data):
@@ -358,8 +377,8 @@ class TestTrainEncoderExternalDecoder:
 
         config = _ordering_config(20)
 
-        _, _, losses = pcf.nn.train_autoencoder(
-            model, ws_norm, sample_data["ordering"], config=config, key=jr.key(1)
+        _, losses = _train(
+            model, ws_norm, sample_data["ordering"], config, key=jr.key(1)
         )
 
         # Loss should generally decrease
@@ -374,12 +393,12 @@ class TestTrainEncoderExternalDecoder:
 
         config = _ordering_config(10)
 
-        trained_model, _, _ = pcf.nn.train_autoencoder(
-            model, ws_norm, sample_data["ordering"], config=config, key=jr.key(1)
+        trained_model, _ = _train(
+            model, ws_norm, sample_data["ordering"], config, key=jr.key(1)
         )
 
         # Predict gamma for training data using the trained model
-        gamma, prob = trained_model.model.encode(
+        gamma, prob = trained_model.encode(
             sample_data["positions"], sample_data["velocities"]
         )
 
@@ -428,19 +447,17 @@ class TestIntegration:
 
         # Train
         config = _ordering_config(10, batch_size=20)
-        result, _, losses = pcf.nn.train_autoencoder(
-            model, result, config=config, key=jr.key(1)
-        )
+        trained, losses = _train_on(model, result, config, key=jr.key(1))
 
         # Check training worked
         assert jnp.all(jnp.isfinite(losses))
         assert losses[-1] < losses[0]
 
         # Predict for all points
-        gamma, prob = result.model.encode(positions, velocities)
+        gamma, prob = trained.encode(positions, velocities)
 
         # Decode back to positions
-        reconstructed = jax.vmap(result.model.decode)(gamma)
+        reconstructed = jax.vmap(trained.decode)(gamma)
 
         # Check outputs
         assert gamma.shape == (N,)
@@ -477,12 +494,10 @@ class TestIntegration:
 
         # Train
         config = _ordering_config(10)
-        result, _, _ = pcf.nn.train_autoencoder(
-            simple_model, result, config=config, key=jr.key(1)
-        )
+        trained, _ = _train_on(simple_model, result, config, key=jr.key(1))
 
         # Get predictions
-        gamma_simple, prob_simple = result.model.encode(positions, velocities)
+        gamma_simple, prob_simple = trained.encode(positions, velocities)
 
         # Both should produce valid outputs
         assert jnp.all((gamma_simple >= -1) & (gamma_simple <= 1))

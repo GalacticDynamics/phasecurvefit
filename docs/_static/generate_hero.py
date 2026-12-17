@@ -41,10 +41,7 @@ vel = {"x": 0.6 * jnp.cos(t) - r * jnp.sin(t), "y": 0.6 * jnp.sin(t) + r * jnp.c
 shuffle = jax.random.permutation(kp, t.size)  # hide the true order
 pos, vel = jax.tree.map(lambda a: a[shuffle], (pos, vel))
 
-config = pcf.nn.TrainingConfig(show_pbar=False)
-ordering, fitted, losses = pcf.fit_track(
-    pos, vel, key=jax.random.key(1), training_config=config
-)
+ordering, fitted, losses = pcf.fit_track(pos, vel, key=jax.random.key(1))
 track = fitted(jnp.linspace(*fitted.track_range, 300))
 # ------------------------------------------------------------------------------
 
@@ -63,7 +60,7 @@ fvel = jax.tree.map(jnp.zeros_like, fpos)  # an image has no velocities
 weights = image.ravel()[keep]  # weighted by the density there
 
 fordering, ffitted, flosses = pcf.fit_track(
-    fpos, fvel, key=jax.random.key(1), weights=weights, training_config=config
+    fpos, fvel, key=jax.random.key(1), weights=weights
 )
 ftrack = ffitted(jnp.linspace(*ffitted.track_range, 300))
 # ------------------------------------------------------------------------------

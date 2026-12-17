@@ -178,7 +178,7 @@ nitpick_ignore_regex: Final[list[tuple[str, str]]] = [
     # numpy names are rendered unqualified from the jaxtyping annotations.
     ("py:class", r"^jaxtyping\..*"),
     ("py:class", r"^(?:Array|ndarray|TypedNdArray|PRNGKeyArray|Float|Int)$"),
-    # optax's recursive ``OptState`` alias, and the ``Phase`` alias of ``run_phase``
+    # optax's recursive ``OptState`` alias, and ``TrackTrainer.step``'s ``Phase``
     ("py:class", r"^(?:ArrayTree|Phase)$"),
     ("py:class", r"^(?:jax|quax|optax)\._src\..*|^quax\._values\..*"),
     # ``eqx.Module`` as a base class (``Plan``, ``TrainState``): its inventory entry

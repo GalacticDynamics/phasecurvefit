@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 import phasecurvefit as pcf
+from phasecurvefit._src.nn.result import _encode_to_result
 
 N = 20
 T = jnp.linspace(0.0, 1.0, N)
@@ -114,11 +115,16 @@ def external_result():
         encoder=encoder, decoder=decoder, normalizer=norm
     )
     qn, pn = norm.transform(QS, PS)
+    all_ws = jnp.concat([qn, pn], axis=1)
     cfg = pcf.nn.OrderingTrainingConfig(n_epochs=3, batch_size=16, show_pbar=False)
-    result, *_ = pcf.nn.train_autoencoder(
-        model, jnp.concat([qn, pn], axis=1), jnp.arange(N), config=cfg, key=jr.key(1)
+    encoder, _, _ = pcf.nn.train_ordering_net(
+        model.encoder, all_ws, jnp.arange(N), cfg, key=jr.key(1)
     )
-    return result
+    model = eqx.tree_at(lambda m: m.encoder, model, encoder)
+    model = eqx.tree_at(lambda m: m.decoder, model, model.decoder.update(model, all_ws))
+    return _encode_to_result(
+        model, QS, PS, prob_threshold=0.5, gamma_range=model.gamma_range
+    )
 
 
 def test_external_autoencoder_decode_phase_space(external_result):

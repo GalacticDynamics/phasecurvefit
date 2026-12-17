@@ -1,5 +1,7 @@
 """Tests for the Autoencoder neural network for tracer interpolation."""
 
+import dataclasses
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp
@@ -192,76 +194,66 @@ class TestAutoencoder:
         assert decoded["x"].shape == (5,)
 
 
-class TestTrainingConfig:
-    """Tests for TrainingConfig."""
+def _train(ordering, plan, key, trainer=None, **init_kw):
+    """Train a fresh autoencoder on ``ordering``; return ``(result, state, info)``."""
+    trainer = pcf.nn.TrackTrainer() if trainer is None else trainer
+    q, p = ordering.positions, ordering.velocities
+    state = trainer.init(key, q, p, ordering, plan=plan, **init_kw)
+    state, info = trainer.run(state, trainer.prepare(q, p, ordering))
+    return trainer.result(state, q, p, ordering), state, info
+
+
+def _joint_config(n_epochs, /, **trainer_kw):
+    """Return the phase-3 config of a `TrackTrainer`, for the one-shot joint phase."""
+    trainer = pcf.nn.TrackTrainer(**trainer_kw)
+    return dataclasses.replace(ts_mod._joint_config(trainer), n_epochs=n_epochs)
+
+
+class TestTrackTrainer:
+    """Tests for the `TrackTrainer` configuration and the default `Plan`."""
 
     def test_default_values(self):
         """Test default configuration values."""
-        config = pcf.nn.TrainingConfig()
-
-        assert config.n_epochs_encoder == 800
-        assert config.n_epochs_decoder == 100
-        assert config.n_epochs_both == 200
-        assert config.n_epochs == 1100  # Sum of all phases
-        assert config.batch_size == 100
-        assert config.lambda_prob == 1.0
-        assert config.lambda_q == 1.0
-        assert config.lambda_p == (0.1, 0.5)
-        assert config.member_threshold == 0.5
-        assert config.weight_by_density is False
-        assert config.freeze_encoder_final_training is None
-        assert config.show_pbar is None  # a bar when eager, none when traced
+        trainer = pcf.nn.TrackTrainer()
+        assert pcf.nn.Plan().counts == (800, 100, 200)
+        assert trainer.batch_size == 100
+        assert trainer.lambda_prob == 1.0
+        assert trainer.lambda_q == 1.0
+        assert trainer.lambda_p == (0.1, 0.5)
+        assert trainer.member_threshold == 0.5
+        assert trainer.weight_by_density is False
+        assert trainer.freeze_encoder is None
+        assert trainer.membership is None
 
     def test_custom_values(self):
         """Test custom configuration values."""
-        config = pcf.nn.TrainingConfig(
-            n_epochs_encoder=100,
-            n_epochs_both=200,
-            batch_size=64,
-            lambda_prob=2.0,
-            lambda_q=0.5,
-            lambda_p=(1.0, 150.0),
+        trainer = pcf.nn.TrackTrainer(
+            batch_size=64, lambda_prob=2.0, lambda_q=0.5, lambda_p=(1.0, 150.0)
         )
+        assert trainer.batch_size == 64
+        assert trainer.lambda_prob == 2.0
+        assert trainer.lambda_q == 0.5
+        assert trainer.lambda_p == (1.0, 150.0)
 
-        assert config.n_epochs_encoder == 100
-        assert config.n_epochs_decoder == 100
-        assert config.n_epochs_both == 200
-        assert config.n_epochs == 400
-        assert config.batch_size == 64
-        assert config.lambda_prob == 2.0
-        assert config.lambda_q == 0.5
-        assert config.lambda_p == (1.0, 150.0)
-
-    def test_progress_bar_disabled(self):
-        """Test that progress bar can be disabled."""
-        config = pcf.nn.TrainingConfig(show_pbar=False)
-        assert config.show_pbar is False
+    def test_batch_size_must_be_positive(self):
+        """A batch needs at least one tracer."""
+        with pytest.raises(ValueError, match="batch_size must be positive"):
+            pcf.nn.TrackTrainer(batch_size=0)
 
     def test_phase_configs(self):
-        """Test that phase-specific configs are constructed correctly."""
-        config = pcf.nn.TrainingConfig(
-            n_epochs_encoder=100,
-            n_epochs_both=200,
-            batch_size=64,
-            lambda_prob=2.0,
-            lambda_q=0.5,
-            lambda_p=(1.0, 150.0),
+        """The per-phase configs carry the trainer's fields."""
+        trainer = pcf.nn.TrackTrainer(
+            batch_size=64, lambda_prob=2.0, lambda_q=0.5, lambda_p=(1.0, 150.0)
         )
 
-        # Check encoder config
-        encoder = config.encoderonly_config()
-        assert encoder.n_epochs == 100
+        encoder = ts_mod._encoder_config(trainer)
         assert encoder.batch_size == 64
         assert encoder.lambda_prob == 2.0
 
-        # Check decoder config
-        decoder = config.decoderonly_config()
-        assert decoder.n_epochs == 100
+        decoder = ts_mod._decoder_config(trainer)
         assert decoder.batch_size == 64
 
-        # Check autoencoder config
-        autoencoder = config.autoencoder_config()
-        assert autoencoder.n_epochs == 200
+        autoencoder = ts_mod._joint_config(trainer)
         assert autoencoder.batch_size == 64
         assert autoencoder.lambda_q == 0.5
         assert autoencoder.lambda_p == (1.0, 150.0)
@@ -278,7 +270,7 @@ class TestTrainingConfig:
 
 
 class TestTrainAutoencoder:
-    """Tests for the train_autoencoder function."""
+    """Tests for autoencoder training with `TrackTrainer`."""
 
     @pytest.fixture
     def simple_wlf_result(self):
@@ -357,13 +349,9 @@ class TestTrainAutoencoder:
             normalizer, gamma_range=(-1.0, 1.0), key=rng_key
         )
         ws = jnp.concat(normalizer.transform(pos, vel), axis=1)
-        config = pcf.nn.TrainingConfig(
-            n_epochs_both=3,
-            batch_size=32,
-            show_pbar=False,
-            freeze_encoder_final_training=freeze,
-            membership=membership,
-        ).autoencoder_config()
+        config = _joint_config(
+            3, batch_size=32, freeze_encoder=freeze, membership=membership
+        )
 
         trained, _, _ = train_ordering_and_track_net(
             ae, ws, mask=jnp.ones(n, dtype=bool), config=config, key=rng_key
@@ -406,9 +394,7 @@ class TestTrainAutoencoder:
         ws = jnp.concat(normalizer.transform(pos, vel), axis=1)
 
         def train(wbd):
-            config = pcf.nn.TrainingConfig(
-                n_epochs_both=3, batch_size=32, show_pbar=False, weight_by_density=wbd
-            ).autoencoder_config()
+            config = _joint_config(3, batch_size=32, weight_by_density=wbd)
             mask = jnp.ones(n, dtype=bool)
             return train_ordering_and_track_net(
                 ae, ws, mask=mask, config=config, key=rng_key
@@ -447,23 +433,13 @@ class TestTrainAutoencoder:
         epochs) stands in for three separate runs that each built the same model
         on the same fixture (and each paid a JAX compile).
         """
-        normalizer = pcf.nn.StandardScalerNormalizer(
-            simple_wlf_result.positions, simple_wlf_result.velocities
-        )
-        key1, key2 = jr.split(rng_key)
-        ae = pcf.nn.PathAutoencoder.make(normalizer, gamma_range=(0.0, 1.0), key=key1)
-
-        config = pcf.nn.TrainingConfig(
-            n_epochs_encoder=50, n_epochs_both=50, show_pbar=False
-        )
-
-        trained, _, losses = pcf.nn.train_autoencoder(
-            ae, simple_wlf_result, config=config, key=key2
-        )
+        plan = pcf.nn.Plan(encoder=50, joint=50)
+        trained, _, info = _train(simple_wlf_result, plan, rng_key)
+        losses = info.loss
 
         # completes: one loss per epoch across all phases, all finite
         assert trained is not None
-        assert len(losses) == config.n_epochs
+        assert len(losses) == sum(plan.counts)
         assert jnp.all(jnp.isfinite(losses))
 
         # Phase 1 loss should decrease (epochs 0-49)
@@ -486,32 +462,23 @@ class TestTrainAutoencoder:
     def test_repeat_training_does_not_recompile(self, rng_key: PRNGKeyArray):
         """A second training call with the same shapes reuses the compiled scans.
 
-        Each call builds its own model, normalizer and trainers from the same
-        inputs, so this checks that none of these objects leaks into the jit
-        cache key. The inputs and keys match because the walk's visited count
+        Each call builds its own ordering, trainer, model and normalizer from the
+        same inputs, so this checks that none of these objects leaks into the
+        jit cache key. The inputs and keys match because the walk's visited count
         and the trained model's member count set shapes outside the scans.
         """
-        config = pcf.nn.TrainingConfig(
-            n_epochs_encoder=3, n_epochs_decoder=2, n_epochs_both=2, show_pbar=False
-        )
+        plan = pcf.nn.Plan(encoder=3, decoder=2, joint=2)
 
-        def setup(
-            key: PRNGKeyArray,
-        ) -> tuple[pcf.nn.PathAutoencoder, object, PRNGKeyArray]:
+        def setup(key: PRNGKeyArray) -> tuple[object, pcf.nn.TrackTrainer, object]:
             t = jnp.linspace(0, 5, 20)
             pos = {"x": t, "y": 0.5 * t}
             vel = {"x": jnp.ones(20), "y": 0.5 * jnp.ones(20)}
             wlf = pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer())
-            normalizer = pcf.nn.StandardScalerNormalizer(pos, vel)
-            key1, key2 = jr.split(key)
-            ae = pcf.nn.PathAutoencoder.make(
-                normalizer, gamma_range=(0.0, 1.0), key=key1
-            )
-            return ae, wlf, key2
+            return wlf, pcf.nn.TrackTrainer(), key
 
-        def train(ae: pcf.nn.PathAutoencoder, wlf: object, key: PRNGKeyArray) -> None:
-            _, _, losses = pcf.nn.train_autoencoder(ae, wlf, config=config, key=key)
-            jax.block_until_ready(losses)
+        def train(wlf: object, trainer: pcf.nn.TrackTrainer, key: object) -> None:
+            res, _, info = _train(wlf, plan, key, trainer)
+            jax.block_until_ready((res, info.loss))
 
         first, second = setup(rng_key), setup(rng_key)
         assert first[0] is not second[0]
@@ -539,28 +506,16 @@ class TestTrainAutoencoder:
 
         The trainer falls back to running its loop eagerly in that case.
         """
-        normalizer = pcf.nn.StandardScalerNormalizer(
-            simple_wlf_result.positions, simple_wlf_result.velocities
-        )
-        key1, key2 = jr.split(rng_key)
-        ae = pcf.nn.PathAutoencoder.make(normalizer, gamma_range=(0.0, 1.0), key=key1)
         # Annotated `float`, but a JAX scalar works at runtime and is easy to pass.
         membership = pcf.nn.MixtureMembershipConfig(
             background_density=jnp.asarray(0.05)  # type: ignore[arg-type]
         )
-        config = pcf.nn.TrainingConfig(
-            n_epochs_encoder=2,
-            n_epochs_decoder=2,
-            n_epochs_both=2,
-            show_pbar=False,
-            membership=membership,
-        )
+        trainer = pcf.nn.TrackTrainer(membership=membership)
+        plan = pcf.nn.Plan(encoder=2, decoder=2, joint=2)
 
-        _, _, losses = pcf.nn.train_autoencoder(
-            ae, simple_wlf_result, config=config, key=key2
-        )
+        _, _, info = _train(simple_wlf_result, plan, rng_key, trainer)
 
-        assert jnp.all(jnp.isfinite(losses))
+        assert jnp.all(jnp.isfinite(info.loss))
 
 
 class TestFillOrderingGaps:
@@ -601,18 +556,8 @@ class TestFillOrderingGaps:
         if len(phasecurvefit_with_gaps.skipped_indices) == 0:
             pytest.skip("No skipped indices in this test case")
 
-        normalizer = pcf.nn.StandardScalerNormalizer(
-            phasecurvefit_with_gaps.positions, phasecurvefit_with_gaps.velocities
-        )
-        key1, key2 = jr.split(rng_key)
-        ae = pcf.nn.PathAutoencoder.make(normalizer, gamma_range=(0.0, 1.0), key=key1)
-
-        config = pcf.nn.TrainingConfig(
-            n_epochs_encoder=25, n_epochs_decoder=25, n_epochs_both=25, show_pbar=False
-        )
-        result, _, _ = pcf.nn.train_autoencoder(
-            ae, phasecurvefit_with_gaps, config=config, key=key2
-        )
+        plan = pcf.nn.Plan(encoder=25, decoder=25, joint=25)
+        result, _, _ = _train(phasecurvefit_with_gaps, plan, rng_key)
 
         assert hasattr(result, "gamma")
         assert hasattr(result, "membership_prob")
@@ -622,20 +567,15 @@ class TestFillOrderingGaps:
         n_members = jnp.sum(result.indices >= 0)
         assert n_members >= jnp.sum(phasecurvefit_with_gaps.indices >= 0)
 
+    @pytest.mark.trains_everywhere
     def test_result_structure(self, phasecurvefit_with_gaps, rng_key: PRNGKeyArray):
-        """Test that result has correct structure."""
-        normalizer = pcf.nn.StandardScalerNormalizer(
-            phasecurvefit_with_gaps.positions, phasecurvefit_with_gaps.velocities
-        )
-        key1, key2 = jr.split(rng_key)
-        ae = pcf.nn.PathAutoencoder.make(normalizer, gamma_range=(0.0, 1.0), key=key1)
+        """`TrackTrainer` trains and gives a result of the right structure."""
+        plan = pcf.nn.Plan(encoder=5, decoder=5, joint=5)
+        result, _, info = _train(phasecurvefit_with_gaps, plan, rng_key)
 
-        config = pcf.nn.TrainingConfig(
-            n_epochs_encoder=5, n_epochs_decoder=5, n_epochs_both=5, show_pbar=False
-        )
-        result, _, _ = pcf.nn.train_autoencoder(
-            ae, phasecurvefit_with_gaps, config=config, key=key2
-        )
+        assert info.loss.shape == (15,)
+        assert jnp.all(jnp.isfinite(info.loss))
+        assert result.indices.shape == (phasecurvefit_with_gaps.indices.shape[0],)
 
         # Result is a NamedTuple, not a dict
         assert hasattr(result, "gamma")
@@ -646,18 +586,8 @@ class TestFillOrderingGaps:
 
     def test_prob_threshold(self, phasecurvefit_with_gaps, rng_key: PRNGKeyArray):
         """Test probability threshold filtering."""
-        normalizer = pcf.nn.StandardScalerNormalizer(
-            phasecurvefit_with_gaps.positions, phasecurvefit_with_gaps.velocities
-        )
-        key1, key2 = jr.split(rng_key)
-        ae = pcf.nn.PathAutoencoder.make(normalizer, gamma_range=(0.0, 1.0), key=key1)
-
-        config = pcf.nn.TrainingConfig(
-            n_epochs_encoder=5, n_epochs_decoder=5, n_epochs_both=5, show_pbar=False
-        )
-        trained, _, _ = pcf.nn.train_autoencoder(
-            ae, phasecurvefit_with_gaps, config=config, key=key2
-        )
+        plan = pcf.nn.Plan(encoder=5, decoder=5, joint=5)
+        trained, _, _ = _train(phasecurvefit_with_gaps, plan, rng_key)
 
         result_low = pcf.nn.fill_ordering_gaps(
             trained.model, phasecurvefit_with_gaps, prob_threshold=0.1
@@ -819,20 +749,10 @@ class Test3DData:
             pcf.orderers.LocalFlowOrderer(start_idx=start_idx, metric_scale=3.0),
         )
 
-        normalizer = pcf.nn.StandardScalerNormalizer(
-            walkresult.positions, walkresult.velocities
-        )
-        key1, key2 = jr.split(rng_key)
-        ae = pcf.nn.PathAutoencoder.make(normalizer, gamma_range=(0.0, 1.0), key=key1)
+        plan = pcf.nn.Plan(encoder=5, decoder=5, joint=5)
+        result, _, info = _train(walkresult, plan, rng_key)
 
-        config = pcf.nn.TrainingConfig(
-            n_epochs_encoder=5, n_epochs_decoder=5, n_epochs_both=5, show_pbar=False
-        )
-        result, _, losses = pcf.nn.train_autoencoder(
-            ae, walkresult, config=config, key=key2
-        )
-
-        assert len(losses) == 15
+        assert len(info.loss) == 15
         assert result is not None
 
 
@@ -846,23 +766,11 @@ class TestEdgeCases:
 
         walkresult = pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer())
 
-        normalizer = pcf.nn.StandardScalerNormalizer(
-            walkresult.positions, walkresult.velocities
-        )
-        key1, key2 = jr.split(rng_key)
-        ae = pcf.nn.PathAutoencoder.make(
-            normalizer, gamma_range=walkresult.gamma_range, key=key1
-        )
-
-        config = pcf.nn.TrainingConfig(
-            n_epochs_encoder=2, n_epochs_decoder=3, n_epochs_both=3, show_pbar=False
-        )
+        plan = pcf.nn.Plan(encoder=2, decoder=3, joint=3)
 
         # Should not raise
-        result, _, losses = pcf.nn.train_autoencoder(
-            ae, walkresult, config=config, key=key2
-        )
-        assert len(losses) == 8
+        _, _, info = _train(walkresult, plan, rng_key)
+        assert len(info.loss) == 8
 
     def test_all_points_ordered(self, rng_key: PRNGKeyArray):
         """Test when phase-flow walk orders all points (no gaps)."""
@@ -878,25 +786,13 @@ class TestEdgeCases:
         assert len(walkresult.indices) == n_points
         assert len(walkresult.skipped_indices) == 0
 
-        normalizer = pcf.nn.StandardScalerNormalizer(
-            walkresult.positions, walkresult.velocities
-        )
-        key1, key2 = jr.split(rng_key)
-        model = pcf.nn.PathAutoencoder.make(
-            normalizer, gamma_range=walkresult.gamma_range, key=key1
-        )
-        config = pcf.nn.TrainingConfig(
-            # n_epochs_encoder=800, n_epochs_decoder=0, n_epochs_both=0,
-            show_pbar=False
-        )
-        result, _, losses = pcf.nn.train_autoencoder(
-            model, walkresult, config=config, key=key2
-        )
+        plan = pcf.nn.Plan()
+        result, _, info = _train(walkresult, plan, rng_key)
 
-        # When all points are ordered (no gaps), train_autoencoder should
-        # preserve all of them without filtering by prob_threshold
+        # When all points are ordered (no gaps), training should preserve all
+        # of them without filtering by prob_threshold
         assert jnp.sum(result.indices >= 0) == n_points
-        assert len(losses) == config.n_epochs
+        assert len(info.loss) == sum(plan.counts)
 
 
 class TestPosteriorMembership:
@@ -975,9 +871,7 @@ class TestPosteriorMembership:
         membership = pcf.nn.MixtureMembershipConfig(
             sigma_init=0.5, sigma_ceiling=(1.0, stop)
         )
-        config = pcf.nn.TrainingConfig(
-            n_epochs_both=2, membership=membership, show_pbar=False
-        ).autoencoder_config()
+        config = _joint_config(2, membership=membership)
         ws = self._make_ws()
         trained, _, _ = train_ordering_and_track_net(
             model, ws, mask=jnp.ones(8, dtype=bool), config=config, key=rng_key
@@ -1428,9 +1322,7 @@ class TestVelocityAlignmentLoss:
             return real(model, ws, weights, position_errors, mask, **kw)
 
         monkeypatch.setattr(ae_mod, "compute_decoder_loss", spy)
-        config = pcf.nn.TrainingConfig(
-            n_epochs_both=1, show_pbar=False
-        ).autoencoder_config()
+        config = _joint_config(1)
 
         train_ordering_and_track_net(
             model, ws, mask=jnp.ones(len(ws), dtype=bool), config=config, key=rng_key
@@ -1607,12 +1499,9 @@ class TestPartialOrderingMask:
         t = jnp.linspace(0, 3, self.N)
         pos = {"x": jnp.cos(t), "y": jnp.sin(t)}
         vel = {"x": -jnp.sin(t), "y": jnp.cos(t)}
-        normalizer = pcf.nn.StandardScalerNormalizer(pos, vel)
-        model = pcf.nn.PathAutoencoder.make(
-            normalizer, gamma_range=(0.0, 1.0), key=jr.key(0)
+        ordering = pcf.orderers.OrderingResult(
+            pos, vel, self.INDICES, gamma_range=(0.0, 1.0)
         )
-        qs, ps = normalizer.transform(pos, vel)
-        ws = jnp.concat([qs, ps], axis=1)
 
         seen = {}
         encode_all = ae_mod._encode_all
@@ -1629,14 +1518,14 @@ class TestPartialOrderingMask:
         monkeypatch.setattr(ae_mod, "_encode_all", spy_encode)
         monkeypatch.setattr(ts_mod, "_encode_all", spy_encode)
         monkeypatch.setattr(ts_mod, "_track_problem", spy_track)
-        cfg = pcf.nn.TrainingConfig(
-            n_epochs_encoder=2, n_epochs_decoder=2, n_epochs_both=2, show_pbar=False
-        )
-        pcf.nn.train_autoencoder(model, ws, self.INDICES, config=cfg, key=jr.key(1))
+        trainer = pcf.nn.TrackTrainer()
+        _train(ordering, pcf.nn.Plan(encoder=2, decoder=2, joint=2), jr.key(0), trainer)
 
-        members = seen["prob"] > cfg.member_threshold
+        # Rows past N are the size-bucket padding: never ordered, never trained on.
+        members = seen["prob"][: self.N] > trainer.member_threshold
         ordered = jnp.zeros(self.N, bool).at[10:30].set(True)
-        assert jnp.array_equal(seen["mask"], members & ordered)
+        assert jnp.array_equal(seen["mask"][: self.N], members & ordered)
+        assert not jnp.any(seen["mask"][self.N :])
         # This ordering tells slots from tracers: the per-slot mask the code used
         # to apply keeps tracers 0..19, not the ordered 10..29.
         assert not jnp.array_equal(self.INDICES >= 0, ordered)

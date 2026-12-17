@@ -299,20 +299,25 @@ strand would show up as a sudden colour change and a long dashed segment.
 
 The autoencoder's decoder has to bend sharply around five tight loops, so we give
 it more capacity and time than the defaults: one more hidden layer
-(`track_depth=4`, default 3) and twice as many decoder-only epochs
-(`n_epochs_decoder=200`, default 100). To keep this page fast we halve the joint
-phase (`n_epochs_both=100`, default 200). With v0.4 this left the track the same, and I have not repeated that comparison with v0.5.
+(`depth=4` on the `TrackNet`, default 3) and twice as many decoder-only epochs
+(`Plan(decoder=200)`, default 100). To keep this page fast we halve the joint
+phase (`joint=100`, default 200). With v0.4 this left the track the same, and I have not repeated that comparison with v0.5.
 
 ```{code-cell} ipython3
-key, model_key, train_key = jr.split(key, 3)
-normalizer = pcf.nn.StandardScalerNormalizer(qs, ps)
-ae_model = pcf.nn.PathAutoencoder.make(
-    normalizer, track_depth=4, gamma_range=walkresult.gamma_range, key=model_key
+key, train_key = jr.split(key)
+trainer = pcf.nn.TrackTrainer()
+plan = pcf.nn.Plan(encoder=800, decoder=200, joint=100)
+state = trainer.init(
+    train_key,
+    qs,
+    ps,
+    walkresult,
+    plan=plan,
+    decoder=lambda k: pcf.nn.TrackNet(out_size=2, width_size=128, depth=4, key=k),
 )
-train_config = pcf.nn.TrainingConfig(n_epochs_decoder=200, n_epochs_both=100)
-result, opt_state, losses = pcf.nn.train_autoencoder(
-    ae_model, walkresult, key=train_key, config=train_config
-)
+state, info = trainer.run(state, trainer.prepare(qs, ps, walkresult))
+result = trainer.result(state, qs, ps, walkresult)
+losses = info.loss
 ```
 
 As in the [stream autoencoder tutorial](stream_autoencoder.md), the curve
@@ -340,7 +345,7 @@ fig, ax = plt.subplots(figsize=(12, 10))
 
 # Use the trained model from the result
 all_gamma, all_probs = result.model.encode(walkresult.positions, walkresult.velocities)
-rejected_membership = all_probs < train_config.member_threshold
+rejected_membership = all_probs < trainer.member_threshold
 qs_pred = result(jnp.linspace(*result.track_range, 1_000))
 
 # Plot all points with gradient coloring

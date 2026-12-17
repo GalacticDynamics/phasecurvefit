@@ -19,8 +19,8 @@ on a mock stream with injected interlopers.
 
 Membership modelling is opt-in: with `membership=None`, the default, training keeps
 the three-phase classifier loss, whose velocity term changed in v0.5 ([](../reference/migration/v0.4-to-v0.5.md)).
-Pass a {class}`~phasecurvefit.nn.MixtureMembershipConfig` in the
-{class}`~phasecurvefit.nn.TrainingConfig`. Here the data are 200 points on an arc
+Pass a {class}`~phasecurvefit.nn.MixtureMembershipConfig` to the
+{class}`~phasecurvefit.nn.TrackTrainer`. Here the data are 200 points on an arc
 with 10 interlopers scattered around it. The epoch counts are small to keep the
 example fast; use the defaults, or more, on real data.
 
@@ -30,7 +30,7 @@ import jax.numpy as jnp
 import phasecurvefit as pcf
 
 ang = jnp.linspace(0.0, jnp.pi, 200)
-k_bg, k_model, k_train = jax.random.split(jax.random.key(0), 3)
+k_bg, k_train = jax.random.split(jax.random.key(0))
 bg = jax.random.uniform(k_bg, (2, 10), minval=-6.0, maxval=6.0)
 pos = {
     "x": jnp.concat([5 * jnp.cos(ang), bg[0]]),
@@ -42,27 +42,17 @@ vel = {
 }
 
 ordering = pcf.order(pos, vel)
-model = pcf.nn.PathAutoencoder.make(
-    pcf.nn.StandardScalerNormalizer(pos, vel),
-    gamma_range=ordering.gamma_range,
-    key=k_model,
-)
 
 membership = pcf.nn.MixtureMembershipConfig(
     sigma_init=0.1,  # your guess at the track width, in normalised units
     sigma_ceiling=(0.5, 0.1),  # shrink the width ceiling during training
     warmup_frac=0.3,  # fit the track before rejecting anything
 )
-config = pcf.nn.TrainingConfig(
-    n_epochs_encoder=100,
-    n_epochs_decoder=50,
-    n_epochs_both=200,
-    membership=membership,
-    show_pbar=False,
-)
-result, _, losses = pcf.nn.train_autoencoder(
-    model, ordering, config=config, key=k_train
-)
+trainer = pcf.nn.TrackTrainer(membership=membership)
+plan = pcf.nn.Plan(encoder=100, decoder=50, joint=200)
+state = trainer.init(k_train, pos, vel, ordering, plan=plan)
+state, info = trainer.run(state, trainer.prepare(pos, vel, ordering))
+result = trainer.result(state, pos, vel, ordering)
 ```
 
 ## Read the membership
@@ -99,7 +89,7 @@ Both settings below close off a way the fit can fail. Keep them on.
 
 With `membership` set, the encoder's $\gamma$ is also frozen during the joint phase,
 because an encoder that keeps training can make the same collapse happen. Leave
-`freeze_encoder_final_training` at its default ([](../explanation/outliers.md)
+`TrackTrainer.freeze_encoder` at its default ([](../explanation/outliers.md)
 explains why).
 
 ## What to expect
@@ -135,16 +125,15 @@ For an image, order the pixels with their values as weights
 the mixture and the two settings a wide curve needs ([](autoencoder.md)):
 
 ```{code-cell} python
-config = pcf.nn.TrainingConfig(
-    freeze_encoder_final_training=True,
+trainer = pcf.nn.TrackTrainer(
+    freeze_encoder=True,
     batch_size=1000,
     membership=pcf.nn.MixtureMembershipConfig(),
-    show_pbar=False,
 )
 ```
 
-Pass the weighted ordering to `train_autoencoder` as above, and it reads the weights
-from there. A weight sets how much a pixel counts in the fit, not whether it is a
+Pass the weighted ordering to `trainer.init` and `trainer.prepare` as above, and
+`prepare` reads the weights from there. A weight sets how much a pixel counts in the fit, not whether it is a
 member, so the faint pixels at the edges of the curve stay members
 ([](../explanation/density-fields.md) derives why).
 

@@ -19,13 +19,12 @@ Examples
 >>> vel = {"x": jnp.ones(20), "y": jnp.zeros(20)}
 >>> result = pcf.order(pos, vel)
 
->>> keys = jax.random.split(jax.random.key(0), 2)
->>> normalizer = pcf.nn.StandardScalerNormalizer(pos, vel)
->>> model = pcf.nn.PathAutoencoder.make(
-...     normalizer=normalizer, gamma_range=result.gamma_range, key=keys[0]
-... )
->>> cfg = pcf.nn.TrainingConfig(n_epochs_both=100, show_pbar=False)
->>> result, *_ = pcf.nn.train_autoencoder(model, result, config=cfg, key=keys[1])
+>>> trainer = pcf.nn.TrackTrainer()
+>>> plan = pcf.nn.Plan(encoder=20, decoder=20, joint=20)
+>>> state = trainer.init(jax.random.key(0), pos, vel, result, plan=plan)
+>>> data = trainer.prepare(pos, vel, result)
+>>> state, info = trainer.run(state, data)
+>>> fit = trainer.result(state, pos, vel, result)
 
 """
 
@@ -47,15 +46,15 @@ __all__: tuple[str, ...] = (
     "EncoderExternalDecoder",
     "RunningMeanDecoder",
     # Training
-    "train_autoencoder",
-    "train_ordering_net",
-    "TrainingConfig",
-    "OrderingTrainingConfig",
-    # Resumable training
+    "TrackTrainer",
     "Plan",
     "TrainState",
-    "init_train_state",
-    "run_phase",
+    "TrainData",
+    "TrainInfo",
+    "Projection",
+    "AlreadyDoneError",
+    "train_ordering_net",
+    "OrderingTrainingConfig",
     # Membership / outlier rejection (Hogg, Bovy & Lang 2010, sec. 3)
     "MixtureMembershipConfig",
     "WidthNet",
@@ -77,12 +76,7 @@ __all__: tuple[str, ...] = (
 )
 
 from ._src.nn.abstractautoencoder import AbstractAutoencoder
-from ._src.nn.autoencoder import (
-    PathAutoencoder,
-    TrainingConfig,
-    posterior_membership,
-    train_autoencoder,
-)
+from ._src.nn.autoencoder import PathAutoencoder, posterior_membership
 from ._src.nn.coupling import (
     AbstractCoupling,
     LearnedTangentCoupling,
@@ -113,4 +107,11 @@ from ._src.nn.phase_space_track_net import (
 from ._src.nn.plan import Plan
 from ._src.nn.result import AutoencoderResult, fill_ordering_gaps
 from ._src.nn.track_net import AbstractTrackNet, FourierTrackNet, TrackNet
-from ._src.nn.train_state import TrainState, init_train_state, run_phase
+from ._src.nn.track_trainer import (
+    AlreadyDoneError,
+    Projection,
+    TrackTrainer,
+    TrainData,
+    TrainInfo,
+)
+from ._src.nn.train_state import TrainState

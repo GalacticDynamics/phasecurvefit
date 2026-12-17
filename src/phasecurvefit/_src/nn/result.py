@@ -235,13 +235,11 @@ def fill_ordering_gaps(
     >>> pos = {"x": jnp.linspace(0, 5, 20), "y": jnp.zeros(20)}
     >>> vel = {"x": jnp.ones(20), "y": jnp.zeros(20)}
     >>> result = pcf.order(pos, vel)
-    >>> keys = jax.random.split(jax.random.key(0), 2)
-    >>> normalizer = pcf.nn.StandardScalerNormalizer(pos, vel)
-    >>> model = pcf.nn.PathAutoencoder.make(
-    ...     normalizer, gamma_range=result.gamma_range, key=keys[0]
-    ... )
-    >>> cfg = pcf.nn.TrainingConfig(show_pbar=False)
-    >>> result, *_ = pcf.nn.train_autoencoder(model, result, config=cfg, key=keys[1])
+    >>> trainer = pcf.nn.TrackTrainer()
+    >>> plan = pcf.nn.Plan(encoder=10, decoder=10, joint=10)
+    >>> state = trainer.init(jax.random.key(0), pos, vel, result, plan=plan)
+    >>> state, _ = trainer.run(state, trainer.prepare(pos, vel, result))
+    >>> filled = pcf.nn.fill_ordering_gaps(state.model, result)
 
     """
     return _encode_to_result(
