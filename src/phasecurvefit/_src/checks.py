@@ -18,6 +18,7 @@ from typing import Any
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 
 def value_error_if[T](x: T, pred: object, msg: str, /) -> T:
@@ -89,11 +90,14 @@ def check_metric_scale(metric_scale: object, /) -> None:
     ``None`` means "unset".
     """
     value = getattr(metric_scale, "value", metric_scale)
-    if value is None or (
-        isinstance(value, jax.core.Tracer) and value.to_concrete_value() is None  # type: ignore[no-untyped-call]  # untyped jax internal
-    ):
+    if isinstance(value, jax.core.Tracer):
+        value = value.to_concrete_value()  # type: ignore[no-untyped-call]  # untyped jax internal
+    if value is None:
         return
-    if bool(jnp.any(jnp.asarray(value) < 0)):
+    # NumPy, not ``jnp``: inside a trace a ``jnp`` comparison stages an op and
+    # returns a tracer even when its operand is a plain constant, and ``if`` on
+    # that fails on older JAX.
+    if np.any(np.asarray(value) < 0):
         msg = f"metric_scale must be non-negative, got {metric_scale!r}."
         raise ValueError(msg)
 
