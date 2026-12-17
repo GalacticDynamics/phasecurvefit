@@ -547,9 +547,12 @@ trained network; <a class="reference internal" href="../reference/api.html#phase
 <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code> runs its fits in a Python loop, so under <code class="docutils literal notranslate"><span class="pre">jit</span></code> compile time and
 program size grow in proportion to <code class="docutils literal notranslate"><span class="pre">n_samples</span></code>.</p></li>
 </ul>
-<p><a class="reference internal" href="../reference/api.html#phasecurvefit.orderers.RidgeOrderer" title="phasecurvefit.orderers.RidgeOrderer"><code class="xref py py-class docutils literal notranslate"><span class="pre">RidgeOrderer</span></code></a> runs on the host with SciPy, so it
-raises a <code class="docutils literal notranslate"><span class="pre">TypeError</span></code> under <code class="docutils literal notranslate"><span class="pre">jit</span></code>, <code class="docutils literal notranslate"><span class="pre">vmap</span></code> or <code class="docutils literal notranslate"><span class="pre">grad</span></code>. Call it outside the transform,
-or use <code class="docutils literal notranslate"><span class="pre">MSTOrderer</span></code>, which traces.</p>
+<p><a class="reference internal" href="../reference/api.html#phasecurvefit.orderers.RidgeOrderer" title="phasecurvefit.orderers.RidgeOrderer"><code class="xref py py-class docutils literal notranslate"><span class="pre">RidgeOrderer</span></code></a> traces too. Under <code class="docutils literal notranslate"><span class="pre">grad</span></code> only the
+projection onto its backbone is differentiable: the backbone is found from the data
+with the gradient stopped, so the gradient of a sample’s <code class="docutils literal notranslate"><span class="pre">chord</span></code> with respect to its
+position is the unit tangent of the backbone there (zero where the backbone has
+no length, as when every sample coincides). Under <code class="docutils literal notranslate"><span class="pre">jit</span></code>, <code class="docutils literal notranslate"><span class="pre">bandwidth</span></code> must be a
+concrete number, not a traced value.</p>
 <p>The examples below use the local-flow walk.</p>
 </section>
 <section id="compile-with-jit">

@@ -562,7 +562,7 @@ you have and what you want to the call to use and the page to read.</p>
 <td><p><a class="reference internal" href="../how-to/outliers.html"><span class="std std-doc">Reject outliers with the mixture model</span></a>, <a class="reference internal" href="../tutorials/outlier_rejection.html"><span class="std std-doc">Outlier rejection with mixture-model membership</span></a></p></td>
 </tr>
 <tr class="row-even"><td><p>an ordering to run inside <code class="docutils literal notranslate"><span class="pre">jit</span></code>, <code class="docutils literal notranslate"><span class="pre">vmap</span></code> or <code class="docutils literal notranslate"><span class="pre">grad</span></code></p></td>
-<td><p>any orderer, the default pipeline included, except the ones that run on the host: <a class="reference internal" href="../reference/api.html#phasecurvefit.orderers.RidgeOrderer" title="phasecurvefit.orderers.RidgeOrderer"><code class="xref py py-class docutils literal notranslate"><span class="pre">RidgeOrderer</span></code></a> and <code class="docutils literal notranslate"><span class="pre">MSTOrderer(neighbors=SciPy())</span></code></p></td>
+<td><p>any orderer, the default pipeline included, except <code class="docutils literal notranslate"><span class="pre">MSTOrderer(neighbors=SciPy())</span></code>, which runs on the host, and a <code class="docutils literal notranslate"><span class="pre">RidgeOrderer</span></code> whose <code class="docutils literal notranslate"><span class="pre">bandwidth</span></code> is a traced value</p></td>
 <td><p><a class="reference internal" href="../how-to/jax.html"><span class="std std-doc">Compile, batch and differentiate with JAX</span></a></p></td>
 </tr>
 </tbody>

@@ -672,7 +672,8 @@ options as keywords. The <a class="reference internal" href="api.html"><span cla
 <h2><code class="docutils literal notranslate"><span class="pre">RidgeOrderer</span></code><a class="headerlink" href="#ridgeorderer" title="Link to this heading">#</a></h2>
 <p><a class="reference internal" href="api.html#phasecurvefit.orderers.RidgeOrderer" title="phasecurvefit.orderers.RidgeOrderer"><code class="xref py py-class docutils literal notranslate"><span class="pre">RidgeOrderer</span></code></a>: a backbone along the ridge of the
 weighted sample density (<a class="reference internal" href="../how-to/choose-orderer.html"><span class="std std-doc">Choose an orderer</span></a>). It does not use
-velocities, and it runs on the host, so it can’t be traced under <code class="docutils literal notranslate"><span class="pre">jit</span></code>.</p>
+velocities. With two or more samples its backbone has 512 vertices, evenly
+spaced in arc length.</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <thead>
 <tr class="row-odd"><th class="head"><p>Option</p></th>
