@@ -193,6 +193,19 @@ class TestRidgeOrderer:
             chords.append(chord[:90])
         np.testing.assert_allclose(chords[0], chords[1], rtol=1e-4, atol=1e-5)
 
+    def test_grad_is_zero_when_the_backbone_has_no_length(self):
+        """With every sample at one point there is no tangent: grad 0, not NaN."""
+        orderer = pcf.orderers.RidgeOrderer(bandwidth=0.1)
+
+        def total(x):
+            q = {"x": x, "y": jnp.full(6, -0.2)}
+            chord = pcf.order(q, q, orderer).chord
+            assert chord is not None
+            return jnp.sum(chord)
+
+        grad = jax.grad(total)(jnp.full(6, 0.3))
+        np.testing.assert_array_equal(grad, jnp.zeros(6))
+
     def test_far_zero_weight_samples_change_nothing(self):
         """Zero-weight samples count as dropped, in the extent and scale too."""
         t = jnp.linspace(0.0, 3.0, 300)

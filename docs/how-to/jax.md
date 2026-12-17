@@ -34,7 +34,9 @@ This guide shows how to use the orderers, and the track fit, under `jit`, `vmap`
 {class}`~phasecurvefit.orderers.RidgeOrderer` traces too. Under `grad` only the
 projection onto its backbone is differentiable: the backbone is found from the data
 with the gradient stopped, so the gradient of a sample's `chord` with respect to its
-position is the unit tangent of the backbone there.
+position is the unit tangent of the backbone there (zero where the backbone has
+no length, as when every sample coincides). Under `jit`, `bandwidth` must be a
+concrete number, not a traced value.
 
 The examples below use the local-flow walk.
 
