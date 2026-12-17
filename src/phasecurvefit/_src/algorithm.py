@@ -28,7 +28,7 @@ __all__: tuple[str, ...] = (
 )
 
 from collections.abc import Iterator, KeysView, Set
-from typing import Literal, TypeAlias, TypedDict
+from typing import Literal, TypeAlias
 
 import equinox as eqx
 import jax
@@ -39,7 +39,6 @@ import quax
 import wadler_lindig as wl
 from jaxtyping import Array, Bool, Int
 
-from jaxmore import bounded_while_loop
 from zeroth import zeroth
 
 from .custom_types import ArrayComponents, ISz0, RLikeSz0, VectorComponents
@@ -181,29 +180,6 @@ Direction: TypeAlias = Literal["forward", "backward", "both"]  # noqa: UP040
 NanPolicy: TypeAlias = Literal["raise", "omit"]  # noqa: UP040
 
 
-class _HalfWalkKwargs(TypedDict):
-    """Keywords both halves of a ``direction="both"`` walk share."""
-
-    start_idx: int | ISz0
-    metric_scale: RLikeSz0
-    max_dist: float
-    terminate_indices: Set[int] | None
-    n_max: int | None
-    config: WalkConfig
-    metadata: StateMetadata
-    nan_policy: NanPolicy
-
-
-State: TypeAlias = tuple[  # noqa: UP040
-    Int[Array, " n_obs"],  # indices in walk order (-1 for skipped)
-    Array,  # visited_mask: float array of shape (n_obs,)
-    ISz0,  # cur_idx: scalar index
-    ISz0,  # step: scalar iteration counter
-    Bool[Array, ""],  # stop: scalar flag
-    StateMetadata,  # metadata: contains dummy array so JAX preserves it
-]
-
-
 def check_velocities(vs: VectorComponents, nan_policy: str, /) -> VectorComponents:
     """`checks.check_velocities` for the walk; only when the metric reads them.
 
@@ -244,322 +220,213 @@ def _turned_back(
     return jnp.where(at_start, heading < 0, nearer_start)
 
 
-@plum.dispatch
-def _local_flow_walk(
-    xs: VectorComponents,
-    vs: VectorComponents,
-    /,
-    *,
-    start_idx: int | ISz0 = 0,
-    metric_scale: RLikeSz0 = 1.0,
-    max_dist: float = jnp.inf,
-    terminate_indices: Set[int] | None = None,
-    n_max: int | None = None,
-    config: WalkConfig = WalkConfig(),  # noqa: B008
-    metadata: StateMetadata | None = None,
-    direction: Direction = "forward",
-    nan_policy: NanPolicy = "raise",
-    _stop_at_start: bool = False,
-) -> WalkLocalFlowResult:
-    r"""Find an ordered path through phase-space using the local flow.
+class WalkOptions(eqx.Module):
+    """The walk's configuration, shared by every step of one half."""
 
-    The implementation behind `LocalFlowOrderer`. Call sites should use
-    ``pcf.order(positions, velocities, pcf.orderers.LocalFlowOrderer())``.
+    config: WalkConfig
+    metric_scale: RLikeSz0
+    max_dist: RLikeSz0
+    terminate_indices: Set[int] | None = eqx.field(static=True)
+    n_max: int = eqx.field(static=True)
+    backward: bool = eqx.field(static=True)
+    stop_at_start: bool = eqx.field(static=True)
 
-    Parameters
+
+class WalkHalf(eqx.Module):
+    """One walk in progress (one half of ``direction="both"``).
+
+    Attributes
     ----------
-    xs
-        Position dictionary with 1D array values of shape (N,).
-    vs
-        Velocity dictionary with 1D array values of shape (N,).
-    start_idx : int, optional
-        The index of the starting observation (default: 0).
-    metric_scale
-        Metric-dependent scale parameter. Interpretation depends on the metric:
-        - AlignedMomentumDistanceMetric: Momentum weight (distance units)
-        - FullPhaseSpaceDistanceMetric: Time scale for velocity-to-position conversion
-        - SpatialDistanceMetric: Ignored
-        Default: 1.0.
-    max_dist
-        Maximum allowable distance between neighbors. If the minimum distance
-        exceeds this value, the algorithm terminates, leaving remaining points
-        unvisited. This is key to the algorithm's ability to skip outliers.
-        Default: jnp.inf (no limit).
-    terminate_indices
-        Set of indices at which to terminate the algorithm if reached.
-        Default: None.
-    n_max
-        Maximum number of iterations. Default: None (process all points).
-    config : WalkConfig
-        Configuration for neighbor queries, containing both the distance metric
-        and the query strategy. Use ``WalkConfig(metric=..., strategy=...)`` to
-        customize. Defaults to ``WalkConfig()`` which uses
-        ``AlignedMomentumDistanceMetric`` with ``BruteForce``.
-
-    metadata
-        Optional metadata to pass through the algorithm state without
-        participating in computation. Useful for unit systems or other context.
-    direction
-        Direction to walk the local flow. 'forward' walks along the velocity
-        field, 'backward' walks against the velocity field, and 'both' walks in
-        both directions.  Default is 'forward'. Under 'both', each half stops
-        where it would turn back toward ``start_idx`` (on its first step, a
-        step against its own direction; after that, a tracer nearer the start
-        than the current one), so it covers only its own side.
-    nan_policy
-        See :class:`~phasecurvefit.orderers.LocalFlowOrderer`.
-
-    Returns
-    -------
-    WalkLocalFlowResult
-        NamedTuple with fields:
-
-        - "indices": ordered indices array with -1 for unvisited observations.
-        - "visited": boolean array indicating visited observations.
-        - "xs": original xs dict
-        - "vs": original vs dict
-
-    Examples
-    --------
-    >>> import jax.numpy as jnp
-    >>> import phasecurvefit as pcf
-
-    Create phase-space data for a simple stream:
-
-    >>> pos = {
-    ...     "x": jnp.array([0.0, 1.0, 2.0, 3.0, 4.0]),
-    ...     "y": jnp.array([0.0, 0.1, 0.2, 0.3, 0.4]),
-    ... }
-    >>> vel = {
-    ...     "x": jnp.array([1.0, 1.0, 1.0, 1.0, 1.0]),
-    ...     "y": jnp.array([0.1, 0.1, 0.1, 0.1, 0.1]),
-    ... }
-
-    Run the algorithm starting from index 0:
-
-    >>> result = pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer(metric_scale=0.5))
-    >>> result.ordering
-    Array([0, 1, 2, 3, 4], dtype=int32)
-
-    Walk in the backward direction:
-
-    >>> result_backward = pcf.order(
-    ...     pos,
-    ...     vel,
-    ...     pcf.orderers.LocalFlowOrderer(
-    ...         start_idx=4, metric_scale=0.5, direction="backward"
-    ...     ),
-    ... )
-    >>> result_backward.indices
-    Array([4, 3, 2, 1, 0], dtype=int32)
+    path
+        Visited indices in walk order, ``-1`` past ``step``.
+    unvisited
+        Which tracers are still free.
+    cur, start
+        The current and the starting index.
+    step
+        Tracers visited so far (the start counts).
+    stop
+        Whether the walk has stopped.
 
     """
-    # ``None`` rather than a shared ``StateMetadata()``: the default would be
-    # a single instance created at definition time. Its *attributes* are
-    # frozen -- the declared base is ``quax.Value``, which subclasses
-    # ``equinox.Module`` -- but ``_data`` is an ordinary dict, so a mutation
-    # reaching through that attribute would leak into every later call.
-    metadata = StateMetadata() if metadata is None else metadata
 
-    if direction == "both":
-        kwargs: _HalfWalkKwargs = {
-            "start_idx": start_idx,
-            "metric_scale": metric_scale,
-            "max_dist": max_dist,
-            "terminate_indices": terminate_indices,
-            "n_max": n_max,
-            "config": config,
-            "metadata": metadata,
-            "nan_policy": nan_policy,
-        }
-        # Each half stops where it would turn back toward the start, so it
-        # covers only its own side. Left to run out, each walk reaches its end
-        # and doubles back over the other's half: on a line 0..10 started at
-        # 5, the combined ordering came out [10 9 8 7 6 0 1 2 3 4 5].
-        result_forward = _local_flow_walk(
-            xs, vs, **kwargs, direction="forward", _stop_at_start=True
-        )
-        result_backward = _local_flow_walk(
-            xs, vs, **kwargs, direction="backward", _stop_at_start=True
-        )
-        return combine_results(result_forward, result_backward)
+    path: Int[Array, " n_obs"]
+    unvisited: Bool[Array, " n_obs"]
+    cur: ISz0
+    step: ISz0
+    stop: Bool[Array, ""]
+    start: ISz0
 
-    # ---------------------------------------------------------------
 
-    # Get number of observations from first xs array
-    key0 = zeroth(xs)
-    n_obs = jnp.shape(xs[key0])[0]
+def walk_start(xs: VectorComponents, start_idx: int | ISz0, /) -> WalkHalf:
+    """Start a walk that has visited only ``start_idx``.
 
-    # Validate start_idx. A concrete index is checked in Python so the error
-    # arrives immediately; a traced one -- which is what a chained orderer
-    # supplies under `jit` -- is checked on device instead, since `if` on a
-    # tracer raises before it can report anything useful.
+    A concrete index is checked in Python so the error arrives immediately; a
+    traced one -- which is what a chained orderer supplies under `jit` -- is
+    checked on device instead, since `if` on a tracer raises before it can
+    report anything useful.
+    """
+    n_obs = jnp.shape(zeroth(xs.values()))[0]
     msg = f"start_idx {start_idx} out of bounds for data with {n_obs} observations."
     if isinstance(start_idx, int):
         if start_idx < 0 or start_idx >= n_obs:
             raise ValueError(msg)
     else:
         start_idx = eqx.error_if(start_idx, (start_idx < 0) | (start_idx >= n_obs), msg)
+    start = jnp.asarray(start_idx, jnp.int32)
+    return WalkHalf(
+        path=jnp.full(n_obs, -1, jnp.int32).at[0].set(start),
+        unvisited=jnp.ones(n_obs, dtype=bool).at[start].set(False),
+        cur=start,
+        step=jnp.ones((), jnp.int32),
+        stop=jnp.zeros((), bool),
+        start=start,
+    )
 
-    # Set n_max to n_obs if not provided
-    n_max = n_obs if n_max is None else n_max
 
-    # Initialize terminate_indices as empty set if None
-    terminate_indices = set() if terminate_indices is None else terminate_indices
+def walk_continues(half: WalkHalf, opts: WalkOptions, /) -> Bool[Array, ""]:
+    """Whether the walk takes another step.
 
-    if config.metric.uses_velocity:
-        vs = check_velocities(vs, nan_policy)
+    Not at ``n_max`` steps, not stopped, and not at a terminate index.
+    """
+    go = (half.step < opts.n_max) & ~half.stop
+    if opts.terminate_indices:
+        terminate_arr = jnp.array(sorted(opts.terminate_indices))
+        go = go & jnp.all(half.cur != terminate_arr)
+    return go
 
-    # Store original velocities for the result and optionally negate velocities
-    # for backward walk (internal use only).
-    vs_original = vs
-    if direction == "backward":
+
+def walk_step(
+    half: WalkHalf,
+    xs: VectorComponents,
+    vs: VectorComponents,
+    query_state: object,
+    opts: WalkOptions,
+    /,
+) -> WalkHalf:
+    """Take one step if the walk continues; otherwise return it unchanged."""
+    new = _walk_body(half, xs, vs, query_state, opts)
+    go = walk_continues(half, opts)
+    return jtu.map(lambda a, b: jnp.where(go, a, b), new, half)
+
+
+def _walk_body(
+    half: WalkHalf,
+    xs: VectorComponents,
+    vs: VectorComponents,
+    query_state: object,
+    opts: WalkOptions,
+    /,
+) -> WalkHalf:
+    """Move to the nearest unvisited tracer under the metric, or stop.
+
+    ``vs`` are the data's velocities; a backward walk negates them here.
+    """
+    config = opts.config
+    if opts.backward:
         vs = jtu.map(jnp.negative, vs)
-
+    path, unvisited, cur_idx, step = half.path, half.unvisited, half.cur, half.step
+    start_idx = half.start
     # Where the walk began, and which way it set off (``vs`` is already negated
-    # for a backward walk), for ``_stop_at_start``.
+    # for a backward walk), for ``stop_at_start``.
     start_x = jtu.map(lambda x: x[start_idx], xs)
     start_v = jtu.map(lambda v: v[start_idx], vs)
 
-    # Extract metric and strategy from config
-    query_state = config.strategy.init(xs, metadata=metadata)
+    # Query the strategy at the current point. With candidate indices
+    # (e.g. KDTree), every quantity below is computed over the candidates
+    # only, so a step costs O(k) rather than O(n).
+    query_result = config.strategy.query_at(
+        query_state, cur_idx, xs, vs, config.metric, opts.metric_scale
+    )
+    ds = query_result.distances
+    candidate_idxs = query_result.indices
+    if candidate_idxs is None:
+        cand_unvisited, cand_xs = unvisited, xs
+    else:
+        if ds.shape != candidate_idxs.shape:
+            msg = (
+                "QueryResult.distances must be aligned with "
+                f"QueryResult.indices; got shapes {ds.shape} and "
+                f"{candidate_idxs.shape}."
+            )
+            raise ValueError(msg)
+        cand_unvisited = unvisited[candidate_idxs]
+        cand_xs = jtu.map(lambda x: x[candidate_idxs], xs)
 
-    # Create ordered_idxs array (-1 for unused slots)
-    ordered_arr = -jnp.ones(n_obs, dtype=int)
-    ordered_arr = ordered_arr.at[0].set(start_idx)
+    # A candidate whose metric distance is not finite -- a missing (NaN)
+    # velocity under ``nan_policy="omit"``, at either end -- is scored by
+    # position alone. Left NaN, ``argmin`` would return the first NaN.
+    cur_x = jtu.map(lambda x: x[cur_idx], xs)
+    spatial_ds = vec_euclidean_distance(cur_x, cand_xs)
+    ds = jnp.where(jnp.isfinite(ds), ds, spatial_ds)
 
-    # Create visited mask (0.0 for visited, 1.0 for available)
-    unvisited = jnp.ones(n_obs, dtype=bool)
-    unvisited = unvisited.at[start_idx].set(False)
+    # Nearest unvisited candidate under the metric.
+    ds_masked = jnp.where(cand_unvisited, ds, jnp.inf)
+    best = jnp.argmin(ds_masked)
+    best_dist = ds_masked[best]
+    best_idx = best if candidate_idxs is None else candidate_idxs[best]
 
-    # Convert terminate_indices to array outside the loop
-    terminate_arr = (
-        jnp.array(list(terminate_indices))
-        if terminate_indices
-        else jnp.array([], dtype=int)
+    # Check termination BEFORE adding the point. Stop if:
+    # 1. All unvisited points exceed max distance (min_dist > max_dist), OR
+    # 2. No unvisited candidates remain (isinf best_dist), OR
+    # 3. Selected point itself exceeds max spatial distance (forced to
+    #    backtrack)
+    # For KDTree, (1) is computed over the candidates only. Whenever some
+    # candidate is unvisited this equals (1) over all points: the
+    # candidates are the nearest points in space, so the nearest unvisited
+    # point is among them. When every candidate is visited, min_dist is
+    # inf rather than the global value, but (2) stops the walk regardless.
+    max_dist = opts.max_dist
+    min_dist = jnp.min(jnp.where(cand_unvisited, spatial_ds, jnp.inf))
+    new_stop = jnp.logical_or(
+        jnp.logical_or(min_dist > max_dist, jnp.isinf(best_dist)),
+        spatial_ds[best] > max_dist,
+    )
+    # One half of ``direction="both"`` also stops where it turns back.
+    # Always evaluated (a few scalar ops) and masked, rather than branched.
+    turned_back = _turned_back(
+        start_x,
+        start_v,
+        jtu.map(lambda x: x[best], cand_xs),
+        spatial_ds[best],
+        at_start=cur_idx == start_idx,
+    )
+    new_stop = jnp.logical_or(new_stop, opts.stop_at_start & turned_back)
+
+    # Conditional update: only add if not terminating. Written as
+    # single-element updates so a step doesn't touch all n entries.
+    best_idx = jnp.asarray(best_idx, jnp.int32)
+    return WalkHalf(
+        path=path.at[step].set(jnp.where(new_stop, path[step], best_idx)),
+        unvisited=unvisited.at[best_idx].set(
+            jnp.logical_and(new_stop, unvisited[best_idx])
+        ),
+        cur=jnp.where(new_stop, cur_idx, best_idx),
+        step=jnp.where(new_stop, step, step + 1),
+        stop=new_stop,
+        start=start_idx,
     )
 
-    # Pack the state tuple
-    state: State = (ordered_arr, unvisited, start_idx, 1, False, metadata)  # type: ignore[assignment]  # Python scalars; the loop carries them as arrays
 
-    def cond_fn(state: State, /) -> Bool[Array, ""]:
-        """Continue looping if there are remaining points and iterations left."""
-        # Partially unpack state for info related to stopping
-        _, _, cur_idx, step, stop, *_ = state
+def walk_result(
+    path: Int[Array, " n_obs"],
+    xs: VectorComponents,
+    vs: VectorComponents,
+    direction: Direction,
+    config: WalkConfig,
+    /,
+) -> "WalkLocalFlowResult":
+    """Wrap a half walk's ordering in a result (without its chord).
 
-        # Check if current index should terminate
-        should_not_terminate = jnp.where(
-            terminate_arr.size > 0, jnp.all(cur_idx != terminate_arr), jnp.array(True)
-        )
-
-        # Continue if we haven't reached max steps, not signaled to stop, and
-        # haven't hit a terminate index
-        return jnp.logical_and(
-            jnp.logical_and(step < n_max, jnp.logical_not(stop)), should_not_terminate
-        )
-
-    # NOTE: body_fn stays un-jitted; when the walk is wrapped in jax.jit,
-    # equinox.internal.while_loop traces this body once per iteration, so a
-    # local jit would be redundant. The bounded while_loop is scan-based and
-    # more efficient.
-    def body_fn(state: State, /) -> State:
-        """Process one iteration using dict-based phase-space operations."""
-        # Unpack carry: path indices
-        path, unvisited, cur_idx, step, _, metadata = state
-
-        # Query the strategy at the current point. With candidate indices
-        # (e.g. KDTree), every quantity below is computed over the candidates
-        # only, so a step costs O(k) rather than O(n).
-        query_result = config.strategy.query_at(
-            query_state, cur_idx, xs, vs, config.metric, metric_scale
-        )
-        ds = query_result.distances
-        candidate_idxs = query_result.indices
-        if candidate_idxs is None:
-            cand_unvisited, cand_xs = unvisited, xs
-        else:
-            if ds.shape != candidate_idxs.shape:
-                msg = (
-                    "QueryResult.distances must be aligned with "
-                    f"QueryResult.indices; got shapes {ds.shape} and "
-                    f"{candidate_idxs.shape}."
-                )
-                raise ValueError(msg)
-            cand_unvisited = unvisited[candidate_idxs]
-            cand_xs = jtu.map(lambda x: x[candidate_idxs], xs)
-
-        # A candidate whose metric distance is not finite -- a missing (NaN)
-        # velocity under ``nan_policy="omit"``, at either end -- is scored by
-        # position alone. Left NaN, ``argmin`` would return the first NaN.
-        cur_x = jtu.map(lambda x: x[cur_idx], xs)
-        spatial_ds = vec_euclidean_distance(cur_x, cand_xs)
-        ds = jnp.where(jnp.isfinite(ds), ds, spatial_ds)
-
-        # Nearest unvisited candidate under the metric.
-        ds_masked = jnp.where(cand_unvisited, ds, jnp.inf)
-        best = jnp.argmin(ds_masked)
-        best_dist = ds_masked[best]
-        best_idx = best if candidate_idxs is None else candidate_idxs[best]
-
-        # Check termination BEFORE adding the point. Stop if:
-        # 1. All unvisited points exceed max distance (min_dist > max_dist), OR
-        # 2. No unvisited candidates remain (isinf best_dist), OR
-        # 3. Selected point itself exceeds max spatial distance (forced to
-        #    backtrack)
-        # For KDTree, (1) is computed over the candidates only. Whenever some
-        # candidate is unvisited this equals (1) over all points: the
-        # candidates are the nearest points in space, so the nearest unvisited
-        # point is among them. When every candidate is visited, min_dist is
-        # inf rather than the global value, but (2) stops the walk regardless.
-        min_dist = jnp.min(jnp.where(cand_unvisited, spatial_ds, jnp.inf))
-        new_stop = jnp.logical_or(
-            jnp.logical_or(min_dist > max_dist, jnp.isinf(best_dist)),
-            spatial_ds[best] > max_dist,
-        )
-        # One half of ``direction="both"`` also stops where it turns back.
-        # Always evaluated (a few scalar ops) and masked, rather than branched.
-        turned_back = _turned_back(
-            start_x,
-            start_v,
-            jtu.map(lambda x: x[best], cand_xs),
-            spatial_ds[best],
-            at_start=cur_idx == start_idx,
-        )
-        new_stop = jnp.logical_or(new_stop, _stop_at_start & turned_back)
-
-        # Conditional update: only add if not terminating. Written as
-        # single-element updates so a step doesn't touch all n entries.
-        new_path = path.at[step].set(jnp.where(new_stop, path[step], best_idx))
-        new_unvisited = unvisited.at[best_idx].set(
-            jnp.logical_and(new_stop, unvisited[best_idx])
-        )
-        new_step = jnp.where(new_stop, step, step + 1)
-        new_cur_idx = jnp.where(new_stop, cur_idx, best_idx)
-
-        return (new_path, new_unvisited, new_cur_idx, new_step, new_stop, metadata)
-
-    # Use custom bounded_while_loop for efficient scan-based implementation that
-    # skips iterations once condition is met.  The parent walk
-    # wrapper handles quaxification, so we don't quaxify here.
-    final_state = bounded_while_loop(cond_fn, body_fn, state, max_steps=n_max)
-
-    # Extract results - return arrays directly
-    final_ordered, *_ = final_state
-
-    # Set gamma_range based on direction
-    gamma_range = (-1.0, 0.0) if direction == "backward" else (0.0, 1.0)
-
-    # Package results into WalkLocalFlowResult. This is a NamedTuple, so can be
-    # unpacked easily.
-    # Velocity-awareness is a property of the metric, not of ``metric_scale``: a
-    # zero scale makes a phase-space metric numerically position-only, but the
-    # walk is still configured to follow the flow. Set here rather than in
-    # `LocalFlowOrderer.order` so direct callers report it too.
+    Velocity-awareness is a property of the metric, not of ``metric_scale``: a
+    zero scale makes a phase-space metric numerically position-only, but the
+    walk is still configured to follow the flow.
+    """
     return WalkLocalFlowResult(
         positions=dict(xs),
-        velocities=dict(vs_original),
-        indices=final_ordered,
-        gamma_range=gamma_range,
+        velocities=dict(vs),
+        indices=path,
+        gamma_range=(-1.0, 0.0) if direction == "backward" else (0.0, 1.0),
         velocity_aware=config.metric.uses_velocity,
     )
 

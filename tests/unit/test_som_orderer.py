@@ -157,7 +157,9 @@ def test_som_orderer_accepts_any_abstract_result_as_init(arc):
         warnings.filterwarnings(
             "ignore", message=".*disagrees with the one it was given.*"
         )
-        result = pcf.orderers.SOMOrderer(n_prototypes=8).order(pos, vel, init=prior)
+        result = pcf.order(
+            pos, vel, pcf.orderers.SOMOrderer(n_prototypes=8), prior=prior
+        )
 
     assert int(result.n_visited) == 50
     assert int(result.n_skipped) == 10
@@ -170,7 +172,9 @@ def test_som_orderer_accepts_any_abstract_result_as_init(arc):
         warnings.filterwarnings(
             "ignore", message=".*disagrees with the one it was given.*"
         )
-        trimmed = pcf.orderers.SOMOrderer(n_prototypes=8).order(pos, vel, init=short)
+        trimmed = pcf.order(
+            pos, vel, pcf.orderers.SOMOrderer(n_prototypes=8), prior=short
+        )
     np.testing.assert_array_equal(trimmed.indices, result.indices)
 
 
@@ -413,16 +417,16 @@ class TestVelocityAwarePropagation:
         """Only the settings that steer the ordering count, not orient_by_velocity."""
         pos, vel, _ = arc()
         plain = pcf.orderers.MSTOrderer(k=8, jump_cap=3.0)
-        assert plain.order(pos, vel).velocity_aware is False
+        assert pcf.order(pos, vel, plain).velocity_aware is False
         kws: tuple[dict[str, Any], ...] = (
             {"sever_cos_threshold": 0.9},
             {"velocity_weight": 0.5},
         )
         for kw in kws:
             orderer = pcf.orderers.MSTOrderer(k=8, jump_cap=3.0, **kw)
-            assert orderer.order(pos, vel).velocity_aware is True
+            assert pcf.order(pos, vel, orderer).velocity_aware is True
         oriented = pcf.orderers.MSTOrderer(k=8, jump_cap=3.0, orient_by_velocity=True)
-        assert oriented.order(pos, vel).velocity_aware is False
+        assert pcf.order(pos, vel, oriented).velocity_aware is False
 
     def test_localflow_reports_its_metrics_answer(self, arc):
         """The flag follows the metric, not the scale.
@@ -435,26 +439,28 @@ class TestVelocityAwarePropagation:
         pos, vel, _ = arc()
         default = pcf.orderers.LocalFlowOrderer()
         assert default.config.metric.uses_velocity is True
-        assert default.order(pos, vel).velocity_aware is True
+        assert pcf.order(pos, vel, default).velocity_aware is True
 
         # ...including at a zero scale: the metric still reads velocity.
         zero = pcf.orderers.LocalFlowOrderer(metric_scale=0.0)
-        assert zero.order(pos, vel).velocity_aware is True
+        assert pcf.order(pos, vel, zero).velocity_aware is True
 
         # A position-only metric is the thing that makes it False.
         spatial = pcf.orderers.LocalFlowOrderer(
             config=pcf.WalkConfig(metric=pcf.metrics.SpatialDistanceMetric())
         )
-        assert spatial.order(pos, vel).velocity_aware is False
+        assert pcf.order(pos, vel, spatial).velocity_aware is False
 
     def test_som_follows_a_velocity_aware_init(self, arc):
         """The resolved metric tracks ``init``, and an explicit choice still wins."""
         pos, vel, _ = arc()
         som = pcf.orderers.SOMOrderer(n_prototypes=20)
-        plain = pcf.orderers.MSTOrderer(k=8, jump_cap=3.0).order(pos, vel)
-        velaware = pcf.orderers.MSTOrderer(
-            k=8, jump_cap=3.0, sever_cos_threshold=0.9
-        ).order(pos, vel)
+        plain = pcf.order(pos, vel, pcf.orderers.MSTOrderer(k=8, jump_cap=3.0))
+        velaware = pcf.order(
+            pos,
+            vel,
+            pcf.orderers.MSTOrderer(k=8, jump_cap=3.0, sever_cos_threshold=0.9),
+        )
 
         metric, scale = som._resolve_metric(pos, vel, plain)
         assert isinstance(metric, pcf.metrics.SpatialDistanceMetric)
@@ -481,15 +487,17 @@ class TestVelocityAwarePropagation:
     def test_velocity_awareness_survives_the_crossings(self, epitrochoid_mst, spearman):
         """The whole point: the chain must not re-conflate the crossed branches."""
         pos, vel, truth, base = epitrochoid_mst
-        rho_base = spearman(base.order(pos, vel), truth)
-        chained = (base | pcf.orderers.SOMOrderer(n_prototypes=40)).order(pos, vel)
+        rho_base = spearman(pcf.order(pos, vel, base), truth)
+        chained = pcf.order(pos, vel, base | pcf.orderers.SOMOrderer(n_prototypes=40))
         # Position-only is what the SOM did before it followed ``init``.
-        position_only = (
+        position_only = pcf.order(
+            pos,
+            vel,
             base
             | pcf.orderers.SOMOrderer(
                 n_prototypes=40, metric=pcf.metrics.SpatialDistanceMetric()
-            )
-        ).order(pos, vel)
+            ),
+        )
         rho_auto = spearman(chained, truth)
         rho_pos = spearman(position_only, truth)
         assert rho_pos < rho_base - 0.2, "fixture no longer exercises the failure"
@@ -503,7 +511,7 @@ def test_som_warns_when_it_overhauls_the_prior_ordering():
     base = pcf.orderers.MSTOrderer(
         k=8, jump_cap=1.0, on_disconnected="largest", sever_cos_threshold=0.9
     )
-    prior = base.order(pos, vel)
+    prior = pcf.order(pos, vel, base)
     som = pcf.orderers.SOMOrderer(n_prototypes=3)
     rng = np.random.default_rng(0)
     perm = jnp.asarray(rng.permutation(int((prior.indices >= 0).sum())))
@@ -513,7 +521,7 @@ def test_som_warns_when_it_overhauls_the_prior_ordering():
         som._warn_if_disagrees(perm, kept, sub, prior)
 
 
-@pytest.mark.parametrize("entry", ["method", "pcf.order", "chain"])
+@pytest.mark.parametrize("entry", ["project", "pcf.order", "chain"])
 def test_som_disagreement_warning_points_at_the_caller(entry, arc):
     """The warning names the user's line, whichever entry point they used.
 
@@ -526,25 +534,19 @@ def test_som_disagreement_warning_points_at_the_caller(entry, arc):
     prior = pcf.orderers.OrderingResult(positions=pos, velocities=vel, indices=shuffled)
 
     class Shuffled(pcf.orderers.AbstractOrderer):
-        def order(
-            self,
-            positions,
-            velocities,
-            *,
-            metadata=None,
-            init=None,
-            weights=None,
-            position_errors=None,
-            velocity_errors=None,
-        ):
-            del positions, velocities, metadata, init, weights
-            del position_errors, velocity_errors
+        def _init(self, key, q, p, prior_, weights, /):
+            del key, q, p, prior_, weights
+
+        def _project(self, state, q, p, prior_, weights, /):
+            del state, q, p, prior_, weights
             return prior
 
     som = pcf.orderers.SOMOrderer(n_prototypes=10)
     calls = {
-        "method": lambda: som.order(pos, vel, init=prior),
-        "pcf.order": lambda: pcf.order(pos, vel, som, init=prior),
+        "project": lambda: som.project(
+            som.init(None, pos, vel, prior=prior), pos, vel, prior=prior
+        ),
+        "pcf.order": lambda: pcf.order(pos, vel, som, prior=prior),
         "chain": lambda: pcf.order(pos, vel, Shuffled() | som),
     }
     with warnings.catch_warnings(record=True) as record:
@@ -561,7 +563,7 @@ def test_som_is_quiet_when_it_agrees_with_the_prior_ordering(arc):
     """The warning must not fire on the ordinary case of a small refinement."""
     pos, vel, _ = arc()
     base = pcf.orderers.MSTOrderer(k=8, jump_cap=3.0, sever_cos_threshold=0.9)
-    prior = base.order(pos, vel)
+    prior = pcf.order(pos, vel, base)
     som = pcf.orderers.SOMOrderer(n_prototypes=40)
     sub = {k: v[prior.ordering] for k, v in pos.items()}
     perm = jnp.arange(int((prior.indices >= 0).sum()))
@@ -675,7 +677,7 @@ class TestMetricAndScaleResolveIndependently:
         """A velocity-aware ``init`` derives a scale unless one was given."""
         pos, vel = self._hairpin()
         head = pcf.orderers.MSTOrderer(k=6, jump_cap=5.0, velocity_weight=1.0)
-        init = head.order(pos, vel)
+        init = pcf.order(pos, vel, head)
         sub_q = {k: v[init.ordering] for k, v in pos.items()}
         sub_p = {k: v[init.ordering] for k, v in vel.items()}
         resolve = lambda **kw: pcf.orderers.SOMOrderer(
@@ -737,7 +739,7 @@ def test_som_orderer_rejects_init_indices_outside_the_contract(label, make):
         positions=pos, velocities=vel, indices=make(n), velocity_aware=True
     )
     with pytest.raises(ValueError, match=r"outside \[-1, n_obs\)"):
-        pcf.orderers.SOMOrderer(n_prototypes=6).order(pos, vel, init=init)
+        pcf.order(pos, vel, pcf.orderers.SOMOrderer(n_prototypes=6), prior=init)
 
 
 def test_som_orderer_rejects_a_repeated_visited_index():
@@ -759,7 +761,7 @@ def test_som_orderer_rejects_a_repeated_visited_index():
         positions=pos, velocities=vel, indices=indices, velocity_aware=True
     )
     with pytest.raises(ValueError, match="repeated visited index"):
-        pcf.orderers.SOMOrderer(n_prototypes=6).order(pos, vel, init=init)
+        pcf.order(pos, vel, pcf.orderers.SOMOrderer(n_prototypes=6), prior=init)
 
 
 def test_som_orderer_accepts_the_documented_minus_one_padding():
@@ -771,7 +773,7 @@ def test_som_orderer_accepts_the_documented_minus_one_padding():
     init = pcf.orderers.OrderingResult(
         positions=pos, velocities=vel, indices=padded, velocity_aware=True
     )
-    result = pcf.orderers.SOMOrderer(n_prototypes=6).order(pos, vel, init=init)
+    result = pcf.order(pos, vel, pcf.orderers.SOMOrderer(n_prototypes=6), prior=init)
     assert int(result.n_visited) == n - 3
 
 
@@ -1057,9 +1059,11 @@ class TestTracingAStandaloneVersusChainedStage:
             lambda r: r.indices, prior, jnp.where(jnp.arange(12) < 5, prior.indices, -1)
         )
         with pytest.raises(ValueError, match="at least n_prototypes"):
-            chain.stages[1].order(pos, vel, init=few)
+            pcf.order(pos, vel, chain.stages[1], prior=few)
         with pytest.raises(Exception, match="at least n_prototypes"):
-            jax.jit(lambda i: chain.stages[1].order(pos, vel, init=i).indices)(few)
+            jax.jit(lambda i: pcf.order(pos, vel, chain.stages[1], prior=i).indices)(
+                few
+            )
 
 
 class TestMaskingMatchesSlicing:
@@ -1083,7 +1087,7 @@ class TestMaskingMatchesSlicing:
         ident = eqx.tree_at(
             lambda r: r.indices, prior, jnp.arange(m, dtype=prior.indices.dtype)
         )
-        return work, som.order(sub_q, sub_p, init=ident)
+        return work, pcf.order(sub_q, sub_p, som, prior=ident)
 
     @pytest.mark.parametrize(
         ("mst", "som"),
@@ -1109,7 +1113,7 @@ class TestMaskingMatchesSlicing:
             prior = pcf.order(pos, vel, mst)
             assert int(prior.n_visited) < n  # the case that needs the mask
             work, sliced = self._sliced(pos, vel, prior, som)
-            chained = som.order(pos, vel, init=prior)
+            chained = pcf.order(pos, vel, som, prior=prior)
 
         sub_idx = np.asarray(sliced.indices)
         expected = np.full(n, -1)
@@ -1185,7 +1189,7 @@ class TestSOMOutlierMixture:
     def test_none_is_a_noop(self):
         """``outlier_mixture=None`` (default) leaves every point visited."""
         pos, vel, _ = _contaminated_half_arc(n_out=60)
-        res = pcf.orderers.SOMOrderer(n_prototypes=25).order(pos, vel)
+        res = pcf.order(pos, vel, pcf.orderers.SOMOrderer(n_prototypes=25))
         assert int(res.n_skipped) == 0
 
     def test_rejects_contamination_keeps_arc(self):
@@ -1195,8 +1199,8 @@ class TestSOMOutlierMixture:
         nothing can tell it from a member.
         """
         pos, vel, is_outlier = _contaminated_half_arc(n_arc=300, n_out=60)
-        res = pcf.orderers.SOMOrderer(n_prototypes=25, outlier_mixture=self.MIX).order(
-            pos, vel
+        res = pcf.order(
+            pos, vel, pcf.orderers.SOMOrderer(n_prototypes=25, outlier_mixture=self.MIX)
         )
         rejected = self._rejected(res, is_outlier)
         assert rejected[is_outlier].sum() >= 0.6 * is_outlier.sum()
@@ -1205,8 +1209,8 @@ class TestSOMOutlierMixture:
     def test_clean_arc_keeps_everything(self):
         """A clean arc loses no genuine points."""
         pos, vel, _ = _contaminated_half_arc(n_out=0, seed=1)
-        res = pcf.orderers.SOMOrderer(n_prototypes=25, outlier_mixture=self.MIX).order(
-            pos, vel
+        res = pcf.order(
+            pos, vel, pcf.orderers.SOMOrderer(n_prototypes=25, outlier_mixture=self.MIX)
         )
         assert int(res.n_skipped) == 0
 
@@ -1215,15 +1219,17 @@ class TestSOMOutlierMixture:
         """The failure #61 measured: the backbone error stays near the clean one."""
         clean, _, _ = _contaminated_half_arc(n_arc=300, n_out=0)
         clean_err = _mean_dist_to_true_arc(
-            pcf.orderers.SOMOrderer(n_prototypes=25)
-            .order(clean, _contaminated_half_arc(n_arc=300, n_out=0)[1])
-            .backbone
+            pcf.order(
+                clean,
+                _contaminated_half_arc(n_arc=300, n_out=0)[1],
+                pcf.orderers.SOMOrderer(n_prototypes=25),
+            ).backbone
         )
         pos, vel, _ = _contaminated_half_arc(n_arc=300, n_out=n_out)
-        plain = pcf.orderers.SOMOrderer(n_prototypes=25).order(pos, vel)
-        mixed = pcf.orderers.SOMOrderer(
-            n_prototypes=25, outlier_mixture=self.MIX
-        ).order(pos, vel)
+        plain = pcf.order(pos, vel, pcf.orderers.SOMOrderer(n_prototypes=25))
+        mixed = pcf.order(
+            pos, vel, pcf.orderers.SOMOrderer(n_prototypes=25, outlier_mixture=self.MIX)
+        )
         assert _mean_dist_to_true_arc(plain.backbone) > 4.0 * clean_err
         assert _mean_dist_to_true_arc(mixed.backbone) < 2.0 * clean_err
 
@@ -1243,12 +1249,15 @@ class TestSOMOutlierMixture:
         """
         pos, vel, is_outlier = _contaminated_half_arc(n_arc=300, n_out=60)
         mst = pcf.orderers.MSTOrderer(k=10, jump_cap=3.0, edge_clip_sigma=3.0)
-        init = mst.order(pos, vel)
+        init = pcf.order(pos, vel, mst)
         prior_visited = {int(i) for i in np.asarray(init.indices) if i >= 0}
 
-        chained = pcf.orderers.SOMOrderer(
-            n_prototypes=25, outlier_mixture=self.MIX
-        ).order(pos, vel, init=init)
+        chained = pcf.order(
+            pos,
+            vel,
+            pcf.orderers.SOMOrderer(n_prototypes=25, outlier_mixture=self.MIX),
+            prior=init,
+        )
         visited = {int(i) for i in np.asarray(chained.indices) if i >= 0}
 
         assert visited <= prior_visited  # never readmits what init rejected
@@ -1261,12 +1270,14 @@ class TestSOMOutlierMixture:
         pos, vel, _ = _contaminated_half_arc(n_arc=60, n_out=0)
         orderer = pcf.orderers.SOMOrderer(n_prototypes=10, outlier_mixture=self.MIX)
 
-        chord = jax.jit(lambda q, p: orderer.order(q, p).chord)(pos, vel)
+        chord = jax.jit(lambda q, p: pcf.order(q, p, orderer).chord)(pos, vel)
         assert chord.shape == (60,)
 
         batched_pos = {k: jnp.stack([v, v]) for k, v in pos.items()}
         batched_vel = {k: jnp.stack([v, v]) for k, v in vel.items()}
-        out = jax.vmap(lambda q, p: orderer.order(q, p).chord)(batched_pos, batched_vel)
+        out = jax.vmap(lambda q, p: pcf.order(q, p, orderer).chord)(
+            batched_pos, batched_vel
+        )
         assert out is not None
         assert out.shape == (2, 60)
 
@@ -1302,7 +1313,7 @@ class TestNonFiniteVelocities:
         pos, vel = self._against_the_flow(straight, sign)
         vel = self._spoil(vel, jnp.nan)
         orderer = pcf.orderers.SOMOrderer(orient_by_velocity=True, nan_policy="omit")
-        order = orderer.order(pos, vel).ordering
+        order = pcf.order(pos, vel, orderer).ordering
         first, last = float(pos["x"][order[0]]), float(pos["x"][order[-1]])
         assert (last - first) * sign > 0
 
@@ -1312,7 +1323,7 @@ class TestNonFiniteVelocities:
         pos, vel = self._against_the_flow(straight, sign)
         vel = self._spoil(vel, 0.0)
         orderer = pcf.orderers.SOMOrderer(orient_by_velocity=True)
-        order = orderer.order(pos, vel).ordering
+        order = pcf.order(pos, vel, orderer).ordering
         first, last = float(pos["x"][order[0]]), float(pos["x"][order[-1]])
         assert (last - first) * sign > 0
 
@@ -1332,13 +1343,13 @@ class TestNonFiniteVelocities:
         pos, vel, _ = straight()
         vel = self._spoil(vel, jnp.nan)
         with pytest.raises(ValueError, match="nan_policy='omit'"):
-            pcf.orderers.SOMOrderer(**kw).order(pos, vel)
+            pcf.order(pos, vel, pcf.orderers.SOMOrderer(**kw))
 
     def test_nan_is_fine_when_velocities_are_not_read(self, straight):
         """A position-only stage never reads velocities, so never raises."""
         pos, vel, _ = straight()
         vel = self._spoil(vel, jnp.nan)
-        result = pcf.orderers.SOMOrderer().order(pos, vel)
+        result = pcf.order(pos, vel, pcf.orderers.SOMOrderer())
         assert int(result.n_visited) == 200
 
     @pytest.mark.parametrize("policy", ["raise", "omit"])
@@ -1349,7 +1360,7 @@ class TestNonFiniteVelocities:
         vel = self._spoil(vel, bad)
         orderer = pcf.orderers.SOMOrderer(orient_by_velocity=True, nan_policy=policy)
         with pytest.raises(ValueError, match="infinite velocity"):
-            orderer.order(pos, vel)
+            pcf.order(pos, vel, orderer)
 
     def test_raises_under_jit(self, straight):
         """Traced, the check still fires at run time."""
@@ -1358,7 +1369,7 @@ class TestNonFiniteVelocities:
         orderer = pcf.orderers.SOMOrderer(n_prototypes=10, orient_by_velocity=True)
         with pytest.raises(RuntimeError, match="nan_policy='omit'"):
             jax.block_until_ready(
-                jax.jit(lambda q, p: orderer.order(q, p).chord)(pos, vel)
+                jax.jit(lambda q, p: pcf.order(q, p, orderer).chord)(pos, vel)
             )
 
     def test_rejects_an_unknown_nan_policy(self):
@@ -1386,8 +1397,8 @@ class TestNonFiniteVelocities:
     def test_derived_scale_ignores_a_nan_speed(self, straight):
         """A NaN median speed used to zero the scale, disabling velocity."""
         pos, vel, _ = straight()
-        init = pcf.orderers.MSTOrderer(k=6, jump_cap=2.0, velocity_weight=1.0).order(
-            pos, vel
+        init = pcf.order(
+            pos, vel, pcf.orderers.MSTOrderer(k=6, jump_cap=2.0, velocity_weight=1.0)
         )
         sub_q = {k: v[init.ordering] for k, v in pos.items()}
         sub_p = {k: v[init.ordering] for k, v in self._spoil(vel, jnp.nan).items()}
@@ -1403,12 +1414,12 @@ class TestNonFiniteVelocities:
         """
         pos, vel = TestMetricAndScaleResolveIndependently._hairpin()
         n = len(pos["x"]) // 2
-        init = pcf.orderers.MSTOrderer(k=6, jump_cap=5.0, velocity_weight=1.0).order(
-            pos, vel
+        init = pcf.order(
+            pos, vel, pcf.orderers.MSTOrderer(k=6, jump_cap=5.0, velocity_weight=1.0)
         )
         vel = {"x": vel["x"].at[20].set(jnp.nan), "y": vel["y"]}
         orderer = pcf.orderers.SOMOrderer(n_prototypes=30, nan_policy="omit")
-        idx = np.asarray(orderer.order(pos, vel, init=init).ordering)
+        idx = np.asarray(pcf.order(pos, vel, orderer, prior=init).ordering)
         # One switch is a perfect traversal: down one arm and back the other.
         assert int(np.abs(np.diff((idx >= n).astype(int))).sum()) == 1
 
@@ -1420,12 +1431,14 @@ class TestNonFiniteVelocities:
             n_prototypes=10, orient_by_velocity=True, nan_policy="omit"
         )
 
-        chord = jax.jit(lambda q, p: orderer.order(q, p).chord)(pos, vel)
+        chord = jax.jit(lambda q, p: pcf.order(q, p, orderer).chord)(pos, vel)
         assert bool(jnp.all(jnp.isfinite(chord)))
 
         batched_pos = {k: jnp.stack([v, v]) for k, v in pos.items()}
         batched_vel = {k: jnp.stack([v, v]) for k, v in vel.items()}
-        out = jax.vmap(lambda q, p: orderer.order(q, p).chord)(batched_pos, batched_vel)
+        out = jax.vmap(lambda q, p: pcf.order(q, p, orderer).chord)(
+            batched_pos, batched_vel
+        )
         assert out is not None
         assert out.shape == (2, 200)
 

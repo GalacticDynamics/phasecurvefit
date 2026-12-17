@@ -10,7 +10,6 @@ import pytest
 
 import phasecurvefit as pcf
 from phasecurvefit._src.abstract_result import AbstractResult
-from phasecurvefit._src.algorithm import _local_flow_walk
 
 
 class TestOrdererNamespace:
@@ -69,7 +68,7 @@ class TestDefaultPipeline:
         """Enough tracers: the result is exactly the MST-then-SOM chain."""
         pos, vel, _ = arc(n=60)
         result = pcf.orderers.default_pipeline(pos, vel, n_prototypes=12)
-        expected = self._explicit_chain(12).order(pos, vel)
+        expected = pcf.order(pos, vel, self._explicit_chain(12))
         assert isinstance(result, pcf.orderers.OrderingResult)
         assert result.gamma_range == (-1.0, 1.0)
         assert eqx.tree_equal(result, expected)
@@ -84,7 +83,7 @@ class TestDefaultPipeline:
         pos = {"x": jnp.asarray(t), "y": jnp.zeros(t.size)}
         vel = {"x": jnp.ones(t.size), "y": jnp.zeros(t.size)}
         result = pcf.orderers.default_pipeline(pos, vel, n_prototypes=12)
-        expected = self._explicit_chain(12).order(pos, vel)
+        expected = pcf.order(pos, vel, self._explicit_chain(12))
         assert int(result.n_visited) == 120
         assert eqx.tree_equal(result, expected)
 
@@ -229,14 +228,14 @@ class TestDefaultPipeline:
             ordered_x = np.asarray(pos["x"])[np.asarray(pcf.order(pos, vel).ordering)]
             assert ordered_x[0] < ordered_x[-1], seed
 
-    def test_init_is_rejected_rather_than_silently_dropped(self, arc):
-        """The default has no use for ``init``: say so, do not discard it."""
+    def test_prior_is_rejected_rather_than_silently_dropped(self, arc):
+        """The default has no use for ``prior``: say so, do not discard it."""
         pos, vel, _ = arc(n=30)
         prior = pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer())
-        with pytest.raises(ValueError, match="init"):
-            pcf.order(pos, vel, init=prior)
-        # An explicit orderer still takes ``init``.
-        pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer(), init=prior)
+        with pytest.raises(ValueError, match="prior"):
+            pcf.order(pos, vel, prior=prior)
+        # An explicit orderer still takes ``prior``.
+        pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer(), prior=prior)
 
     def test_the_default_traces(self, arc):
         """Under jit/vmap the default gives its eager result."""
@@ -346,17 +345,20 @@ class TestLocalFlowOrdererRegression:
         orderer = pcf.orderers.LocalFlowOrderer(
             metric_scale=1.0, start_idx=0, direction=direction
         )
-        res = orderer.order(q, p)
+        res = pcf.order(q, p, orderer)
         assert jnp.array_equal(res.indices, direct.indices)
         assert res.gamma_range == direct.gamma_range
         assert jnp.array_equal(res.positions["x"], direct.positions["x"])
 
-    def test_order_facade_matches_method(self, data):
-        """Order facade matches method."""
+    def test_order_facade_matches_the_state_methods(self, data):
+        """``pcf.order`` is ``init``, ``run`` to the end, then ``project``."""
         q, p = data
         orderer = pcf.orderers.LocalFlowOrderer(metric_scale=1.0, start_idx=0)
+        state = orderer.init(None, q, p)
+        n = int(next(iter(q.values())).shape[0])
+        state, _ = orderer.run(state, q, p, orderer.num_steps(n))
         assert jnp.array_equal(
-            pcf.order(q, p, orderer).indices, orderer.order(q, p).indices
+            pcf.order(q, p, orderer).indices, orderer.project(state, q, p).indices
         )
 
 
@@ -403,7 +405,7 @@ class TestLocalFlowNonFiniteVelocities:
             config=pcf.WalkConfig(metric=metric),
             nan_policy="omit",
         )
-        res = orderer.order(pos, vel)
+        res = pcf.order(pos, vel, orderer)
         assert int(res.n_visited) == 200
         assert np.all(np.diff(x[np.asarray(res.ordering)]) > 0)
 
@@ -415,12 +417,16 @@ class TestLocalFlowNonFiniteVelocities:
         """
         x, pos, vel, _ = _shuffled_line()
         vel = self._spoil(vel, x, (50, 150), jnp.nan)
-        res = pcf.orderers.LocalFlowOrderer(
-            start_idx=int(np.argsort(x)[100]),
-            direction="both",
-            max_dist=0.1,
-            nan_policy="omit",
-        ).order(pos, vel)
+        res = pcf.order(
+            pos,
+            vel,
+            pcf.orderers.LocalFlowOrderer(
+                start_idx=int(np.argsort(x)[100]),
+                direction="both",
+                max_dist=0.1,
+                nan_policy="omit",
+            ),
+        )
         assert int(res.n_visited) == 200
         assert np.all(np.diff(x[np.asarray(res.ordering)]) > 0)
 
@@ -429,16 +435,20 @@ class TestLocalFlowNonFiniteVelocities:
         x, pos, vel, start = _shuffled_line()
         vel = self._spoil(vel, x, (100,), jnp.nan)
         with pytest.raises(ValueError, match="nan_policy='omit'"):
-            pcf.orderers.LocalFlowOrderer(start_idx=start).order(pos, vel)
+            pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer(start_idx=start))
 
     def test_nan_is_fine_when_the_metric_ignores_velocity(self):
         """A position-only metric never reads velocities, so never raises."""
         x, pos, vel, start = _shuffled_line()
         vel = self._spoil(vel, x, (100,), jnp.nan)
-        res = pcf.orderers.LocalFlowOrderer(
-            start_idx=start,
-            config=pcf.WalkConfig(metric=pcf.metrics.SpatialDistanceMetric()),
-        ).order(pos, vel)
+        res = pcf.order(
+            pos,
+            vel,
+            pcf.orderers.LocalFlowOrderer(
+                start_idx=start,
+                config=pcf.WalkConfig(metric=pcf.metrics.SpatialDistanceMetric()),
+            ),
+        )
         assert int(res.n_visited) == 200
 
     @pytest.mark.parametrize("policy", ["raise", "omit"])
@@ -449,7 +459,7 @@ class TestLocalFlowNonFiniteVelocities:
         vel = self._spoil(vel, x, (100,), bad)
         orderer = pcf.orderers.LocalFlowOrderer(start_idx=start, nan_policy=policy)
         with pytest.raises(ValueError, match="infinite velocity"):
-            orderer.order(pos, vel)
+            pcf.order(pos, vel, orderer)
 
     def test_raises_under_jit(self):
         """Traced, the check still fires at run time."""
@@ -458,7 +468,7 @@ class TestLocalFlowNonFiniteVelocities:
         orderer = pcf.orderers.LocalFlowOrderer(start_idx=start)
         with pytest.raises(RuntimeError, match="nan_policy='omit'"):
             jax.block_until_ready(
-                jax.jit(lambda q, p: orderer.order(q, p).indices)(pos, vel)
+                jax.jit(lambda q, p: pcf.order(q, p, orderer).indices)(pos, vel)
             )
 
     def test_omit_traces_under_jit(self):
@@ -466,14 +476,14 @@ class TestLocalFlowNonFiniteVelocities:
         x, pos, vel, start = _shuffled_line()
         vel = self._spoil(vel, x, (100,), jnp.nan)
         orderer = pcf.orderers.LocalFlowOrderer(start_idx=start, nan_policy="omit")
-        idx = jax.jit(lambda q, p: orderer.order(q, p).indices)(pos, vel)
+        idx = jax.jit(lambda q, p: pcf.order(q, p, orderer).indices)(pos, vel)
         assert np.all(np.diff(x[np.asarray(idx)]) > 0)
 
     def test_a_stationary_tracer_is_data_not_missing(self):
         """A zero velocity neither raises nor throws off the default metric."""
         x, pos, vel, start = _shuffled_line()
         vel = self._spoil(vel, x, (100,), 0.0)
-        res = pcf.orderers.LocalFlowOrderer(start_idx=start).order(pos, vel)
+        res = pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer(start_idx=start))
         assert np.all(np.diff(x[np.asarray(res.ordering)]) > 0)
 
     def test_rejects_an_unknown_nan_policy(self):
@@ -489,7 +499,7 @@ class TestConformance:
         """Localflow conformance."""
         q = {"x": jnp.array([0.0, 1.0, 2.0, 3.0])}
         p = {"x": jnp.array([1.0, 1.0, 1.0, 1.0])}
-        res = pcf.orderers.LocalFlowOrderer(metric_scale=1.0).order(q, p)
+        res = pcf.order(q, p, pcf.orderers.LocalFlowOrderer(metric_scale=1.0))
         assert isinstance(res, AbstractResult)
         # indices: valid permutation-with--1
         vis = res.indices[res.indices >= 0]
@@ -533,13 +543,15 @@ class TestVelocityAwareness:
         and is a tracer under ``jit``/``grad``.
         """
         pos, vel, _ = arc()
-        assert pcf.orderers.LocalFlowOrderer().order(pos, vel).velocity_aware is True
+        assert (
+            pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer()).velocity_aware is True
+        )
         zero = pcf.orderers.LocalFlowOrderer(metric_scale=0.0)
-        assert zero.order(pos, vel).velocity_aware is True
+        assert pcf.order(pos, vel, zero).velocity_aware is True
         spatial = pcf.orderers.LocalFlowOrderer(
             config=pcf.WalkConfig(metric=pcf.metrics.SpatialDistanceMetric())
         )
-        assert spatial.order(pos, vel).velocity_aware is False
+        assert pcf.order(pos, vel, spatial).velocity_aware is False
 
     def test_velocity_aware_stays_concrete_under_grad_and_jit(self, arc):
         """Deriving the flag from the metric keeps it out of tracer territory.
@@ -559,7 +571,7 @@ class TestVelocityAwareness:
             orderer = pcf.orderers.LocalFlowOrderer(
                 metric_scale=scale, config=pcf.WalkConfig(metric=metric)
             )
-            result = orderer.order(pos, vel)
+            result = pcf.order(pos, vel, orderer)
             assert result.velocity_aware is expected
             assert result.chord is not None
             return jnp.sum(result.chord)
@@ -582,30 +594,20 @@ class TestVelocityAwareness:
         float(jax.grad(lambda s: run(s, metric=spatial, expected=False))(1.0))
         float(jax.jit(lambda s: run(s, metric=spatial, expected=False))(1.0))
 
-    def test_the_bare_walk_reports_it_too(self, arc):
-        """The flag is set by the walk, not by the orderer wrapping it.
-
-        Direct callers of the walk get the same answer as ``order``, so a
-        downstream stage reading ``init.velocity_aware`` is not misled by
-        which entry point produced the result.
-        """
-        pos, vel, _ = arc()
-        assert _local_flow_walk(pos, vel).velocity_aware is True
-
     def test_mst_reports_velocity_awareness(self, arc):
         """Only settings that steer the ordering count, not orient_by_velocity."""
         pos, vel, _ = arc()
         plain = pcf.orderers.MSTOrderer(k=8, jump_cap=3.0)
-        assert plain.order(pos, vel).velocity_aware is False
+        assert pcf.order(pos, vel, plain).velocity_aware is False
         kws: tuple[dict[str, Any], ...] = (
             {"sever_cos_threshold": 0.9},
             {"velocity_weight": 0.5},
         )
         for kw in kws:
             orderer = pcf.orderers.MSTOrderer(k=8, jump_cap=3.0, **kw)
-            assert orderer.order(pos, vel).velocity_aware is True
+            assert pcf.order(pos, vel, orderer).velocity_aware is True
         oriented = pcf.orderers.MSTOrderer(k=8, jump_cap=3.0, orient_by_velocity=True)
-        assert oriented.order(pos, vel).velocity_aware is False
+        assert pcf.order(pos, vel, oriented).velocity_aware is False
 
 
 def test_mst_rejects_a_negative_velocity_weight():
@@ -637,7 +639,7 @@ def test_every_orderer_raises_value_error_eagerly(name, bad):
     pos = {"x": x, "y": jnp.zeros(40)}
     vel = {"x": jnp.ones(40).at[7].set(bad), "y": jnp.zeros(40)}
     with pytest.raises(ValueError, match="velocit"):
-        _VELOCITY_READERS[name]().order(pos, vel)
+        pcf.order(pos, vel, _VELOCITY_READERS[name]())
 
 
 def test_result_call_out_of_range_raises_value_error():
@@ -645,7 +647,7 @@ def test_result_call_out_of_range_raises_value_error():
     x = jnp.linspace(0.0, 10.0, 40)
     pos = {"x": x, "y": jnp.zeros(40)}
     vel = {"x": jnp.ones(40), "y": jnp.zeros(40)}
-    result = pcf.orderers.MSTOrderer(k=5, jump_cap=2.0).order(pos, vel)
+    result = pcf.order(pos, vel, pcf.orderers.MSTOrderer(k=5, jump_cap=2.0))
     with pytest.raises(ValueError):  # noqa: PT011
         result(jnp.asarray(5.0))
 

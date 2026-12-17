@@ -38,6 +38,12 @@ position is the unit tangent of the backbone there (zero where the backbone has
 no length, as when every sample coincides). Under `jit`, `bandwidth` must be a
 concrete number, not a traced value.
 
+Through `pcf.order` the chord of an {class}`~phasecurvefit.orderers.MSTOrderer` has a
+gradient with respect to the positions, which reaches it through the backbone
+vertices. Projecting a fixed state is different: `project` finds each tracer's nearest
+backbone vertex, so its chord has no gradient in the positions given to `project`.
+The gradient reaches the state's backbone instead.
+
 The examples below use the local-flow walk.
 
 ## Compile with `jit`
@@ -83,12 +89,10 @@ result = order_from(position, velocity, start_idx=0)
 
 ## Order many streams with `vmap`
 
-Stack streams of the same length along a leading axis and map over it. `jaxmore.vmap`
-takes the orderer as a static keyword:
+Stack streams of the same length along a leading axis and map over it. The orderer
+is static configuration, so close over it and map over the data:
 
 ```{code-cell} python
-from jaxmore import vmap
-
 streams_pos = [
     {"x": jnp.array([0.0, 1.0, 2.0])},
     {"x": jnp.array([3.0, 4.0, 5.0])},
@@ -103,12 +107,11 @@ streams_vel = [
 stacked_pos = {"x": jnp.stack([s["x"] for s in streams_pos])}
 stacked_vel = {"x": jnp.stack([s["x"] for s in streams_vel])}
 
-batched_fn = vmap(
-    pcf.order,
-    in_axes=(0, 0),
-    static_kw={"orderer": pcf.orderers.LocalFlowOrderer(start_idx=0, metric_scale=1.0)},
-)
+orderer = pcf.orderers.LocalFlowOrderer(start_idx=0, metric_scale=1.0)
+batched_fn = jax.vmap(lambda q, p: pcf.order(q, p, orderer))
 results = batched_fn(stacked_pos, stacked_vel)
+first = pcf.order(streams_pos[0], streams_vel[0], orderer)
+assert bool(jnp.all(results.indices[0] == first.indices))
 print(f"Ordered {results.indices.shape[0]} streams")
 ```
 
