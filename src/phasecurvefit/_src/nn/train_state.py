@@ -458,9 +458,7 @@ def _run_phase(
     ``num_epochs`` is a static Python int and sets the length of the loop only.
     Past the end of the plan, the schedules stay at their end values.
     """
-    if phase not in _PHASES:
-        msg = f"phase must be one of {_PHASES}, got {phase!r}."
-        raise ValueError(msg)
+    # `TrackTrainer` checks the phase name and skips phases of no epochs.
     p = _PHASES.index(phase)
     n = operator.index(num_epochs)
     if n < 0:
@@ -472,8 +470,6 @@ def _run_phase(
             "initialised with: initialise the state with the same trainer."
         )
         raise ValueError(msg)
-    if n == 0:
-        return state, jnp.zeros((0,), dtype=jnp.result_type(float))
     _check_ready(state, phase, p)
 
     trainer, data, mask, carry, normalizer = _build_phase(
