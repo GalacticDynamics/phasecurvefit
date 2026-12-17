@@ -80,4 +80,4 @@ def test_som_integer_tracers():
     default = pcf.order(q, p)
     assert jnp.array_equal(jnp.sort(default.indices), jnp.arange(n))
     # The result keeps the caller's arrays as given.
-    assert jnp.issubdtype(som.positions["x"].dtype, jnp.integer)
+    assert jnp.issubdtype(jnp.asarray(som.positions["x"]).dtype, jnp.integer)
