@@ -81,3 +81,26 @@ def test_som_integer_tracers():
     assert jnp.array_equal(jnp.sort(default.indices), jnp.arange(n))
     # The result keeps the caller's arrays as given.
     assert jnp.issubdtype(jnp.asarray(som.positions["x"]).dtype, jnp.integer)
+
+
+@pytest.mark.parametrize("scale", [1.0, jnp.asarray(1.0)], ids=["float", "array"])
+def test_metric_scale_constant_built_inside_jit(scale):
+    """A constant scale inside ``jit`` is checked on its value, not staged.
+
+    The docs build orderers in a jitted function with a Python-float scale.
+    """
+
+    @jax.jit
+    def run(x):
+        pcf.orderers.LocalFlowOrderer(metric_scale=scale)
+        return x
+
+    assert float(run(1.0)) == 1.0
+
+    @jax.jit
+    def bad(x):
+        pcf.orderers.LocalFlowOrderer(metric_scale=-1.0)
+        return x
+
+    with pytest.raises(ValueError, match="metric_scale must be non-negative"):
+        bad(1.0)
