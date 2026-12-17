@@ -602,7 +602,9 @@ and its posterior membership doesn’t change. <a class="reference internal" hre
 <p>The encoder’s output is the prior <span class="math notranslate nohighlight">\(\pi_n\)</span>. The posterior membership, which
 <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.posterior_membership" title="phasecurvefit.nn.posterior_membership"><code class="xref py py-func docutils literal notranslate"><span class="pre">posterior_membership()</span></code></a> returns, also accounts for how far the
 star landed from the track, and is the number to use. It uses the width capped at the
-<code class="docutils literal notranslate"><span class="pre">stop</span></code> of <code class="docutils literal notranslate"><span class="pre">sigma_ceiling</span></code>, the same cap as the last epoch of training. Above the cap the
+last ceiling the fit used: the <code class="docutils literal notranslate"><span class="pre">stop</span></code> of <code class="docutils literal notranslate"><span class="pre">sigma_ceiling</span></code> after a full joint phase when
+the joint plan is more than one epoch, and <code class="docutils literal notranslate"><span class="pre">start</span></code> when the plan is one epoch or none
+(a fit run in pieces reports the ceiling of the last epoch done). Above the cap the
 width network gets no gradient, so its own output there can be wider than any width the
 fit used.</p>
 </section>

@@ -11,12 +11,12 @@
 <meta property="og:type" content="website" />
 <meta property="og:url" content="reference/migration/v0.4-to-v0.5.html" />
 <meta property="og:site_name" content="phasecurvefit" />
-<meta property="og:description" content="In v0.5 the velocity-alignment term of the autoencoder’s joint training phase works, and the default weight on it, TrainingConfig.lambda_p, changes from(1.0, 5.0) to(0.1, 0.5). No function was adde..." />
+<meta property="og:description" content="In v0.5 the velocity-alignment term of the autoencoder’s joint training phase works, and the default weight on it, TrainingConfig.lambda_p, changes from(1.0, 5.0) to(0.1, 0.5). No function was remo..." />
 <meta property="og:image:width" content="1146" />
 <meta property="og:image:height" content="600" />
 <meta property="og:image" content="_images/social_previews/summary_reference_migration_v0.4-to-v0.5_1f91d77b.png" />
-<meta property="og:image:alt" content="In v0.5 the velocity-alignment term of the autoencoder’s joint training phase works, and the default weight on it, TrainingConfig.lambda_p, changes from(1.0, 5.0) to(0.1, 0.5). No function was adde..." />
-<meta name="description" content="In v0.5 the velocity-alignment term of the autoencoder’s joint training phase works, and the default weight on it, TrainingConfig.lambda_p, changes from(1.0, 5.0) to(0.1, 0.5). No function was adde..." />
+<meta property="og:image:alt" content="In v0.5 the velocity-alignment term of the autoencoder’s joint training phase works, and the default weight on it, TrainingConfig.lambda_p, changes from(1.0, 5.0) to(0.1, 0.5). No function was remo..." />
+<meta name="description" content="In v0.5 the velocity-alignment term of the autoencoder’s joint training phase works, and the default weight on it, TrainingConfig.lambda_p, changes from(1.0, 5.0) to(0.1, 0.5). No function was remo..." />
 <meta name="twitter:card" content="summary_large_image" />
 
     <title>Migrating from v0.4 to v0.5 &#8212; phasecurvefit</title>
@@ -514,6 +514,16 @@ document.write(`
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#keeping-your-results-close-to-v0-4">Keeping your results close to v0.4</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#numbers-in-other-pages">Numbers in other pages</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#checking-a-stream-you-have-already-fitted">Checking a stream you have already fitted</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#running-the-training-phases-in-pieces">Running the training phases in pieces</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-changed">What changed</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#running-a-phase">Running a phase</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#schedules">Schedules</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#widthnet-sigma-max"><code class="docutils literal notranslate"><span class="pre">WidthNet.sigma_max</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#why-your-numbers-changed">Why your numbers changed</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#which-error-comes-first">Which error comes first</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#if-you-subclass-the-trainers">If you subclass the trainers</a></li>
+</ul>
+</li>
 </ul>
             </nav>
         </div>
@@ -529,10 +539,12 @@ document.write(`
 <h1>Migrating from v0.4 to v0.5<a class="headerlink" href="#migrating-from-v0-4-to-v0-5" title="Link to this heading">#</a></h1>
 <p>In v0.5 the velocity-alignment term of the autoencoder’s joint training phase works,
 and the default weight on it, <code class="docutils literal notranslate"><span class="pre">TrainingConfig.lambda_p</span></code>, changes from <code class="docutils literal notranslate"><span class="pre">(1.0,</span> <span class="pre">5.0)</span></code> to
-<code class="docutils literal notranslate"><span class="pre">(0.1,</span> <span class="pre">0.5)</span></code>. No function was added or removed, but <code class="docutils literal notranslate"><span class="pre">train_autoencoder</span></code>, <code class="docutils literal notranslate"><span class="pre">fit_track</span></code>
+<code class="docutils literal notranslate"><span class="pre">(0.1,</span> <span class="pre">0.5)</span></code>. No function was removed, but <code class="docutils literal notranslate"><span class="pre">train_autoencoder</span></code>, <code class="docutils literal notranslate"><span class="pre">fit_track</span></code>
 and <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code> return different tracks with their default settings, so this
 is a <strong>breaking change</strong> to their results. Code that sets <code class="docutils literal notranslate"><span class="pre">lambda_p</span></code> itself keeps
 that value, and the value now has a different effect.</p>
+<p>v0.5 also adds a way to run the training phases in pieces; see
+<a class="reference internal" href="#resumable-phases">the last part of this page</a>.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p>If you train with the default <code class="docutils literal notranslate"><span class="pre">TrainingConfig</span></code>, your fitted track changes. If you
@@ -779,6 +791,261 @@ their own <span class="math notranslate nohighlight">\(\gamma\)</span>, which sh
 between the stars’ velocities and the decoder’s tangent, which was smaller than in
 v0.4 on the mock stream above.</p>
 </section>
+<section id="running-the-training-phases-in-pieces">
+<span id="resumable-phases"></span><h2>Running the training phases in pieces<a class="headerlink" href="#running-the-training-phases-in-pieces" title="Link to this heading">#</a></h2>
+<p>v0.5 also lets the training phases of the autoencoder run in pieces, with the same
+result as one run. This part of the page lists that change, the new <code class="docutils literal notranslate"><span class="pre">jaxmore</span></code>
+requirement, and the changes that move numbers you may have saved.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>Every function that trains a network returns different numbers for the same key than
+in v0.4: <code class="docutils literal notranslate"><span class="pre">train_autoencoder</span></code>, <code class="docutils literal notranslate"><span class="pre">fit_track</span></code>, <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code>, <code class="docutils literal notranslate"><span class="pre">train_ordering_net</span></code>,
+<code class="docutils literal notranslate"><span class="pre">train_track_net</span></code> and <code class="docutils literal notranslate"><span class="pre">train_ordering_and_track_net</span></code>, and so does training an
+<code class="docutils literal notranslate"><span class="pre">EncoderExternalDecoder</span></code>. A seeded fit from v0.4 will not reproduce. Compare runs by
+their spread over several keys, as described <a class="reference internal" href="#why-your-numbers-changed">below</a>.</p>
+</div>
+<section id="what-changed">
+<h3>What changed<a class="headerlink" href="#what-changed" title="Link to this heading">#</a></h3>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Where</p></th>
+<th class="head"><p>v0.4</p></th>
+<th class="head"><p>v0.5</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">jaxmore</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&gt;=0.6.1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&gt;=0.7.0</span></code>, for <code class="docutils literal notranslate"><span class="pre">EpochWindow</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Epoch counts of a run</p></td>
+<td><p>only in <code class="docutils literal notranslate"><span class="pre">TrainingConfig</span></code></p></td>
+<td><p>also a <code class="docutils literal notranslate"><span class="pre">Plan</span></code>: <code class="docutils literal notranslate"><span class="pre">TrainingConfig.plan</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Running a phase in pieces</p></td>
+<td><p>not possible</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">init_train_state</span></code>, then <code class="docutils literal notranslate"><span class="pre">run_phase</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Random keys of an epoch in <code class="docutils literal notranslate"><span class="pre">train_autoencoder</span></code> and <code class="docutils literal notranslate"><span class="pre">run_phase</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">jr.split(key,</span> <span class="pre">n_epochs)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">jr.fold_in(run_key,</span> <span class="pre">epoch)</span></code>, the same bits for the same <code class="docutils literal notranslate"><span class="pre">run_key</span></code>, see <a class="reference internal" href="#why-your-numbers-changed">below</a></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">sigma_ceiling(epoch,</span> <span class="pre">n)</span></code>, <code class="docutils literal notranslate"><span class="pre">membership_rampup(epoch,</span> <span class="pre">n)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">n</span></code> static; epochs expected in <code class="docutils literal notranslate"><span class="pre">[0,</span> <span class="pre">n)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">n</span></code> may be traced; the value is clipped outside <code class="docutils literal notranslate"><span class="pre">[0,</span> <span class="pre">n)</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">WidthNet.sigma_max</span></code></p></td>
+<td><p>a static float or <code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>a 0-d array leaf or <code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Schedules of the joint phase</p></td>
+<td><p>a function of the epoch within one call</p></td>
+<td><p>a function of the global epoch and the planned length</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Nothing was removed, and this change adds no parameter to an existing function.
+(Other changes in v0.5 add <code class="docutils literal notranslate"><span class="pre">position_errors</span></code>, <code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code> and <code class="docutils literal notranslate"><span class="pre">lambda_v</span></code>, and
+change some defaults of <code class="docutils literal notranslate"><span class="pre">TrainingConfig</span></code>.)</p>
+</section>
+<section id="running-a-phase">
+<h3>Running a phase<a class="headerlink" href="#running-a-phase" title="Link to this heading">#</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">TrainingConfig</span></code> still sets the epoch counts of <code class="docutils literal notranslate"><span class="pre">train_autoencoder</span></code>. In v0.5 the
+counts are also available as a <code class="docutils literal notranslate"><span class="pre">Plan</span></code>, which <code class="docutils literal notranslate"><span class="pre">init_train_state</span></code> stores in a
+<code class="docutils literal notranslate"><span class="pre">TrainState</span></code> together with the model, the three optimizer states, the number of epochs
+done in each phase, and the random keys. <code class="docutils literal notranslate"><span class="pre">run_phase</span></code> trains one phase for some more
+epochs and returns the next state.</p>
+<p>Running a phase for <span class="math notranslate nohighlight">\(n_1\)</span> epochs and then for <span class="math notranslate nohighlight">\(n_2\)</span> more gives the same model as
+running it for <span class="math notranslate nohighlight">\(n_1 + n_2\)</span> epochs, up to float rounding. The cell below runs the
+encoder phase both ways on a small arc and compares the networks.</p>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">equinox</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">eqx</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">jax</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">jax.random</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jr</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">phasecurvefit</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pcf</span>
+
+<span class="n">t</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mi">32</span><span class="p">)</span>
+<span class="n">pos</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">t</span><span class="p">),</span> <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">t</span><span class="p">)}</span>
+<span class="n">vel</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="o">-</span><span class="n">jnp</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">t</span><span class="p">),</span> <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">t</span><span class="p">)}</span>
+<span class="n">norm</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">StandardScalerNormalizer</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">)</span>
+<span class="n">model</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">PathAutoencoder</span><span class="o">.</span><span class="n">make</span><span class="p">(</span>
+    <span class="n">norm</span><span class="p">,</span>
+    <span class="n">gamma_range</span><span class="o">=</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">),</span>
+    <span class="n">ordering_width_size</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span>
+    <span class="n">ordering_depth</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+    <span class="n">key</span><span class="o">=</span><span class="n">jr</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span>
+<span class="p">)</span>
+<span class="n">qs</span><span class="p">,</span> <span class="n">ps</span> <span class="o">=</span> <span class="n">norm</span><span class="o">.</span><span class="n">transform</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">)</span>
+<span class="n">ws</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">concat</span><span class="p">([</span><span class="n">qs</span><span class="p">,</span> <span class="n">ps</span><span class="p">],</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">order</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mi">32</span><span class="p">)</span>
+
+<span class="n">cfg</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrainingConfig</span><span class="p">(</span>
+    <span class="n">n_epochs_encoder</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">n_epochs_decoder</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">n_epochs_both</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">batch_size</span><span class="o">=</span><span class="mi">16</span><span class="p">,</span>
+    <span class="n">show_pbar</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="k">assert</span> <span class="n">cfg</span><span class="o">.</span><span class="n">plan</span> <span class="o">==</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">Plan</span><span class="p">(</span><span class="n">encoder</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">decoder</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">joint</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span>
+
+<span class="n">state</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">init_train_state</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">ws</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">cfg</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">jr</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">n</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">run_phase</span><span class="p">(</span>
+        <span class="n">state</span><span class="p">,</span> <span class="n">ws</span><span class="p">,</span> <span class="n">order</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">cfg</span><span class="p">,</span> <span class="n">phase</span><span class="o">=</span><span class="s2">&quot;encoder&quot;</span><span class="p">,</span> <span class="n">num_epochs</span><span class="o">=</span><span class="n">n</span>
+    <span class="p">)</span>
+
+
+<span class="n">one</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">run</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="mi">4</span><span class="p">)</span>
+<span class="n">half</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">run</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+<span class="n">split</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">run</span><span class="p">(</span><span class="n">half</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+
+<span class="k">assert</span> <span class="n">split</span><span class="o">.</span><span class="n">done</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="mi">4</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
+<span class="k">for</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span>
+    <span class="n">jax</span><span class="o">.</span><span class="n">tree</span><span class="o">.</span><span class="n">leaves</span><span class="p">(</span><span class="n">eqx</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">one</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">eqx</span><span class="o">.</span><span class="n">is_array</span><span class="p">)),</span>
+    <span class="n">jax</span><span class="o">.</span><span class="n">tree</span><span class="o">.</span><span class="n">leaves</span><span class="p">(</span><span class="n">eqx</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">split</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">eqx</span><span class="o">.</span><span class="n">is_array</span><span class="p">)),</span>
+<span class="p">):</span>
+    <span class="k">assert</span> <span class="n">jnp</span><span class="o">.</span><span class="n">allclose</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">atol</span><span class="o">=</span><span class="mf">1e-6</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<p>The data and the <code class="docutils literal notranslate"><span class="pre">TrainingConfig</span></code> are arguments of every call, as they are for
+<code class="docutils literal notranslate"><span class="pre">train_autoencoder</span></code>, and have to be the same each time. The decoder phase needs the
+encoder phase to have run its whole plan, and the joint phase needs both earlier
+phases. The decoder and joint phases build their targets from the encoder the encoder
+phase ended with, and the joint phase starts from the trained decoder. A <code class="docutils literal notranslate"><span class="pre">TrainState</span></code>
+keeps that encoder in <code class="docutils literal notranslate"><span class="pre">phase_ends</span></code>. <code class="docutils literal notranslate"><span class="pre">run_phase</span></code> raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>
+when a phase is started too early and the state is concrete.</p>
+<p>A <code class="docutils literal notranslate"><span class="pre">TrainState</span></code> has one pytree structure for its whole life. Every optimizer state
+exists from <code class="docutils literal notranslate"><span class="pre">init_train_state</span></code> on, and so does the <code class="docutils literal notranslate"><span class="pre">WidthNet</span></code> when the configuration
+has mixture membership. A jitted <code class="docutils literal notranslate"><span class="pre">run_phase</span></code> therefore compiles once per phase and number of
+epochs, and accepts a traced <code class="docutils literal notranslate"><span class="pre">done</span></code>. Jit it with <code class="docutils literal notranslate"><span class="pre">eqx.filter_jit</span></code> (some leaves of the
+state are functions, which <code class="docutils literal notranslate"><span class="pre">jax.jit</span></code> refuses), and close over the <code class="docutils literal notranslate"><span class="pre">TrainingConfig</span></code>
+and the data in a lambda, because a <code class="docutils literal notranslate"><span class="pre">TrainingConfig</span></code> is not hashable.</p>
+</section>
+<section id="schedules">
+<h3>Schedules<a class="headerlink" href="#schedules" title="Link to this heading">#</a></h3>
+<p>The joint phase has up to four schedules: the velocity weight <code class="docutils literal notranslate"><span class="pre">lambda_p</span></code>, the
+ceiling on the track width, the membership ramp, and the ramp of a tangent coupling.
+Each is now a clipped function of the global epoch and the planned length of the
+phase. Past the planned length it keeps its end value, so <code class="docutils literal notranslate"><span class="pre">run_phase</span></code> can run more
+epochs than the plan without extrapolating.</p>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">start</span><span class="p">,</span> <span class="n">stop</span> <span class="o">=</span> <span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.1</span>
+<span class="n">last</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">sigma_ceiling</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="n">start</span><span class="p">,</span> <span class="n">stop</span><span class="o">=</span><span class="n">stop</span><span class="p">)</span>
+<span class="n">past</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">sigma_ceiling</span><span class="p">(</span><span class="mi">40</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="n">start</span><span class="p">,</span> <span class="n">stop</span><span class="o">=</span><span class="n">stop</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">jnp</span><span class="o">.</span><span class="n">allclose</span><span class="p">(</span><span class="n">last</span><span class="p">,</span> <span class="n">stop</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">jnp</span><span class="o">.</span><span class="n">allclose</span><span class="p">(</span><span class="n">past</span><span class="p">,</span> <span class="n">stop</span><span class="p">)</span>
+
+<span class="n">ramp</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">membership_rampup</span><span class="p">(</span><span class="mi">40</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="n">warmup_frac</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">jnp</span><span class="o">.</span><span class="n">allclose</span><span class="p">(</span><span class="n">ramp</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span>
+
+<span class="c1"># The planned length may be traced.</span>
+<span class="n">traced</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">jit</span><span class="p">(</span><span class="k">lambda</span> <span class="n">n</span><span class="p">:</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">sigma_ceiling</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">n</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="n">start</span><span class="p">,</span> <span class="n">stop</span><span class="o">=</span><span class="n">stop</span><span class="p">))(</span><span class="mi">4</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">jnp</span><span class="o">.</span><span class="n">allclose</span><span class="p">(</span><span class="n">traced</span><span class="p">,</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">sigma_ceiling</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="n">start</span><span class="p">,</span> <span class="n">stop</span><span class="o">=</span><span class="n">stop</span><span class="p">))</span>
+</pre></div>
+</div>
+</div>
+</div>
+<p>If you call <code class="docutils literal notranslate"><span class="pre">sigma_ceiling</span></code> or <code class="docutils literal notranslate"><span class="pre">membership_rampup</span></code> yourself, the second argument is
+the length of the whole schedule. Code that passed the length of one call in a
+training run in pieces would restart the schedule, so pass the planned length.</p>
+</section>
+<section id="widthnet-sigma-max">
+<h3><code class="docutils literal notranslate"><span class="pre">WidthNet.sigma_max</span></code><a class="headerlink" href="#widthnet-sigma-max" title="Link to this heading">#</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">sigma_max</span></code> was a static float, so setting it changed the type of the network. It is
+now a 0-d array that belongs to the pytree, so that a <code class="docutils literal notranslate"><span class="pre">TrainState</span></code> keeps its
+structure while the cap follows the ceiling. A trained model still reports the width
+training ended with: after the joint phase <code class="docutils literal notranslate"><span class="pre">sigma_max</span></code> is the end value <code class="docutils literal notranslate"><span class="pre">stop</span></code> of
+the ceiling (one float32 bit above the last value <code class="docutils literal notranslate"><span class="pre">sigma_ceiling</span></code> gives, which is
+what v0.4 stored), and after part of the phase it is the value at the last epoch done. That value is
+evaluated outside the compiled training loop, so a state from an eager <code class="docutils literal notranslate"><span class="pre">run_phase</span></code>
+and one from <code class="docutils literal notranslate"><span class="pre">eqx.filter_jit(run_phase)</span></code> can differ in its last float32 bit part way
+through the phase; at the end of the plan both hold exactly <code class="docutils literal notranslate"><span class="pre">stop</span></code>. The same holds for
+the optimizer moments (they can differ by float rounding between an eager and a
+compiled run). Splitting a run gives the same bits as one run within either mode.
+<code class="docutils literal notranslate"><span class="pre">WidthNet(sigma_max=0.1)</span></code> and <code class="docutils literal notranslate"><span class="pre">sigma_max=None</span></code> work as before. Comparisons such as
+<code class="docutils literal notranslate"><span class="pre">width.sigma_max</span> <span class="pre">==</span> <span class="pre">0.1</span></code> still work, and <code class="docutils literal notranslate"><span class="pre">float(width.sigma_max)</span></code> gives a float.</p>
+<p>A model with a <code class="docutils literal notranslate"><span class="pre">WidthNet</span></code> and a <code class="docutils literal notranslate"><span class="pre">sigma_max</span></code> therefore has one more array leaf than in
+v0.4. A model saved with <code class="docutils literal notranslate"><span class="pre">eqx.tree_serialise_leaves</span></code> under v0.4 does not load into it
+with <code class="docutils literal notranslate"><span class="pre">eqx.tree_deserialise_leaves</span></code>: load it into a v0.4 skeleton, or retrain.</p>
+<p>The optimizer never trains <code class="docutils literal notranslate"><span class="pre">sigma_max</span></code>. If you write your own filter spec for a model
+with a <code class="docutils literal notranslate"><span class="pre">WidthNet</span></code>, leave it out too.</p>
+<p>The joint phase’s optimizer state (<code class="docutils literal notranslate"><span class="pre">opt_states[&quot;both&quot;]</span></code>) has the same leaves as in
+v0.4, with the same shapes, dtypes and values. Its tree structure differs: where
+<code class="docutils literal notranslate"><span class="pre">width.sigma_max</span></code> sat there is now an empty node, because <code class="docutils literal notranslate"><span class="pre">sigma_max</span></code> is a leaf that
+the filter spec leaves out. Code that compares <code class="docutils literal notranslate"><span class="pre">jax.tree.structure</span></code> of an optimizer
+state saved under v0.4 with a v0.5 one sees the difference.</p>
+</section>
+<section id="why-your-numbers-changed">
+<span id="id2"></span><h3>Why your numbers changed<a class="headerlink" href="#why-your-numbers-changed" title="Link to this heading">#</a></h3>
+<p>Several changes since v0.4 move the numbers of a fit with the same key. None of them
+makes a fit worse: the same key gives a different, equally good fit.</p>
+<ol class="arabic simple">
+<li><p>The trainers behind <code class="docutils literal notranslate"><span class="pre">train_ordering_net</span></code>, <code class="docutils literal notranslate"><span class="pre">train_track_net</span></code> and
+<code class="docutils literal notranslate"><span class="pre">train_ordering_and_track_net</span></code> (and so the training of an <code class="docutils literal notranslate"><span class="pre">EncoderExternalDecoder</span></code>)
+split their key into one for the initial carry and one, <code class="docutils literal notranslate"><span class="pre">run_key</span></code>, for the loop.
+In v0.4 both got the same key. This is not part of the resumable phases, but it
+moves every one of those fits.</p></li>
+<li><p>The epoch keys of <code class="docutils literal notranslate"><span class="pre">train_autoencoder</span></code> and <code class="docutils literal notranslate"><span class="pre">run_phase</span></code> are <code class="docutils literal notranslate"><span class="pre">jr.fold_in(run_key,</span> <span class="pre">epoch)</span></code> and not the rows of <code class="docutils literal notranslate"><span class="pre">jr.split(run_key,</span> <span class="pre">n_epochs)</span></code>. This is what lets a run
+in pieces draw the same keys as one run. With the default PRNG configuration
+(<code class="docutils literal notranslate"><span class="pre">jax_threefry_partitionable</span></code>, on by default, and a threefry or <code class="docutils literal notranslate"><span class="pre">rbg</span></code> key) the two
+give the same bits, so this change alone moves nothing. With that option off, or
+with an <code class="docutils literal notranslate"><span class="pre">unsafe_rbg</span></code> key, it moves every draw of <code class="docutils literal notranslate"><span class="pre">train_autoencoder</span></code>. The trainers
+behind <code class="docutils literal notranslate"><span class="pre">train_ordering_net</span></code>, <code class="docutils literal notranslate"><span class="pre">train_track_net</span></code> and <code class="docutils literal notranslate"><span class="pre">train_ordering_and_track_net</span></code>
+keep <code class="docutils literal notranslate"><span class="pre">jr.split</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">train_autoencoder</span></code> and <code class="docutils literal notranslate"><span class="pre">run_phase</span></code> derive their keys from the base key by
+<code class="docutils literal notranslate"><span class="pre">fold_in</span></code>, where <code class="docutils literal notranslate"><span class="pre">train_autoencoder</span></code> used to split it five ways. The batches of
+phase <code class="docutils literal notranslate"><span class="pre">p</span></code> come from <code class="docutils literal notranslate"><span class="pre">jr.fold_in(key,</span> <span class="pre">p)</span></code>; the key that each phase’s optimizer
+carries from batch to batch, which the loss noise comes from, from
+<code class="docutils literal notranslate"><span class="pre">jr.split(jr.fold_in(key,</span> <span class="pre">21),</span> <span class="pre">3)[p]</span></code>; the density weights, the encoder’s
+membership and the running mean from <code class="docutils literal notranslate"><span class="pre">jr.fold_in(key,</span> <span class="pre">10)</span></code>, <code class="docutils literal notranslate"><span class="pre">11</span></code> and <code class="docutils literal notranslate"><span class="pre">12</span></code>; and the
+width net from <code class="docutils literal notranslate"><span class="pre">jr.fold_in(key,</span> <span class="pre">20)</span></code>. That moves the batches, the random negatives
+of the encoder and the noise of the loss in all three phases, and so also
+<code class="docutils literal notranslate"><span class="pre">fit_track</span></code> and <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code>, which call it.</p></li>
+<li><p>A fix to partial orderings (#317, since v0.4.0): the decoder’s training mask and
+the bounds the ordering net draws its negatives from now use the visited slots.
+It moves <code class="docutils literal notranslate"><span class="pre">train_ordering_net</span></code>, <code class="docutils literal notranslate"><span class="pre">train_autoencoder</span></code> and <code class="docutils literal notranslate"><span class="pre">fit_track</span></code> for an
+<code class="docutils literal notranslate"><span class="pre">OrderingResult</span></code> with skipped (<code class="docutils literal notranslate"><span class="pre">-1</span></code>) slots that are not in tracer order.</p></li>
+</ol>
+<p>The velocity term of the joint phase, described above, also changes the numbers of the
+joint phase.</p>
+<p>The membership background density is now fixed at <code class="docutils literal notranslate"><span class="pre">init_train_state</span></code> as a 0-d array in
+the dtype of the data. If you set <code class="docutils literal notranslate"><span class="pre">background_density</span></code> to a Python float, with 64-bit
+mode on and float32 data, v0.4 took its logarithm in float64, so the logarithm now
+differs by float32 rounding. The default, which computes the density from the data,
+does not change.</p>
+<p>To compare v0.4 and v0.5, fit with several keys and compare the spread of a quantity
+you care about, such as the median distance of the members to the track. Do not
+compare single runs.</p>
+</section>
+<section id="which-error-comes-first">
+<h3>Which error comes first<a class="headerlink" href="#which-error-comes-first" title="Link to this heading">#</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">train_autoencoder</span></code> raises the same error types as v0.4 for bad input, and the same
+messages with two exceptions: a negative epoch count is a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> with the
+message of <code class="docutils literal notranslate"><span class="pre">Plan</span></code>, and a <code class="docutils literal notranslate"><span class="pre">key</span></code> that is not a JAX key (<code class="docutils literal notranslate"><span class="pre">None</span></code>, say) is still a
+<code class="docutils literal notranslate"><span class="pre">TypeError</span></code>, now with the message of <code class="docutils literal notranslate"><span class="pre">jax.random.wrap_key_data</span></code>. The coupling warning
+and the check of the key order of <code class="docutils literal notranslate"><span class="pre">physical_scales</span></code> now run in <code class="docutils literal notranslate"><span class="pre">init_train_state</span></code>,
+after the checks of <code class="docutils literal notranslate"><span class="pre">position_errors</span></code> and <code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code>. If two inputs are
+bad at once, for example a mis-ordered velocity key and a <code class="docutils literal notranslate"><span class="pre">position_errors</span></code> of the
+wrong shape, the error about <code class="docutils literal notranslate"><span class="pre">position_errors</span></code> now comes first, where v0.4 reported
+the key order.</p>
+</section>
+<section id="if-you-subclass-the-trainers">
+<h3>If you subclass the trainers<a class="headerlink" href="#if-you-subclass-the-trainers" title="Link to this heading">#</a></h3>
+<p>When a private trainer in <code class="docutils literal notranslate"><span class="pre">phasecurvefit._src.nn</span></code> runs with an <code class="docutils literal notranslate"><span class="pre">EpochWindow</span></code>, as
+<code class="docutils literal notranslate"><span class="pre">run_phase</span></code> and <code class="docutils literal notranslate"><span class="pre">train_autoencoder</span></code> do, it calls its per-epoch hooks,
+<code class="docutils literal notranslate"><span class="pre">prepare_step_kw</span></code> and <code class="docutils literal notranslate"><span class="pre">prepare_data_args</span></code>, with the extra keyword <code class="docutils literal notranslate"><span class="pre">total_epochs</span></code>.
+A hook that does not take <code class="docutils literal notranslate"><span class="pre">**kw</span></code> raises a <code class="docutils literal notranslate"><span class="pre">TypeError</span></code> there. The one-shot trainers
+(<code class="docutils literal notranslate"><span class="pre">train_ordering_net</span></code>, <code class="docutils literal notranslate"><span class="pre">train_track_net</span></code>, <code class="docutils literal notranslate"><span class="pre">train_ordering_and_track_net</span></code>) pass no
+window, so their hooks are called as before. <code class="docutils literal notranslate"><span class="pre">total_epochs</span></code> is the planned
+length of the whole phase, and the hooks get the global epoch index in <code class="docutils literal notranslate"><span class="pre">epoch_idx</span></code>.</p>
+</section>
+</section>
 </section>
 
 
@@ -833,6 +1100,16 @@ v0.4 on the mock stream above.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#keeping-your-results-close-to-v0-4">Keeping your results close to v0.4</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#numbers-in-other-pages">Numbers in other pages</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#checking-a-stream-you-have-already-fitted">Checking a stream you have already fitted</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#running-the-training-phases-in-pieces">Running the training phases in pieces</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-changed">What changed</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#running-a-phase">Running a phase</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#schedules">Schedules</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#widthnet-sigma-max"><code class="docutils literal notranslate"><span class="pre">WidthNet.sigma_max</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#why-your-numbers-changed">Why your numbers changed</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#which-error-comes-first">Which error comes first</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#if-you-subclass-the-trainers">If you subclass the trainers</a></li>
+</ul>
+</li>
 </ul>
   </nav></div>
 
