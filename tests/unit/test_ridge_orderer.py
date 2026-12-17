@@ -53,6 +53,27 @@ def _angle_span(backbone):
     return float(np.max(ang) - np.min(ang))
 
 
+@pytest.fixture
+def small_caps(monkeypatch):
+    """Patch the subsample caps, with the jit caches cleared around the patch.
+
+    The caps are read while tracing, and jit's cache does not key on module
+    globals: without this, a call compiled earlier with the real caps would
+    make a cap test pass without testing anything.
+    """
+
+    def patch(ridge_cap=None, estimate_cap=None):
+        if ridge_cap is not None:
+            monkeypatch.setattr(ridge, "_N_RIDGE", ridge_cap)
+        if estimate_cap is not None:
+            monkeypatch.setattr(ridge, "_N_ESTIMATE", estimate_cap)
+        jax.clear_caches()
+
+    yield patch
+    monkeypatch.undo()
+    jax.clear_caches()
+
+
 class TestRidgeOrderer:
     """RidgeOrderer finds the centre line of images and point clouds."""
 
@@ -186,14 +207,13 @@ class TestRidgeOrderer:
         assert got is not None
         np.testing.assert_allclose(got[:300], want, rtol=1e-5, atol=1e-6)
 
-    def test_zero_weights_and_padding_across_the_cap(self, monkeypatch):
+    def test_zero_weights_and_padding_across_the_cap(self, small_caps):
         """Zero weights give the same answer whether the bucket is under the cap.
 
         The decision to subsample looks at the padded size, so zero-weight
         samples must be dropped on both sides of it, not only past it.
         """
-        monkeypatch.setattr(ridge, "_N_RIDGE", 100)
-        monkeypatch.setattr(ridge, "_N_ESTIMATE", 60)
+        small_caps(ridge_cap=100, estimate_cap=60)
         key_a, key_r, key_w = jax.random.split(jax.random.key(2), 3)
         ang = jax.random.uniform(key_a, (90,), minval=0.0, maxval=jnp.pi)
         rad = 1.0 + 0.05 * jax.random.normal(key_r, (90,))
@@ -372,13 +392,13 @@ class TestBandwidthEstimate:
         np.testing.assert_array_equal(jnp.sort(sub_w), jnp.sort(w[:7]))
         assert int(jnp.sum(sub_valid)) == 3
 
-    def test_sparse_image_estimate_ignores_empty_pixels(self, monkeypatch):
+    def test_sparse_image_estimate_ignores_empty_pixels(self, small_caps):
         """Past the cap, empty pixels do not fill the subsample and widen h.
 
         A U-shaped stream, 3 px wide, in a mostly empty image. The cap is
         lowered so the image (3600 px) is over it and the stream (285 px) is not.
         """
-        monkeypatch.setattr(ridge, "_N_ESTIMATE", 400)
+        small_caps(estimate_cap=400)
         yy, xx = np.mgrid[0:60, 0:60]
         img = np.zeros((60, 60), np.float32)
         img[10:50, 15:18] = img[10:50, 27:30] = img[10:13, 15:30] = 1
