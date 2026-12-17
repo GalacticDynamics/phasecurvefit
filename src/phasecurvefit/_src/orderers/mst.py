@@ -518,8 +518,14 @@ def _finish_numpy(
     flip: np.bool_,
     workers: int,
     /,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Stage (c) in NumPy (the eager scipy path): projection and ordering."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Stage (c) in NumPy (the eager scipy path): projection and ordering.
+
+    Also returns each tracer's nearest vertex as an index into the *oriented*
+    backbone, the one ``_backbone_chord`` reads its arc length at. It is chosen
+    here, once: a tracer exactly equidistant from two vertices must get the
+    same vertex from the ordering keys and from the chord.
+    """
     P = np.asarray(P, np.float64)  # float32 segment lengths overflow (~1.8e19)
     n = P.shape[0]
     cb = P[full[:blen]]
@@ -529,7 +535,8 @@ def _finish_numpy(
     primary, secondary = _order_keys(s_bb[near], in_comp, flip, n, np)
     order = np.lexsort((secondary, primary)).astype(np.int32)
     idx = np.where(np.arange(n) < in_comp.sum(), order, -1)  # int32 (NumPy 2)
-    return idx, _orient_backbone(full, blen, flip, np)
+    near_oriented = np.where(flip, blen - 1 - near, near).astype(np.int32)
+    return idx, _orient_backbone(full, blen, flip, np), near_oriented
 
 
 def _finish_jax(
@@ -540,12 +547,15 @@ def _finish_jax(
     flip: jax.Array,
     neighbors: AbstractNeighborSearch,
     /,
-) -> tuple[jax.Array, jax.Array]:
+) -> tuple[jax.Array, jax.Array, jax.Array]:
     """Stage (c) in JAX: arc-length projection onto the backbone, then ordering.
 
-    The padded backbone tail repeats the last real vertex: a tie with it goes
-    to the real one (lower index), and either way the tail's arc length equals
-    the last vertex's, so the k=1 query needs no masking.
+    The padded backbone tail repeats the last real vertex, so a nearest vertex in
+    the tail has the same arc length as the real one; it is clamped to the real
+    one. Also returns each tracer's nearest vertex as an index into the
+    *oriented* backbone, which ``_backbone_chord`` reads its arc length at: it
+    is chosen here, once, so a tracer exactly equidistant from two vertices gets
+    the same vertex from the ordering keys and from the chord.
     """
     n = P.shape[0]
     cb = P[full]
@@ -558,17 +568,23 @@ def _finish_jax(
     primary, secondary = _order_keys(s_bb[near], in_comp, flip, n, jnp)
     order = jnp.lexsort((secondary, primary)).astype(jnp.int32)
     idx = jnp.where(jnp.arange(n) < in_comp.sum(), order, -1)
-    return idx, _orient_backbone(full, blen, flip, jnp)
+    near = jnp.minimum(near, blen - 1)
+    near_oriented = jnp.where(flip, blen - 1 - near, near).astype(jnp.int32)
+    return idx, _orient_backbone(full, blen, flip, jnp), near_oriented
 
 
 def _backbone_chord(
     P: jax.Array,
     cb: jax.Array,
     idx_full: jax.Array,
-    neighbors: AbstractNeighborSearch,
+    near: jax.Array,
     /,
 ) -> jax.Array:
     """Arc length along the backbone at each tracer's nearest vertex, in input order.
+
+    ``near`` is each tracer's nearest vertex on ``cb``, the one stage (c) chose
+    for the ordering keys (see ``_finish_jax``): taking it from there keeps the
+    chord monotone in visit order when a tracer is equidistant from two vertices.
 
     This is the coordinate the MST orders by, measured along the oriented
     backbone ``cb`` (padded by repeating its last vertex, which adds no
@@ -584,9 +600,6 @@ def _backbone_chord(
     seg = jnp.where(sq > 0, jnp.sqrt(jnp.where(sq > 0, sq, 1.0)), 0.0)
     s_bb = jnp.concat([jnp.zeros(1, cb.dtype), jnp.cumsum(seg)])
     # The nearest vertex is a discrete choice; length flows through ``cb``.
-    near = neighbors.knn(
-        jax.lax.stop_gradient(cb), 1, queries=jax.lax.stop_gradient(P)
-    )[0][:, 0]
     slot = jnp.where(idx_full >= 0, idx_full, n)
     visited = jnp.zeros(n, dtype=bool).at[slot].set(True, mode="drop")
     return jnp.where(visited, s_bb[near], jnp.nan)
@@ -751,7 +764,7 @@ def _graph_and_order(
     *,
     orderer: "MSTOrderer",
     traced: bool,
-) -> tuple[Array, Array, Array]:
+) -> tuple[Array, Array, Array, Array]:
     """Stages (b)-(c) for the host SciPy backend: NumPy graph, NumPy ordering.
 
     Eager only. Checks ``traced`` (P *or* V) rather than relying on
@@ -764,8 +777,8 @@ def _graph_and_order(
     workers = neighbors.workers
     opts = {key: getattr(orderer, key) for key in _HOST_OPTIONS}
     full, blen, in_comp, flip = _host_graph(Pn, Vn, *knn, **opts, workers=workers)
-    idx, bb = _finish_numpy(Pn, full, blen, in_comp, flip, workers)
-    return jnp.asarray(idx), jnp.asarray(bb), jnp.asarray(blen)
+    idx, bb, near = _finish_numpy(Pn, full, blen, in_comp, flip, workers)
+    return jnp.asarray(idx), jnp.asarray(bb), jnp.asarray(blen), jnp.asarray(near)
 
 
 @plum.dispatch
@@ -780,7 +793,7 @@ def _graph_and_order(
     *,
     orderer: "MSTOrderer",
     traced: bool,
-) -> tuple[Array, Array, Array]:
+) -> tuple[Array, Array, Array, Array]:
     """Stages (b)-(c) for a JAX backend: pure-JAX graph, JAX ordering. Traceable.
 
     No host callback: the graph stage is ``_jax_graph``, padded to a size
@@ -853,8 +866,8 @@ def _graph_and_order(
             if orderer.on_disconnected == "raise":
                 raise ValueError(msg)
             warnings.warn(msg, skip_file_prefixes=_NOT_CALLER)
-    idx_full, backbone_idx = _finish_jax(P, full, blen, in_comp, flip, neighbors)
-    return idx_full, backbone_idx, blen
+    idx_full, backbone_idx, near = _finish_jax(P, full, blen, in_comp, flip, neighbors)
+    return idx_full, backbone_idx, blen, near
 
 
 class MSTOrderer(AbstractOrderer):
@@ -1157,7 +1170,7 @@ class MSTOrderer(AbstractOrderer):
             if self._splits_directionless:
                 nbr_dir, leaf = _directed_knn(P_s, V_s, k_eff, neighbors)
             # The graph and ordering stages depend on the backend: dispatched.
-            idx_full, backbone_idx, backbone_len = _graph_and_order(
+            idx_full, backbone_idx, backbone_len, near = _graph_and_order(
                 neighbors, P_s, V_s, nbr, nbr_dir, leaf, orderer=self, traced=traced
             )
 
@@ -1174,7 +1187,7 @@ class MSTOrderer(AbstractOrderer):
             chord=(
                 chord_along_ordering(qs, idx_full)
                 if n < 2
-                else _backbone_chord(P, backbone_full, idx_full, neighbors)
+                else _backbone_chord(P, backbone_full, idx_full, near)
             ),
             weights=weights,
             position_errors=position_errors,
