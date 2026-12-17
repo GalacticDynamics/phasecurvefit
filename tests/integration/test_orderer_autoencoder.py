@@ -25,7 +25,7 @@ class TestMSTAutoencoderIntegration:
     def test_mst_result_feeds_autoencoder(self, sine_arc):
         """MST result feeds autoencoder."""
         pos, vel, _ = sine_arc(80, amp=2.0, shuffle=False)
-        mst = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0).order(pos, vel)
+        mst = pcf.order(pos, vel, pcf.orderers.MSTOrderer(k=8, jump_cap=2.0))
         result = _train(mst, plan=pcf.nn.Plan(encoder=5, joint=5))
         assert result is not None
         assert result.gamma.shape == (len(pos["x"]),)
@@ -34,7 +34,7 @@ class TestMSTAutoencoderIntegration:
     def test_encoder_gamma_monotone_in_arclength(self, sine_arc):
         """Encoder gamma monotone in arclength."""
         pos, vel, _ = sine_arc(80, amp=2.0, shuffle=False)
-        mst = pcf.orderers.MSTOrderer(k=8, jump_cap=2.0).order(pos, vel)
+        mst = pcf.order(pos, vel, pcf.orderers.MSTOrderer(k=8, jump_cap=2.0))
         result = _train(mst, plan=pcf.nn.Plan(encoder=200, joint=200))
         gamma_in_order = np.asarray(result.gamma)[np.asarray(mst.ordering)]
         rho = np.corrcoef(np.arange(gamma_in_order.size), gamma_in_order)[0, 1]
@@ -51,13 +51,17 @@ class TestMSTAutoencoderIntegration:
         P = np.stack([np.asarray(pos["x"]), np.asarray(pos["y"])], axis=1)
         tree = cKDTree(P)
         med = float(np.median(tree.query(P, k=2)[0][:, 1]))
-        mst = pcf.orderers.MSTOrderer(
-            k=16,
-            jump_cap=8.0 * med,
-            sever_cos_threshold=0.9,
-            orient_by_velocity=True,
-            on_disconnected="largest",
-        ).order(pos, vel)
+        mst = pcf.order(
+            pos,
+            vel,
+            pcf.orderers.MSTOrderer(
+                k=16,
+                jump_cap=8.0 * med,
+                sever_cos_threshold=0.9,
+                orient_by_velocity=True,
+                on_disconnected="largest",
+            ),
+        )
 
         decoder = pcf.nn.FourierTrackNet(
             out_size=2, n_frequencies=10, width_size=128, depth=3, key=jr.key(1)

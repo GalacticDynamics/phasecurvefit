@@ -1,4 +1,4 @@
-"""Tests for ChainOrderer and the ``init=`` ordering contract."""
+"""Tests for ChainOrderer and the ``prior=`` ordering contract."""
 
 import jax
 import jax.numpy as jnp
@@ -21,7 +21,7 @@ def test_chain_of_two_runs():
     chain = pcf.orderers.ChainOrderer(
         pcf.orderers.LocalFlowOrderer(), pcf.orderers.LocalFlowOrderer()
     )
-    result = chain.order(pos, vel)
+    result = pcf.order(pos, vel, chain)
     assert int(result.n_visited) == 20
 
 
@@ -58,16 +58,26 @@ def test_three_stage_chain_orders():
     assert int(result.n_visited) == 20
 
 
-def test_init_is_threaded_to_stages():
+def test_prior_is_threaded_to_stages():
     pos, vel = _line()
     seen = []
+    walk = pcf.orderers.LocalFlowOrderer()
 
     class Recorder(pcf.orderers.AbstractOrderer):
-        def order(self, positions, velocities, *, metadata=None, init=None):  # type: ignore[override]  # noqa: ARG002  # a test double; takes only what it records
-            seen.append(init)
-            return pcf.orderers.LocalFlowOrderer().order(positions, velocities)
+        def _init(self, key, q, p, prior, weights, /):
+            seen.append(prior)
+            return walk._init(key, q, p, None, weights)
 
-    pcf.orderers.ChainOrderer(Recorder(), Recorder()).order(pos, vel)
+        def num_steps(self, n_obs, /):
+            return walk.num_steps(n_obs)
+
+        def _run(self, state, q, p, num_steps, weights, /):
+            return walk._run(state, q, p, num_steps, weights)
+
+        def _project(self, state, q, p, prior, weights, /):
+            return walk._project(state, q, p, prior, weights)
+
+    pcf.order(pos, vel, pcf.orderers.ChainOrderer(Recorder(), Recorder()))
     assert seen[0] is None
     assert isinstance(seen[1], pcf.orderers.OrderingResult)
 
@@ -77,43 +87,14 @@ def test_empty_chain_raises():
         pcf.orderers.ChainOrderer()
 
 
-def test_existing_orderers_accept_and_ignore_init():
+def test_existing_orderers_accept_and_ignore_prior():
     pos, vel = _line()
-    prior = pcf.orderers.LocalFlowOrderer().order(pos, vel)
-    plain = pcf.orderers.MSTOrderer(k=5, jump_cap=3.0).order(pos, vel)
-    with_init = pcf.orderers.MSTOrderer(k=5, jump_cap=3.0).order(pos, vel, init=prior)
+    prior = pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer())
+    plain = pcf.order(pos, vel, pcf.orderers.MSTOrderer(k=5, jump_cap=3.0))
+    with_init = pcf.order(
+        pos, vel, pcf.orderers.MSTOrderer(k=5, jump_cap=3.0), prior=prior
+    )
     assert jnp.array_equal(plain.indices, with_init.indices)
-
-
-class _LegacyOrderer(pcf.orderers.AbstractOrderer):
-    """An orderer written against v0.3.1's contract, with no ``init`` parameter.
-
-    ``init`` was added to ``AbstractOrderer.order`` after v0.3.1, so third-party
-    orderers released against that API do not accept it. They must keep working
-    where no prior result exists to forward.
-    """
-
-    def order(self, positions, velocities, *, metadata=None):  # type: ignore[override]  # noqa: ARG002  # deliberately the older signature
-        return pcf.orderers.LocalFlowOrderer().order(positions, velocities)
-
-
-def test_legacy_orderer_without_init_still_works_via_the_facade():
-    pos, vel = _line()
-    assert int(pcf.order(pos, vel, _LegacyOrderer()).n_visited) == 20
-
-
-def test_legacy_orderer_works_as_the_head_of_a_chain():
-    pos, vel = _line()
-    chain = _LegacyOrderer() | pcf.orderers.MSTOrderer(k=5, jump_cap=3.0)
-    assert int(pcf.order(pos, vel, chain).n_visited) == 20
-
-
-def test_legacy_orderer_fails_clearly_when_asked_to_refine():
-    """It cannot consume a prior result, so chaining it second must not be silent."""
-    pos, vel = _line()
-    chain = pcf.orderers.LocalFlowOrderer() | _LegacyOrderer()
-    with pytest.raises(TypeError, match="init"):
-        pcf.order(pos, vel, chain)
 
 
 def _rho(result, truth):
@@ -130,8 +111,8 @@ class TestLocalFlowStartFromInit:
         walk = pcf.orderers.LocalFlowOrderer(direction="forward")
         mst = pcf.orderers.MSTOrderer(k=10, jump_cap=3.0, on_disconnected="largest")
 
-        alone = _rho(walk.order(pos, vel), truth)
-        chained = _rho((mst | walk).order(pos, vel), truth)
+        alone = _rho(pcf.order(pos, vel, walk), truth)
+        chained = _rho(pcf.order(pos, vel, mst | walk), truth)
 
         assert alone < 0.9, "fixture no longer exercises a bad default start"
         assert chained > 0.99
@@ -140,9 +121,11 @@ class TestLocalFlowStartFromInit:
     def test_start_idx_is_taken_from_the_prior_orderings_first_point(self, arc):
         """``init`` supplies the index; MST orders tip-to-tip so it is an end."""
         pos, vel, _ = arc(400, scatter=0.03, unit_velocity=True, seed=3)
-        prior = pcf.orderers.MSTOrderer(
-            k=10, jump_cap=3.0, on_disconnected="largest"
-        ).order(pos, vel)
+        prior = pcf.order(
+            pos,
+            vel,
+            pcf.orderers.MSTOrderer(k=10, jump_cap=3.0, on_disconnected="largest"),
+        )
         resolved = _resolve_start_idx(None, prior)
         assert resolved == int(np.asarray(prior.ordering)[0])
 
@@ -174,17 +157,13 @@ class TestLocalFlowStartFromInit:
         assert _resolve_start_idx(start_idx, init) == expected
 
 
-def test_order_facade_forwards_init(arc):
-    """``pcf.order`` accepts ``init`` and passes it to the orderer.
-
-    The facade has two branches -- with and without ``init`` -- because an
-    orderer predating the parameter cannot be handed it at all.
-    """
+def test_order_facade_forwards_prior(arc):
+    """``pcf.order`` accepts ``prior`` and passes it to the orderer."""
     pos, vel, _ = arc(n=120, scatter=0.03, unit_velocity=True, seed=3)
-    prior = pcf.orderers.MSTOrderer(k=8, jump_cap=3.0, on_disconnected="largest").order(
-        pos, vel
+    prior = pcf.order(
+        pos, vel, pcf.orderers.MSTOrderer(k=8, jump_cap=3.0, on_disconnected="largest")
     )
-    chained = pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer(), init=prior)
+    chained = pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer(), prior=prior)
     assert int(np.asarray(chained.ordering)[0]) == int(np.asarray(prior.ordering)[0])
 
     # ... and without it, the walk falls back to its own default.
@@ -193,20 +172,21 @@ def test_order_facade_forwards_init(arc):
 
 
 class TestChainUnderJaxTransforms:
-    """A chain must survive `jit`, `grad` and `vmap`.
+    """A chain must survive `jit`, `grad` and `vmap` over the data.
 
-    `start_idx` resolved from `init` is the risk: the prior stage's indices are
+    `start_idx` resolved from `prior` is the risk: the prior stage's indices are
     traced under a transform, so concretizing the index would make a chain
-    unjittable while a single orderer stayed fine.
+    unjittable while a single orderer stayed fine. The chain's stages are
+    static, so the transforms go over the data, not the hyperparameters.
     """
 
     @staticmethod
-    def _loss(metric_scale):
-        pos = {"x": jnp.array([0.0, 1.0, 2.0, 3.0]), "y": jnp.zeros(4)}
+    def _loss(scale):
+        pos = {"x": scale * jnp.array([0.0, 1.0, 2.0, 3.0]), "y": jnp.zeros(4)}
         vel = {"x": jnp.ones(4), "y": jnp.zeros(4)}
         chain = pcf.orderers.LocalFlowOrderer(
-            start_idx=0, metric_scale=metric_scale
-        ) | pcf.orderers.LocalFlowOrderer(metric_scale=metric_scale)
+            start_idx=0, metric_scale=1.0
+        ) | pcf.orderers.LocalFlowOrderer(metric_scale=1.0)
         return jnp.sum(pcf.order(pos, vel, chain).indices.astype(jnp.float32))
 
     def test_jit(self):
@@ -220,7 +200,7 @@ class TestChainUnderJaxTransforms:
         assert float(jax.grad(self._loss)(1.0)) == 0.0
 
     def test_vmap(self):
-        """A chain maps over a batched hyperparameter."""
+        """A chain maps over batched data."""
         out = jax.vmap(self._loss)(jnp.array([1.0, 2.0]))
         assert out.shape == (2,)
 
