@@ -104,3 +104,34 @@ def test_metric_scale_constant_built_inside_jit(scale):
 
     with pytest.raises(ValueError, match="metric_scale must be non-negative"):
         bad(1.0)
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda s: pcf.orderers.SOMOrderer(metric=_FULL, metric_scale=s),
+        lambda s: pcf.orderers.LocalFlowOrderer(metric_scale=s),
+    ],
+    ids=["som", "localflow"],
+)
+def test_nan_and_non_scalar_metric_scale_rejected(make):
+    """NaN would make every distance NaN; an array is not a single scale."""
+    with pytest.raises(ValueError, match="metric_scale must be non-negative"):
+        make(float("nan"))
+    with pytest.raises(ValueError, match="metric_scale must be a scalar"):
+        make(jnp.array([1.0, 2.0]))
+    with pytest.raises(ValueError, match="metric_scale must be a scalar"):
+        make(jnp.array([-1.0, 2.0]))
+
+
+def test_som_fit_integer_data():
+    """The public ``som.fit`` takes integer data too, not only the orderer."""
+    n = 30
+    q = {"x": jnp.arange(n), "y": jnp.arange(n) % 3}
+    p = {"x": jnp.ones(n, int), "y": jnp.ones(n, int)}
+    pq, pp = pcf.som.init_prototypes(q, p, n_prototypes=5)
+    result = pcf.som.fit(
+        pq, pp, q, p, metric=pcf.metrics.SpatialDistanceMetric(), n_epochs=3
+    )
+    assert jnp.issubdtype(result.prototype_positions["x"].dtype, jnp.floating)
+    assert bool(jnp.all(jnp.isfinite(result.prototype_positions["x"])))

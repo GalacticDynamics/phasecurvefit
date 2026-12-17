@@ -80,15 +80,27 @@ def check_direction(direction: object, /) -> None:
         raise ValueError(msg)
 
 
-def check_metric_scale(metric_scale: object, /) -> None:
-    """Raise ``ValueError`` on a negative ``metric_scale`` (zero is allowed).
+def check_metric_scale(metric_scale: Any, /) -> None:
+    """Raise ``ValueError`` unless ``metric_scale`` is a non-negative scalar.
 
     The scale converts a velocity term into position units, so a negative one
-    flips that term's sign. Zero is the documented position-only limit. A
-    ``Quantity`` is checked by its value, and a scale with no value yet (an
-    abstract ``jit`` tracer) is left alone: concretising it would fail, and
-    ``None`` means "unset".
+    flips that term's sign, and NaN would turn every distance into NaN. Zero is
+    the documented position-only limit. A ``Quantity`` is checked by its value.
+    ``None`` means "unset". The sign is only checked when the value is known
+    here: a scale with no value yet (an abstract ``jit`` tracer, or one mapped by
+    ``vmap``) is left alone, since concretising it would fail. The shape is
+    static, so it is always checked.
     """
+    if metric_scale is None:
+        return
+    if jnp.ndim(metric_scale) != 0:
+        msg = (
+            f"metric_scale must be a scalar; got shape "
+            f"{jnp.shape(metric_scale)}. It is one time converting "
+            f"velocity differences into position units, not a per-"
+            f"observation array."
+        )
+        raise ValueError(msg)
     value = getattr(metric_scale, "value", metric_scale)
     if isinstance(value, jax.core.Tracer):
         value = value.to_concrete_value()  # type: ignore[no-untyped-call]  # untyped jax internal
@@ -97,7 +109,7 @@ def check_metric_scale(metric_scale: object, /) -> None:
     # NumPy, not ``jnp``: inside a trace a ``jnp`` comparison stages an op and
     # returns a tracer even when its operand is a plain constant, and ``if`` on
     # that fails on older JAX.
-    if np.any(np.asarray(value) < 0):
+    if not np.all(np.asarray(value) >= 0):
         msg = f"metric_scale must be non-negative, got {metric_scale!r}."
         raise ValueError(msg)
 

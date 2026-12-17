@@ -319,18 +319,6 @@ class SOMOrderer(AbstractOrderer):
                 f"None, got {type(self.outlier_mixture).__name__}."
             )
             raise TypeError(msg)
-        if self.metric_scale is not None and jnp.ndim(self.metric_scale) != 0:
-            # Shape is static even for a tracer, so this is safe to check when
-            # the orderer is built inside a transform. Without it a non-scalar
-            # reaches the truthiness test below and raises NumPy's generic
-            # "truth value of an array ... is ambiguous", naming nothing.
-            msg = (
-                f"metric_scale must be a scalar; got shape "
-                f"{jnp.shape(self.metric_scale)}. It is one time converting "
-                f"velocity differences into position units, not a per-"
-                f"observation array."
-            )
-            raise ValueError(msg)
         # ``isinstance`` first: it is static, so naming a velocity-aware
         # metric explicitly skips the scale comparison below entirely and the
         # orderer stays buildable under ``jit`` with a traced scale.
