@@ -60,7 +60,6 @@ if "google.colab" in sys.modules:
 ```
 
 ```{code-cell} ipython3
-import dataclasses
 import pathlib
 
 import galax.coordinates as gc
@@ -297,7 +296,7 @@ Before either sees the data, a `StandardScalerNormalizer` rescales each coordina
 to zero mean and unit variance, so that positions in kpc and velocities in
 kpc/Myr carry comparable weight. Results are converted back to physical units.
 
-`train_autoencoder` trains in three phases, each with its own objective:
+A `TrackTrainer` trains it in three phases, each with its own objective:
 
 | Phase | Default epochs | Trains | Objective |
 |---|---|---|---|
@@ -306,20 +305,28 @@ kpc/Myr carry comparable weight. Results are converted back to physical units.
 | 3. joint | 200 | both | put every member star close to the track at its own $\gamma$, *and* align the track's direction with the stars' velocities |
 
 In phase 3 the weight on velocity alignment, $\lambda_p$, ramps linearly from 0.1
-to 0.5. We keep the `TrainingConfig` in a variable so we can refer to the phase lengths
-when reading the loss curve.
+to 0.5. The epochs of each phase are a `Plan`, which we keep in a variable so we can
+refer to the phase lengths when reading the loss curve.
+
+`trainer.init` builds the autoencoder, with the normalizer, and returns a training
+state. `trainer.prepare` packs the data. We run phases 1 and 2 first and keep that
+state, `state_12`, to look at it later, and then run what is left of the plan. A
+run in pieces gives the same model as one run.
 
 ```{code-cell} ipython3
-key, model_key, train_key = jr.split(key, 3)
-normalizer = pcf.nn.StandardScalerNormalizer(qs, ps)
-model = pcf.nn.PathAutoencoder.make(
-    normalizer, gamma_range=walkresult.gamma_range, key=model_key
-)
+key, train_key = jr.split(key)
+trainer = pcf.nn.TrackTrainer()
+plan = pcf.nn.Plan()  # the defaults, kept for reference below
 
-train_config = pcf.nn.TrainingConfig()  # the defaults, kept for reference below
-result, opt_states, losses = pcf.nn.train_autoencoder(
-    model, walkresult, config=train_config, key=train_key
+state = trainer.init(train_key, qs, ps, walkresult, plan=plan)
+data = trainer.prepare(qs, ps, walkresult)
+state_12, info_12 = trainer.run(
+    state, data, num_epochs={"encoder": plan.encoder, "decoder": plan.decoder}
 )
+state, info_3 = trainer.run(state_12, data)
+
+result = trainer.result(state, qs, ps, walkresult)
+losses = jnp.concat([info_12.loss, info_3.loss])
 ```
 
 ## Reading the loss curve
@@ -328,9 +335,9 @@ result, opt_states, losses = pcf.nn.train_autoencoder(
 the phases so the curve can be read correctly.
 
 ```{code-cell} ipython3
-end_1 = train_config.n_epochs_encoder
-end_2 = end_1 + train_config.n_epochs_decoder
-end_3 = end_2 + train_config.n_epochs_both
+end_1 = plan.encoder
+end_2 = end_1 + plan.decoder
+end_3 = end_2 + plan.joint
 
 fig, ax = plt.subplots(figsize=(10, 5))
 phases = [
@@ -378,7 +385,7 @@ compared within a phase**, never across a boundary:
   on the seed and the data.
 
 **Which weights does the final model use?** Those from the last epoch of the last
-phase, marked by the arrow. `train_autoencoder` does not keep a "best loss"
+phase, marked by the arrow. The trainer does not keep a "best loss"
 checkpoint, and picking the lowest point on this curve would be misleading: the
 lowest values are in phase 1, before the decoder has been trained at all.
 
@@ -391,9 +398,8 @@ we check next.
 
 A measure that does not change between phases: how far each star lies from the
 decoded track. We compute it for the final model and for the model as it stood at
-the end of phase 2. Re-running training with `n_epochs_both=0` and the same keys
-reproduces phases 1 and 2 exactly, so that second model is the same one the curve
-above passes through at epoch 900.
+the end of phase 2, which is `state_12` from the training above. It is the model the
+curve passes through at epoch 900.
 
 ```{code-cell} ipython3
 def distance_to_track(result):
@@ -406,10 +412,7 @@ def distance_to_track(result):
 
 
 # The same training, stopped after phase 2.
-config_12 = dataclasses.replace(train_config, n_epochs_both=0, show_pbar=False)
-result_12, _, _ = pcf.nn.train_autoencoder(
-    model, walkresult, config=config_12, key=train_key
-)
+result_12 = trainer.result(state_12, qs, ps, walkresult)
 
 print(f"{'model':<24}{'median [kpc]':>14}{'90th pct [kpc]':>16}")
 for name, res in [("after phase 2", result_12), ("final (after phase 3)", result)]:
@@ -422,8 +425,8 @@ curve seemed to say otherwise. Phase 3 is where most of the improvement happens:
 phase 2 only fits the track to the few hundred stars the walk ordered, while
 phase 3 fits it to every star the encoder considers a member.
 
-If on your data phase 3 makes the track worse by this kind of measure, set
-`n_epochs_both=0` to stop after phase 2. The
+If on your data phase 3 makes the track worse by this kind of measure, use
+`Plan(joint=0)` to stop after phase 2. The
 [epitrochoid MST tutorial](epitrochoid_mst.md) does this for a curve where the
 joint phase does not help.
 
@@ -433,12 +436,12 @@ joint phase does not help.
 
 Finally, we colour every star by the $\gamma$ the encoder assigns it and draw the
 mean track. Stars whose membership probability $p$ falls below the training
-threshold (`train_config.member_threshold`, 0.5 by default) are circled in cyan:
+threshold (`trainer.member_threshold`, 0.5 by default) are circled in cyan:
 the encoder does not consider them part of the stream.
 
 ```{code-cell} ipython3
 all_gamma, all_probs = result.model.encode(walkresult.positions, walkresult.velocities)
-rejected = all_probs < train_config.member_threshold
+rejected = all_probs < trainer.member_threshold
 track = result(jnp.linspace(*result.track_range, 1_000))
 
 fig, ax = plt.subplots(figsize=(12, 10))
@@ -504,7 +507,7 @@ rejection, see the [outlier rejection tutorial](outlier_rejection.md).
 - The loss curve concatenates **three different objectives**. Compare values only
   within a phase, and judge the finished model with a fixed measure such as the
   distance from stars to the track.
-- The returned model uses the **final-epoch weights**. Set `n_epochs_both=0` if the
+- The returned model uses the **final-epoch weights**. Use `Plan(joint=0)` if the
   joint phase does not help on your data.
 
 **Next:** the [running-mean tutorial](stream_runningmean.md) trades accuracy for

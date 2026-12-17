@@ -37,12 +37,15 @@ def _two_lines(n: int = 100):
     return pos, vel
 
 
-def _model(pos, vel, result):
-    return pcf.nn.PathAutoencoder.make(
-        normalizer=pcf.nn.StandardScalerNormalizer(pos, vel),
-        gamma_range=result.gamma_range,
-        key=jr.key(0),
-    )
+def _train(pos, vel, result, trainer, plan, /, *, key=None, **prepare_kw):
+    """Train with ``trainer`` on ``result``; return the fit and the losses.
+
+    ``prepare_kw`` (e.g. ``position_errors``) go to `TrackTrainer.prepare`.
+    """
+    key = jr.key(1) if key is None else key
+    state = trainer.init(key, pos, vel, result, plan=plan)
+    state, info = trainer.run(state, trainer.prepare(pos, vel, result, **prepare_kw))
+    return trainer.result(state, pos, vel, result), info.loss
 
 
 @pytest.fixture
@@ -58,9 +61,10 @@ def err():
 
 
 @pytest.fixture
-def cfg(fast_config):
-    """Build a short training schedule."""
-    return fast_config(n_epochs_encoder=5, n_epochs_decoder=5, n_epochs_both=5)
+def cfg(fast_training):
+    """Build a short training schedule, as ``fit_track``'s keywords."""
+    trainer, plan = fast_training(encoder=5, decoder=5, joint=5)
+    return {"trainer": trainer, "plan": plan}
 
 
 _ORDERERS = {
@@ -240,20 +244,15 @@ class TestTransformErrors:
 # End to end
 
 
-def _joint_config(**kw):
-    return pcf.nn.TrainingConfig(
-        n_epochs_encoder=400,
-        n_epochs_decoder=300,
-        n_epochs_both=300,
-        batch_size=200,
-        show_pbar=False,
-        freeze_encoder_final_training=True,
-        **kw,
-    )
+_JOINT_PLAN = pcf.nn.Plan(encoder=400, decoder=300, joint=300)
+
+
+def _joint_trainer(**kw):
+    return pcf.nn.TrackTrainer(batch_size=200, freeze_encoder=True, **kw)
 
 
 class TestTrainAutoencoderErrors:
-    """train_autoencoder takes position_errors."""
+    """TrackTrainer takes position_errors."""
 
     def test_weighted_centre_line(self):
         """Without the mixture the track follows the inverse-variance centre."""
@@ -263,12 +262,8 @@ class TestTrainAutoencoderErrors:
             "x": jnp.full(200, 0.1),
             "y": jnp.concat([jnp.full(100, 0.1), jnp.full(100, 0.4)]),
         }
-        ae, _, losses = pcf.nn.train_autoencoder(
-            _model(pos, vel, result),
-            result,
-            config=_joint_config(),
-            position_errors=err,
-            key=jr.key(1),
+        ae, losses = _train(
+            pos, vel, result, _joint_trainer(), _JOINT_PLAN, position_errors=err
         )
         assert bool(jnp.all(jnp.isfinite(losses)))
         y = ae(jnp.linspace(-0.8, 0.8, 9))["y"]
@@ -280,10 +275,9 @@ class TestTrainAutoencoderErrors:
         result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel)
         std = pcf.nn.StandardScalerNormalizer(pos, vel).q_std
         err = {"x": jnp.full(200, 0.3 * std[0]), "y": jnp.full(200, 0.3 * std[1])}
-        kw = {"config": _joint_config(), "key": jr.key(1)}
-        a, _, la = pcf.nn.train_autoencoder(_model(pos, vel, result), result, **kw)
-        b, _, lb = pcf.nn.train_autoencoder(
-            _model(pos, vel, result), result, position_errors=err, **kw
+        a, la = _train(pos, vel, result, _joint_trainer(), _JOINT_PLAN)
+        b, lb = _train(
+            pos, vel, result, _joint_trainer(), _JOINT_PLAN, position_errors=err
         )
         np.testing.assert_allclose(lb, la, rtol=1e-4)
         g = jnp.linspace(-0.8, 0.8, 9)
@@ -300,19 +294,15 @@ class TestTrainAutoencoderErrors:
         vel = {"x": jnp.ones(n), "y": jnp.zeros(n)}
         err = {"x": jnp.full(n, 1e-3), "y": jnp.full(n, 0.28)}
         result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel)
-        cfg = _joint_config(
+        trainer = _joint_trainer(
             membership=pcf.nn.MixtureMembershipConfig(
                 sigma_ceiling=(4.0, 2.0), sigma_init=1.0, background_density=1e-6
             )
         )
         widths = []
         for errors in (None, err):
-            ae, _, losses = pcf.nn.train_autoencoder(
-                _model(pos, vel, result),
-                result,
-                config=cfg,
-                position_errors=errors,
-                key=jr.key(1),
+            ae, losses = _train(
+                pos, vel, result, trainer, _JOINT_PLAN, position_errors=errors
             )
             assert bool(jnp.all(jnp.isfinite(losses)))
             g = jnp.linspace(-0.5, 0.5, 11)
@@ -336,13 +326,7 @@ class TestTrainAutoencoderErrors:
         pos, vel = _two_lines()
         result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel)
         with pytest.raises((ValueError, TypeError), match=match):
-            pcf.nn.train_autoencoder(
-                _model(pos, vel, result),
-                result,
-                config=_joint_config(),
-                position_errors=errors,
-                key=jr.key(1),
-            )
+            _joint_trainer().prepare(pos, vel, result, position_errors=errors)
 
 
 class TestResolvePositionErrors:
@@ -383,14 +367,12 @@ class TestPosteriorMembership:
         """With errors the posterior uses the width sqrt(sigma^2 + e^2)."""
         pos, vel = _two_lines()
         result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel)
-        cfg = _joint_config(
+        trainer = _joint_trainer(
             membership=pcf.nn.MixtureMembershipConfig(
                 sigma_ceiling=(4.0, 1.0), sigma_init=0.3
             )
         )
-        ae, _, _ = pcf.nn.train_autoencoder(
-            _model(pos, vel, result), result, config=cfg, key=jr.key(1)
-        )
+        ae, _ = _train(pos, vel, result, trainer, _JOINT_PLAN)
         qs, ps = ae.model.normalizer.transform(pos, vel)
         ws = jnp.concat([qs, ps], axis=1)
         none = ae_mod.posterior_membership(ae.model, ws, background_density=0.5)
@@ -428,7 +410,7 @@ class TestFitTrack:
             key=jr.key(0),
             n_prototypes=12,
             position_errors=err,
-            training_config=cfg,
+            **cfg,
         )
         assert bool(jnp.all(jnp.isfinite(losses)))
         assert fitted.model.normalizer.n_spatial_dims == 2
@@ -442,7 +424,7 @@ class TestFitTrack:
             n_samples=2,
             n_prototypes=12,
             position_errors=err,
-            training_config=cfg,
+            **cfg,
         )
         assert ens.reference.track_range is not None
         gamma = jnp.linspace(*ens.reference.track_range, 5)
@@ -473,7 +455,7 @@ class TestFitTrack:
             n_samples=2,
             n_prototypes=12,
             position_errors=err,
-            training_config=cfg,
+            **cfg,
         )
         assert len(seen) == 3  # the reference fit and two resamples
         for p, e in seen:
@@ -537,25 +519,15 @@ class TestOrderCarriesErrors:
         res = pcf.order(curve.positions, curve.velocities, Old())
         assert res.position_errors is None
 
-    def test_train_autoencoder_reads_errors_from_the_result(
-        self, curve, err, fast_config
-    ):
+    def test_training_reads_errors_from_the_result(self, curve, err, fast_training):
         """Errors on the result reach training, as weights do."""
-        res = pcf.order(curve.positions, curve.velocities, position_errors=err)
-        norm = pcf.nn.StandardScalerNormalizer(curve.positions, curve.velocities)
-        model = pcf.nn.PathAutoencoder.make(
-            normalizer=norm, gamma_range=res.gamma_range, key=jr.key(0)
-        )
-        _, _, with_errors = pcf.nn.train_autoencoder(
-            model, res, config=fast_config(), key=jr.key(1)
-        )
+        q, p = curve.positions, curve.velocities
+        res = pcf.order(q, p, position_errors=err)
         assert isinstance(res, pcf.orderers.OrderingResult)
-        _, _, without = pcf.nn.train_autoencoder(
-            model,
-            dataclasses.replace(res, position_errors=None),
-            config=fast_config(),
-            key=jr.key(1),
-        )
+        trainer, plan = fast_training()
+        _, with_errors = _train(q, p, res, trainer, plan)
+        bare = dataclasses.replace(res, position_errors=None)
+        _, without = _train(q, p, bare, trainer, plan)
         assert not bool(jnp.allclose(with_errors, without))
 
     def test_normalizer_without_error_support_raises_when_used(self):

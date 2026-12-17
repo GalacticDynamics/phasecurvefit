@@ -366,7 +366,7 @@ class TestMixtureMembershipConfig:
 
     def test_default_is_opt_in(self) -> None:
         """The whole feature must be off unless asked for."""
-        assert pcf.nn.TrainingConfig().membership is None
+        assert pcf.nn.TrackTrainer().membership is None
 
     def test_rejects_upward_ceiling(self) -> None:
         """A ceiling that grows would let the width inflate."""

@@ -87,6 +87,25 @@ def _model(coupling=None):
     return model, ws, physical_scales(norm, 2)
 
 
+def _fit(coupling, plan, /, *, key, normalizer="auto", **trainer_kw):
+    """Train `_model`'s decoder on `_arc` in input order with `TrackTrainer`.
+
+    Returns the trainer, the trained state, and the arc as ``(pos, vel,
+    ordering)``.
+    """
+    pos, vel = _arc()
+    decoder = _model(coupling)[0].decoder
+    ordering = pcf.orderers.OrderingResult(
+        pos, vel, jnp.arange(N), gamma_range=(0.0, 1.0)
+    )
+    trainer = pcf.nn.TrackTrainer(batch_size=16, **trainer_kw)
+    state = trainer.init(
+        key, pos, vel, ordering, plan=plan, decoder=decoder, normalizer=normalizer
+    )
+    state, info = trainer.run(state, trainer.prepare(pos, vel, ordering))
+    return trainer, state, info, (pos, vel, ordering)
+
+
 def _loss(model, ws, scales, *, mask=None, weights=None, errors=None, **kw):
     """Phase-3 loss with deterministic membership (every sample a member)."""
     kw = {
@@ -262,21 +281,15 @@ def test_mixture_mode_trains_with_phase_space_decoder():
 
     ``warmup_frac=0.0`` also checks the trainer's coupling ramp at its edge.
     """
-    model, ws, _ = _model(SoftTangentCoupling(kappa=5.0, warmup_frac=0.0))
-    cfg = pcf.nn.TrainingConfig(
-        n_epochs_encoder=3,
-        n_epochs_decoder=3,
-        n_epochs_both=5,
-        batch_size=16,
-        show_pbar=False,
+    _, _, info, _ = _fit(
+        SoftTangentCoupling(kappa=5.0, warmup_frac=0.0),
+        pcf.nn.Plan(encoder=3, decoder=3, joint=5),
+        key=jr.key(5),
         lambda_q=100.0,
         lambda_v=100.0,
         membership=pcf.nn.MixtureMembershipConfig(width_size=8, depth=1),
     )
-    _, _, losses = pcf.nn.train_autoencoder(
-        model, ws, jnp.arange(ws.shape[0]), config=cfg, key=jr.key(5)
-    )
-    assert jnp.all(jnp.isfinite(losses))
+    assert jnp.all(jnp.isfinite(info.loss))
 
 
 def test_trainer_emits_coupling_rampup_only_when_set():
@@ -296,25 +309,15 @@ def test_trainer_emits_coupling_rampup_only_when_set():
     assert "coupling_rampup" not in kw(plain, 0)
 
 
-def _small_config(**kw):
-    return pcf.nn.TrainingConfig(
-        n_epochs_encoder=1,
-        n_epochs_decoder=1,
-        n_epochs_both=1,
-        batch_size=16,
-        show_pbar=False,
-        **kw,
-    )
+_SMALL_PLAN = pcf.nn.Plan(encoder=1, decoder=1, joint=1)
 
 
 def test_coupling_at_default_weights_warns():
     """A coupling with lambda_q = lambda_v = 1 warns, pointing at the caller."""
-    model, ws, _ = _model(SoftTangentCoupling(kappa=5.0))
     with pytest.warns(UserWarning, match="lambda_q and lambda_v") as record:
-        pcf.nn.train_autoencoder(
-            model, ws, jnp.arange(ws.shape[0]), config=_small_config(), key=jr.key(5)
-        )
+        _fit(SoftTangentCoupling(kappa=5.0), _SMALL_PLAN, key=jr.key(5))
     assert len(record) == 1
+    assert record[0].filename == __file__
 
 
 @pytest.mark.parametrize(
@@ -593,17 +596,11 @@ def test_velocity_residual_is_a_sum_over_components():
 
 def test_phase2_fits_the_velocity_not_the_position():
     """After Phase 2 the decoded velocity is close to the data velocity."""
-    model, ws, _ = _model(None)
-    cfg = pcf.nn.TrainingConfig(
-        n_epochs_encoder=300,
-        n_epochs_decoder=400,
-        n_epochs_both=1,
-        batch_size=16,
-        show_pbar=False,
+    _, ws, _ = _model(None)
+    trainer, state, _, data = _fit(
+        None, pcf.nn.Plan(encoder=300, decoder=400, joint=1), key=jr.key(1)
     )
-    result, _, _ = pcf.nn.train_autoencoder(
-        model, ws, jnp.arange(ws.shape[0]), config=cfg, key=jr.key(1)
-    )
+    result = trainer.result(state, *data)
     v_dec = jax.vmap(result.model.decoder.velocity)(result.gamma)
     err_to_v = jnp.mean(jnp.sum(jnp.square(v_dec - ws[:, 2:]), axis=1))
     err_to_q = jnp.mean(jnp.sum(jnp.square(v_dec - ws[:, :2]), axis=1))
@@ -614,14 +611,6 @@ def test_velocity_key_order_fails_before_training(monkeypatch):
     """Mis-ordered velocity keys raise at the start, not after two phases."""
     pos, vel = _arc()
     norm = StandardScalerNormalizer(pos, {"y": vel["y"], "x": vel["x"]})
-    decoder = PhaseSpaceTrackNet(
-        TrackNet(out_size=2, width_size=8, depth=1, key=jr.key(0)),
-        TrackNet(out_size=2, width_size=8, depth=1, key=jr.key(1)),
-    )
-    model = PathAutoencoder.make(
-        norm, gamma_range=(0.0, 1.0), decoder=decoder, key=jr.key(2)
-    )
-    ws = jnp.zeros((N, 4))
 
     def no_training(*_args, **_kw):
         msg = "Phase 1 ran before the key order was checked"
@@ -629,9 +618,7 @@ def test_velocity_key_order_fails_before_training(monkeypatch):
 
     monkeypatch.setattr(ts_mod, "_ordering_problem", no_training)
     with pytest.raises(ValueError, match="order"):
-        pcf.nn.train_autoencoder(
-            model, ws, jnp.arange(N), config=_small_config(), key=jr.key(3)
-        )
+        _fit(None, _SMALL_PLAN, key=jr.key(3), normalizer=norm)
 
 
 def test_mixture_velocity_residual_gives_the_encoder_a_gradient():

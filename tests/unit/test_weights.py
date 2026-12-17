@@ -234,43 +234,18 @@ class TestRunningMeanDecoderWeights:
         np.testing.assert_allclose(dec(jnp.array(0.05)), [0.25])
 
 
-class _NoWeightsDecoder(pcf.nn.RunningMeanDecoder):
-    """A decoder whose ``update`` predates the ``weights`` keyword."""
-
-    def update(self, model, all_ws):  # type: ignore[override]
-        return pcf.nn.RunningMeanDecoder.update(self, model, all_ws)
+_PLAN = pcf.nn.Plan(encoder=400, decoder=300, joint=0)
 
 
-class TestExternalDecoderWithoutWeights:
-    """An external decoder without ``weights`` still trains unweighted."""
-
-    def test_update_without_weights_kwarg(self, arc):
-        """``update`` is called without ``weights=`` when none are given."""
-        pos, vel, _ = arc(n=60, unit_velocity=True, shuffle=False)
-        model = pcf.nn.EncoderExternalDecoder(
-            pcf.nn.OrderingNet(in_size=4, width_size=16, depth=1, key=jr.key(1)),
-            _NoWeightsDecoder(window_size=0.2),
-            pcf.nn.StandardScalerNormalizer(pos, vel),
-        )
-        result = pcf.order(pos, vel, pcf.orderers.MSTOrderer())
-        cfg = pcf.nn.OrderingTrainingConfig(n_epochs=2, show_pbar=False)
-        ae, _, _ = pcf.nn.train_autoencoder(model, result, config=cfg, key=jr.key(2))
-        assert ae.gamma.shape == (60,)
-
-
-def _fast_config(**kw):
-    return pcf.nn.TrainingConfig(
-        n_epochs_encoder=400,
-        n_epochs_decoder=300,
-        n_epochs_both=0,
-        batch_size=200,
-        show_pbar=False,
-        **kw,
-    )
+def _train(pos, vel, result, trainer, plan=_PLAN, /, **prepare_kw):
+    """Train with ``trainer`` on ``result``; return the fit and the losses."""
+    state = trainer.init(jr.key(1), pos, vel, result, plan=plan)
+    state, info = trainer.run(state, trainer.prepare(pos, vel, result, **prepare_kw))
+    return trainer.result(state, pos, vel, result), info.loss
 
 
 class TestTrainAutoencoderWeights:
-    """train_autoencoder honours weights from the result or the call."""
+    """TrackTrainer honours weights from the result or the call."""
 
     def _model(self, pos, vel, result):
         return pcf.nn.PathAutoencoder.make(
@@ -283,9 +258,7 @@ class TestTrainAutoencoderWeights:
         """The decoded track follows the 3:1 weighted centre line."""
         pos, vel, w = _two_lines()
         result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel, weights=w)
-        ae, _, losses = pcf.nn.train_autoencoder(
-            self._model(pos, vel, result), result, config=_fast_config(), key=jr.key(1)
-        )
+        ae, losses = _train(pos, vel, result, pcf.nn.TrackTrainer(batch_size=200))
         assert bool(jnp.all(jnp.isfinite(losses)))
         y = ae(jnp.linspace(-0.8, 0.8, 9))["y"]
         np.testing.assert_allclose(y, 0.25, atol=0.1)
@@ -294,12 +267,8 @@ class TestTrainAutoencoderWeights:
         """``weights=`` on the call takes precedence over ``result.weights``."""
         pos, vel, w = _two_lines()
         result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel, weights=w)
-        ae, _, _ = pcf.nn.train_autoencoder(
-            self._model(pos, vel, result),
-            result,
-            config=_fast_config(),
-            weights=jnp.ones(200),
-            key=jr.key(1),
+        ae, _ = _train(
+            pos, vel, result, pcf.nn.TrackTrainer(batch_size=200), weights=jnp.ones(200)
         )
         y = ae(jnp.linspace(-0.8, 0.8, 9))["y"]
         np.testing.assert_allclose(y, 0.5, atol=0.1)
@@ -327,9 +296,9 @@ class TestTrainAutoencoderWeights:
             raise RuntimeError(msg)
 
         monkeypatch.setattr(ae_mod.PathAutoencoderTrainer, "init", _capture)
-        cfg = pcf.nn.TrainingConfig(
-            n_epochs_both=1, weight_by_density=True, show_pbar=False
-        ).autoencoder_config()
+        cfg = ae_mod.EncoderDecoderTrainingConfig(
+            n_epochs=1, weight_by_density=True, show_pbar=False
+        )
         with pytest.raises(RuntimeError, match="stop"):
             ae_mod.train_ordering_and_track_net(
                 model, ws, mask=mask, config=cfg, weights=w, key=jr.key(0)
@@ -347,20 +316,14 @@ class TestTrainAutoencoderWeights:
         """
         pos, vel, w = _two_lines()
         result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel, weights=w)
-        cfg = pcf.nn.TrainingConfig(
-            n_epochs_encoder=400,
-            n_epochs_decoder=300,
-            n_epochs_both=200,
+        trainer = pcf.nn.TrackTrainer(
             batch_size=200,
-            show_pbar=False,
-            freeze_encoder_final_training=True,
+            freeze_encoder=True,
             membership=pcf.nn.MixtureMembershipConfig(
                 sigma_ceiling=(4.0, 1.0), sigma_init=1.0, background_density=1e-6
             ),
         )
-        ae, _, losses = pcf.nn.train_autoencoder(
-            self._model(pos, vel, result), result, config=cfg, key=jr.key(1)
-        )
+        ae, losses = _train(pos, vel, result, trainer, _PLAN.replace(joint=200))
         assert bool(jnp.all(jnp.isfinite(losses)))
         y = ae(jnp.linspace(-0.8, 0.8, 9))["y"]
         np.testing.assert_allclose(y, 0.25, atol=0.05)
@@ -410,7 +373,8 @@ class TestTrainAutoencoderWeights:
             key=jr.key(0),
             weights=w,
             n_prototypes=10,
-            training_config=_fast_config(),
+            trainer=pcf.nn.TrackTrainer(batch_size=200),
+            plan=_PLAN,
         )
         np.testing.assert_allclose(ordering.weights, w)
         assert bool(jnp.all(jnp.isfinite(fitted.gamma)))

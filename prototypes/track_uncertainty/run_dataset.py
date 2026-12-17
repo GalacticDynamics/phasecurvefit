@@ -24,7 +24,6 @@ from phasecurvefit import som
 seed, M = int(sys.argv[1]), int(sys.argv[2])
 pos, vel = make_data(seed)
 N = pos["x"].shape[0]
-cfg = pcf.nn.TrainingConfig(show_pbar=False)
 
 
 def track_xy(r, n=600):
@@ -38,7 +37,7 @@ for name in ("A", "B"):
     for m in range(M):
         k = jax.random.key(1000 * seed + m)
         w = som.bootstrap_weights(jax.random.fold_in(k, 7), N) if name == "A" else None
-        _, r, _ = pcf.fit_track(pos, vel, key=k, weights=w, training_config=cfg)
+        _, r, _ = pcf.fit_track(pos, vel, key=k, weights=w)
         offs.append(normal_offsets(track_xy(r)))
         if name == "B" and m == 0:
             r0 = r

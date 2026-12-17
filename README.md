@@ -66,24 +66,16 @@ vel = {
 result = pcf.order(pos, vel)
 print(result.indices)  # Initial ordering
 
-# Step 2: Create normalizer and autoencoder
+# Step 2: Set up the training: loss weights in a TrackTrainer, epochs in a Plan
+trainer = pcf.nn.TrackTrainer()
+plan = pcf.nn.Plan(encoder=100, decoder=100, joint=50)
+
+# Step 3: Build the autoencoder, train it, and read the fit
 key = jax.random.key(0)
-normalizer = pcf.nn.StandardScalerNormalizer(pos, vel)
-autoencoder = pcf.nn.PathAutoencoder.make(
-    normalizer, gamma_range=result.gamma_range, key=key
-)
-
-# Step 3: Configure and run training
-train_config = pcf.nn.TrainingConfig(
-    n_epochs_encoder=100,  # Encoder-only epochs
-    n_epochs_both=50,  # Joint training epochs
-    show_pbar=False,  # Disable progress bar
-)
-
-# Train the autoencoder
-result, _, losses = pcf.nn.train_autoencoder(
-    autoencoder, result, config=train_config, key=key
-)
+state = trainer.init(key, pos, vel, result, plan=plan)
+data = trainer.prepare(pos, vel, result)
+state, info = trainer.run(state, data)
+result = trainer.result(state, pos, vel, result)
 
 print(result.indices)  # Post-training ordering
 ```

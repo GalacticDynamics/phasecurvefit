@@ -1,10 +1,10 @@
 r"""Resumable training phases and the fixed-structure `TrainState`.
 
-`train_autoencoder` runs three phases from start to finish. This module runs the
-same phases in pieces. A `TrainState` holds everything a phase needs to carry on
-from where it stopped: the model, the three optimizer states, the optimizer's
-random keys, and how many epochs of each phase are `done` of the `planned`
-ones. `run_phase` then trains a phase for some more epochs.
+Autoencoder training has three phases, and `TrackTrainer` runs them in pieces. A
+`TrainState` holds everything a phase needs to carry on from where it stopped:
+the model, the three optimizer states, the optimizer's random keys, and how many
+epochs of each phase are `done` of the `planned` ones. `_run_phase` trains a
+phase for some more epochs.
 
 Running a phase for $n_1$ epochs and then $n_2$ more gives the same result as one
 run of $n_1 + n_2$ epochs, up to float rounding. Two things make that so.
@@ -17,29 +17,29 @@ run of $n_1 + n_2$ epochs, up to float rounding. Two things make that so.
   call.
 
 The structure of a `TrainState` does not change: every optimizer state exists
-from `init_train_state` on, as does the width net when membership is on, so
+from ``TrackTrainer.init`` on, as does the width net when membership is on, so
 ``eqx.filter_jit`` compiles one program per phase and number of epochs, and a
 traced ``done`` is fine.
 """
 
-__all__: tuple[str, ...] = ("TrainState", "init_train_state", "run_phase")
+__all__: tuple[str, ...] = ("TrainState",)
 
 import operator
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
 import optax
-from jaxtyping import Array, Float, Int, PRNGKeyArray, UInt32
+from jaxtyping import Array, Bool, Float, Int, PRNGKeyArray, UInt32
 
 from jaxmore.nn import EpochWindow
 
 from .abstractautoencoder import AbstractAutoencoder
 from .autoencoder import (
+    EncoderDecoderTrainingConfig,
     PathAutoencoder,
-    TrainingConfig,
     _decoder_targets,
     _encode_all,
     _joint_filter_spec,
@@ -48,14 +48,16 @@ from .autoencoder import (
     _with_final_sigma_max,
 )
 from .membership import MixtureMembershipConfig
-from .order_net import _ordering_problem
+from .order_net import OrderingTrainingConfig, _ordering_problem
 from .phase_space_loss import _warn_default_weights_with_coupling
 from .phase_space_track_net import AbstractPhaseSpaceTrackNet
 from .physical import physical_scales
 from .plan import Plan
-from .track_net import _track_problem
-from .trainer import _resolve_pbar
+from .track_net import TrackTrainingConfig, _track_problem
 from phasecurvefit._src.checks import _check_error_array
+
+if TYPE_CHECKING:
+    from .track_trainer import TrackTrainer
 
 type Phase = Literal["encoder", "decoder", "joint"]
 
@@ -71,7 +73,8 @@ class TrainState(eqx.Module):
     It has one pytree structure for its whole life, so it can be an argument or
     a result of an ``eqx.filter_jit`` function (some leaves are functions, which
     plain ``jax.jit`` refuses) and, once split with ``eqx.partition``, a ``lax``
-    carry. Build one with `init_train_state`; advance it with `run_phase`.
+    carry. Build one with `TrackTrainer.init`; advance it with `TrackTrainer.run`
+    or `TrackTrainer.step`.
 
     A state held as numpy arrays (read back from the host) runs too, but is not
     copied: the leaves a call leaves alone are shared with the state it returns.
@@ -84,7 +87,7 @@ class TrainState(eqx.Module):
         the width ceiling reached so far.
     opt
         Optimizer states of the encoder, decoder and joint phases. The joint one
-        is made from the initial model; `run_phase` replaces it with one made from
+        is made from the initial model; training replaces it with one made from
         the model the joint phase starts from, so it is only meaningful once that
         phase has begun.
     done
@@ -108,10 +111,10 @@ class TrainState(eqx.Module):
         The `Plan`, static.
     membership
         Whether the state was initialised with mixture membership, static.
-        `run_phase` refuses a configuration that differs in this. The other
+        Training refuses a `TrackTrainer` that differs in this. The other
         membership settings (background density, ceiling, ramp, width size) are
-        part of the configuration that must be the same on every call; they are
-        not compared.
+        part of the trainer that must be the same on every call; they are not
+        compared.
 
     """
 
@@ -136,54 +139,34 @@ def _as_key(key: PRNGKeyArray | UInt32[Array, " 2"], /) -> PRNGKeyArray:
     return key if typed else jr.wrap_key_data(key)
 
 
-def init_train_state(
+def _init_state(
     model: AbstractAutoencoder,
     all_ws: Float[Array, "N TwoF"],
-    /,
-    *,
-    config: TrainingConfig | None = None,
-    plan: Plan | None = None,
+    trainer: "TrackTrainer",
+    plan: Plan,
     key: PRNGKeyArray,
+    /,
 ) -> TrainState:
     r"""Start autoencoder training: a `TrainState` at epoch 0 of every phase.
 
-    Parameters
-    ----------
-    model
-        The untrained `PathAutoencoder`.
-    all_ws
-        Phase-space coordinates in the model's normalized frame, shape
-        ``(N, 2 * n_dims)``. They fix the background density of the mixture
-        membership; they are data and every `run_phase` call takes them again.
-    config
-        The training configuration. Its epoch counts only set the default
-        ``plan``. `run_phase` takes the same config on every call.
-    plan
-        Epochs per phase. ``None`` (the default) is ``config.plan``.
-    key
-        The base random key of the whole training. It is stored in the state as
-        raw key data: `run_phase` takes no key. Use a key of the default
-        implementation (``jax.random.key(seed)`` or ``PRNGKey``); the state
-        does not record another one.
-
-    Returns
-    -------
-    TrainState
-
+    ``all_ws`` are the phase-space coordinates in the model's normalized frame,
+    shape ``(N, 2 * n_dims)``. They fix the background density of the mixture
+    membership. ``key`` is the base random key of the whole training, stored as
+    raw key data: training takes no key after this.
     """
     if not isinstance(model, PathAutoencoder):
-        msg = f"init_train_state needs a PathAutoencoder, got {type(model).__name__}."
+        msg = f"training needs a PathAutoencoder, got {type(model).__name__}."
         raise TypeError(msg)
-    config = TrainingConfig() if config is None else config
-    plan = config.plan if plan is None else plan
-    _warn_default_weights_with_coupling(model.decoder, config.lambda_q, config.lambda_v)
+    _warn_default_weights_with_coupling(
+        model.decoder, trainer.lambda_q, trainer.lambda_v
+    )
     if isinstance(model.decoder, AbstractPhaseSpaceTrackNet):
         # Fail now, not after the first two phases, if the velocity keys are
         # in a different order from the position keys.
         physical_scales(model.normalizer, all_ws.shape[1] // 2)
 
     key = _as_key(key)
-    membership = config.membership
+    membership = trainer.membership
     log_bg_density = jnp.zeros((), dtype=all_ws.dtype)
     if membership is not None:
         if model.width is None:
@@ -198,9 +181,9 @@ def init_train_state(
         model = _with_final_sigma_max(model, membership, 0, plan.joint)
 
     opt = (
-        config.optimizer.init(eqx.filter(model.encoder, eqx.is_array)),
-        config.optimizer.init(eqx.filter(model.decoder, eqx.is_array)),
-        _fresh_joint_opt(model, config),
+        trainer.optimizer.init(eqx.filter(model.encoder, eqx.is_array)),
+        trainer.optimizer.init(eqx.filter(model.decoder, eqx.is_array)),
+        _fresh_joint_opt(model, trainer),
     )
     return TrainState(
         model=model,
@@ -254,16 +237,14 @@ def _check_ready(state: TrainState, phase: Phase, p: int, /) -> None:
             raise ValueError(msg)
 
 
-def _fresh_joint_opt(model: PathAutoencoder, config: TrainingConfig, /) -> Any:
+def _fresh_joint_opt(model: PathAutoencoder, config: "TrackTrainer", /) -> Any:
     """Return the joint phase's optimizer state for ``model`` (no normalizer)."""
     bare = eqx.tree_at(lambda m: m.normalizer, model, None)
-    spec = _joint_filter_spec(
-        bare, config.membership, config.freeze_encoder_final_training
-    )
+    spec = _joint_filter_spec(bare, config.membership, config.freeze_encoder)
     return config.optimizer.init(eqx.filter(bare, spec))
 
 
-def _joint_opt(state: TrainState, config: TrainingConfig, /) -> Any:
+def _joint_opt(state: TrainState, config: "TrackTrainer", /) -> Any:
     """Return the joint optimizer state, fresh while the phase is unstarted.
 
     It starts from the model the joint phase starts from, not the initial one (they
@@ -274,11 +255,54 @@ def _joint_opt(state: TrainState, config: TrainingConfig, /) -> Any:
     )
 
 
+def _encoder_config(t: "TrackTrainer", /) -> OrderingTrainingConfig:
+    """Return the phase-1 (`OrderingNet`) config of a `TrackTrainer`."""
+    return OrderingTrainingConfig(
+        optimizer=t.optimizer,
+        n_epochs=0,  # unused: `_run_phase` takes the epochs
+        batch_size=t.batch_size,
+        lambda_prob=t.lambda_prob,
+        show_pbar=False,
+    )
+
+
+def _decoder_config(t: "TrackTrainer", /) -> TrackTrainingConfig:
+    """Return the phase-2 (track net) config of a `TrackTrainer`."""
+    return TrackTrainingConfig(
+        optimizer=t.optimizer,
+        n_epochs=0,
+        batch_size=t.batch_size,
+        show_pbar=False,
+        lambda_v=t.lambda_v,
+    )
+
+
+def _joint_config(t: "TrackTrainer", /) -> EncoderDecoderTrainingConfig:
+    """Return the phase-3 (joint) config of a `TrackTrainer`."""
+    return EncoderDecoderTrainingConfig(
+        optimizer=t.optimizer,
+        n_epochs=0,
+        batch_size=t.batch_size,
+        show_pbar=False,
+        lambda_q=t.lambda_q,
+        lambda_p=t.lambda_p,
+        lambda_v=t.lambda_v,
+        member_threshold=t.member_threshold,
+        membership=t.membership,
+        freeze_encoder=t.freeze_encoder,
+        weight_by_density=(
+            dict(t.weight_by_density)
+            if isinstance(t.weight_by_density, tuple)
+            else t.weight_by_density
+        ),
+    )
+
+
 def _build_phase(
     state: TrainState,
     all_ws: Array,
     ordering_indices: Array,
-    config: TrainingConfig,
+    config: "TrackTrainer",
     p: int,
     /,
     *,
@@ -286,13 +310,17 @@ def _build_phase(
     weights: Array | None,
     position_errors: Array | None,
     velocity_errors: Array | None,
+    valid: Array,
 ) -> tuple[Any, Any, Any, Any, Any]:
     """Set up phase ``p``: ``(trainer, data, mask, carry, normalizer)``.
 
     The targets of the later phases are rebuilt here, from the encoder as the first
     phase left it (``phase_ends[0]``) and the data, so every piece of a phase sees
     the same ones. ``normalizer`` is the one the joint phase takes out of the
-    model for the loop, else ``None``.
+    model for the loop, else ``None``. ``valid`` flags the real rows: the rest
+    are the size-bucket padding of `TrainData`, which no phase trains on. The
+    first two phases see only ordered tracers, and padding is never ordered; the
+    joint phase leaves padding out of its member mask and gives it weight 0.
     """
     key = _as_key(state.key_data)
     carry_key = _as_key(state.carry_key_data[p])
@@ -303,20 +331,21 @@ def _build_phase(
     data: Any
     mask: Any
     if p == 0:
-        cfg = config.encoderonly_config()
+        cfg = _encoder_config(config)
         trainer, data, mask = _ordering_problem(
             model.encoder, all_ws, ordering_indices, cfg, chord=chord, weights=weights
         )
         return trainer, data, mask, (model.encoder, state.opt[0], carry_key), None
 
     if p == 1:
-        dcfg = config.decoderonly_config()
+        dcfg = _decoder_config(config)
         gamma, qs_mean, ps_mean, mask = _decoder_targets(
             encoder,
             all_ws,
             ordering_indices,
             weights,
             member_threshold=config.member_threshold,
+            target_window=config.target_window,
             is_phase_space=isinstance(model.decoder, AbstractPhaseSpaceTrackNet),
             encode_key=jr.fold_in(key, _ENCODE_KEY),
             mean_key=jr.fold_in(key, _MEAN_KEY),
@@ -326,18 +355,21 @@ def _build_phase(
         )
         return trainer, data, mask, (model.decoder, state.opt[1], carry_key), None
 
-    jcfg = config.autoencoder_config()
+    jcfg = _joint_config(config)
     shape = (all_ws.shape[0], all_ws.shape[1] // 2)
     if position_errors is not None:
         position_errors = _check_error_array(position_errors, shape)
     if velocity_errors is not None:
         velocity_errors = _check_error_array(velocity_errors, shape, "velocity_errors")
     _, prob = _encode_all(encoder, all_ws, jr.fold_in(key, _ENCODE_KEY))
+    if weights is None:
+        # Weight 0 switches the padding off; 1 elsewhere is the same as no weights.
+        weights = valid.astype(all_ws.dtype)
     trainer, data, mask, normalizer = _joint_problem(
         model,
         encoder,
         all_ws,
-        prob > config.member_threshold,
+        (prob > config.member_threshold) & valid,
         jcfg,
         weights=weights,
         position_errors=position_errors,
@@ -400,52 +432,31 @@ def _advance(
     )
 
 
-def run_phase(
+def _run_phase(
     state: TrainState,
     all_ws: Float[Array, "N TwoF"],
     ordering_indices: Int[Array, " N"],
-    /,
-    *,
-    config: TrainingConfig,
+    config: "TrackTrainer",
     phase: Phase,
     num_epochs: int,
-    chord: Float[Array, " N"] | None = None,
-    weights: Float[Array, " N"] | None = None,
-    position_errors: Float[Array, "N D"] | None = None,
-    velocity_errors: Float[Array, "N D"] | None = None,
+    /,
+    *,
+    chord: Float[Array, " N"] | None,
+    weights: Float[Array, " N"] | None,
+    position_errors: Float[Array, "N D"] | None,
+    velocity_errors: Float[Array, "N D"] | None,
+    valid: Bool[Array, " N"],
 ) -> tuple[TrainState, Float[Array, " {num_epochs}"]]:
     r"""Train one phase for ``num_epochs`` more epochs.
 
-    The data and ``config`` are arguments, not part of the state, and must be the
-    same on every call of a training. Phases run in order: each phase needs every
-    earlier one to have completed its plan (the decoder phase needs the encoder
-    phase, the joint phase needs both). The decoder and joint phases build their
-    targets from the encoder the encoder phase ended with, and the joint phase
+    The arrays are in the model's normalized frame. Phases run in order: each phase
+    needs every earlier one to have completed its plan (the decoder phase needs the
+    encoder phase, the joint phase needs both). The decoder and joint phases build
+    their targets from the encoder the encoder phase ended with, and the joint phase
     starts from the trained decoder. That is checked when ``state`` is concrete.
 
     ``num_epochs`` is a static Python int and sets the length of the loop only.
-    Past the end of the plan, the schedules stay at their end values. The whole
-    function is traceable; under ``jit`` close over ``config`` and the data, as
-    a `TrainingConfig` is not hashable.
-
-    Parameters
-    ----------
-    state
-        From `init_train_state` or an earlier `run_phase`.
-    all_ws, ordering_indices, chord, weights, position_errors, velocity_errors
-        As for `train_autoencoder`'s array overload.
-    config
-        The configuration the state was initialised with.
-    phase
-        ``"encoder"``, ``"decoder"`` or ``"joint"``.
-    num_epochs
-        Epochs to run in this call.
-
-    Returns
-    -------
-    state : TrainState
-    losses : Array, shape (num_epochs,)
-
+    Past the end of the plan, the schedules stay at their end values.
     """
     if phase not in _PHASES:
         msg = f"phase must be one of {_PHASES}, got {phase!r}."
@@ -457,20 +468,14 @@ def run_phase(
         raise ValueError(msg)
     if (config.membership is not None) != state.membership:
         msg = (
-            "config.membership differs from the one the state was initialised "
-            "with: initialise the state with the same config."
+            "the trainer's membership differs from the one the state was "
+            "initialised with: initialise the state with the same trainer."
         )
         raise ValueError(msg)
-    # The checks of `jaxmore`'s trainer, which an empty phase would otherwise skip.
-    batch_size = operator.index(config.batch_size)
-    if batch_size <= 0:
-        msg = f"batch_size must be a positive int, got {config.batch_size!r}."
-        raise ValueError(msg)
-    if n:
-        _check_ready(state, phase, p)
+    if n == 0:
+        return state, jnp.zeros((0,), dtype=jnp.result_type(float))
+    _check_ready(state, phase, p)
 
-    # An empty phase builds its problem too: `train_autoencoder` runs empty phases,
-    # and their inputs are checked as those of a phase of one epoch.
     trainer, data, mask, carry, normalizer = _build_phase(
         state,
         all_ws,
@@ -481,9 +486,8 @@ def run_phase(
         weights=weights,
         position_errors=position_errors,
         velocity_errors=velocity_errors,
+        valid=valid,
     )
-    if n == 0:
-        return state, jnp.zeros((0,), dtype=jnp.result_type(float))
     step_key = jr.fold_in(_as_key(state.key_data), p)
     (part, opt, carry_key), losses = trainer.run(
         carry,
@@ -491,7 +495,7 @@ def run_phase(
         num_epochs=n,
         batch_size=config.batch_size,
         key=step_key,
-        show_pbar=_resolve_pbar(config.show_pbar, (data, step_key)),
+        show_pbar=False,
         jit=True,
         window=EpochWindow(state.done[p], state.planned[p]),
     )

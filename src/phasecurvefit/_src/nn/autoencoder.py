@@ -3,14 +3,12 @@
 __all__: tuple[str, ...] = (
     "PathAutoencoder",
     "posterior_membership",
-    "train_autoencoder",
-    "TrainingConfig",
 )
 
 import functools as ft
 from collections.abc import Mapping
-from dataclasses import KW_ONLY, dataclass
-from typing import Any, ClassVar, Literal, cast
+from dataclasses import dataclass
+from typing import Any, ClassVar, cast
 
 import equinox as eqx
 import jax
@@ -18,7 +16,6 @@ import jax.numpy as jnp
 import jax.random as jr
 import jax.tree as jtu
 import optax
-import plum
 import quax
 from jaxtyping import Array, Bool, Float, Int, PRNGKeyArray, PyTree
 
@@ -41,7 +38,6 @@ from .membership import (
 from .normalize import AbstractNormalizer
 from .order_net import (
     OrderingNet,
-    OrderingTrainingConfig,
     _cumulative_weight_gamma,
 )
 from .phase_space_loss import (
@@ -50,24 +46,18 @@ from .phase_space_loss import (
 )
 from .phase_space_track_net import AbstractPhaseSpaceTrackNet
 from .physical import PhysicalScales
-from .plan import Plan
-from .result import AutoencoderResult, _encode_to_result
 from .track_net import (
     AbstractTrackNet,
     TrackNet,
-    TrackTrainingConfig,
     decoder_loss,
 )
 from .trainer import EqxScanTrainer, PhaseConfig, eqx_step
 from phasecurvefit._src.checks import (
-    _check_error_array,
-    check_position_errors,
-    check_velocity_errors,
     check_weights,
     value_error_if,
 )
-from phasecurvefit._src.custom_types import FLikeSz0, FSz0, FSzN, VectorComponents
-from phasecurvefit._src.orderers.result import OrderingResult, _visited_mask
+from phasecurvefit._src.custom_types import FLikeSz0, FSz0, FSzN
+from phasecurvefit._src.orderers.result import _visited_mask
 
 
 class PathAutoencoder(AbstractAutoencoder):
@@ -149,6 +139,7 @@ def compute_weights(
     *,
     bandwidth: float = 0.02,
     key: PRNGKeyArray | None = None,
+    mask: Bool[Array, " N"] | None = None,
 ) -> Float[Array, " N"]:
     r"""Compute inverse density weights for phase-space samples.
 
@@ -175,6 +166,9 @@ def compute_weights(
     key : PRNGKeyArray, optional
         Random key for any stochastic operations (not used here, but included
         for signature consistency).
+    mask : Array, shape (N,), optional
+        Samples that count in the density. ``None`` (default) counts all. The
+        weights are returned for every sample either way.
 
     Returns
     -------
@@ -203,7 +197,10 @@ def compute_weights(
     kernel_vals = jnp.exp(-0.5 * (diff / bandwidth) ** 2)
 
     # KDE density estimate: mean of kernel evaluations
-    density = jnp.mean(kernel_vals, axis=1)  # Shape: (N,)
+    if mask is None:
+        density = jnp.mean(kernel_vals, axis=1)  # Shape: (N,)
+    else:
+        density = jnp.sum(kernel_vals * mask, axis=1) / jnp.maximum(jnp.sum(mask), 1)
 
     # Inverse density weights
     weights = 1.0 / density
@@ -261,148 +258,6 @@ class EncoderDecoderTrainingConfig(PhaseConfig):
 
     weight_by_density: bool | Mapping[str, object] = False
     """Whether to inverse density weight the samples. USE WITH CARE."""
-
-
-@dataclass
-class TrainingConfig:
-    r"""Configuration for three-phase autoencoder training."""
-
-    _: KW_ONLY
-
-    # -------------------------------
-    # Common configurations
-
-    optimizer: optax.GradientTransformation = PhaseConfig.optimizer
-    """Optax optimizer for training."""
-
-    batch_size: int = PhaseConfig.batch_size
-    """Batch size for training."""
-
-    show_pbar: bool | None = PhaseConfig.show_pbar
-    """Show an epoch progress bar via `tqdm`; see `PhaseConfig.show_pbar`."""
-
-    member_threshold: float = EncoderDecoderTrainingConfig.member_threshold
-    """Membership p > threshold for identifying track members."""
-
-    # -------------------------------
-    # Encoder-only training
-
-    n_epochs_encoder: int = OrderingTrainingConfig.n_epochs
-    """Number of epochs for Phase 1 training (OrderingNet)"""
-
-    lambda_prob: float = OrderingTrainingConfig.lambda_prob
-    """Weight for probability loss terms."""
-
-    # -------------------------------
-    # Decoder-only training
-
-    n_epochs_decoder: int = TrackTrainingConfig.n_epochs
-    """Number of epochs for Phase 2 training (TrackNet)"""
-
-    lambda_v: float = TrackTrainingConfig.lambda_v
-    """Weight of the velocity loss of a phase-space decoder (Phase 2)."""
-
-    # -------------------------------
-    # Encoder + Decoder training
-
-    n_epochs_both: int = EncoderDecoderTrainingConfig.n_epochs
-    """Number of epochs for Phase 3 training (encoder + decoder)"""
-
-    lambda_q: float = EncoderDecoderTrainingConfig.lambda_q
-    """Weight for Phase 3 (joint) spatial reconstruction."""
-
-    lambda_p: tuple[float, float] = EncoderDecoderTrainingConfig.lambda_p
-    """Weight range ``(start, stop)`` for Phase 3 (joint) velocity alignment."""
-
-    weight_by_density: bool | Mapping[str, object] = (
-        EncoderDecoderTrainingConfig.weight_by_density
-    )
-    """Whether to inverse density weight the samples. USE WITH CARE."""
-
-    freeze_encoder_final_training: bool | None = (
-        EncoderDecoderTrainingConfig.freeze_encoder
-    )
-    """Whether to freeze the encoder during phase 3 training.
-
-    ``None`` (the default) freezes it when ``membership`` is set and trains it
-    otherwise; see `EncoderDecoderTrainingConfig.freeze_encoder`.
-    """
-
-    membership: MixtureMembershipConfig | None = None
-    r"""Opt in to mixture-model membership (outlier rejection).
-
-    ``None`` (the default) keeps the classifier-style membership path, whose
-    velocity term changed in v0.5 (see the v0.4 to v0.5 migration guide). Supply a
-    `MixtureMembershipConfig` to model the field as a foreground + background mixture
-    (Hogg, Bovy & Lang 2010, §3) so that membership is a calibrated posterior
-    driven by the distance from the fitted track.
-
-    Applies to phase 3 (joint encoder+decoder training), which is where the
-    decoder -- and therefore the residual -- exists.
-    """
-
-    track_ends: Literal["half_max", "mask"] = "half_max"
-    """How the trained result's ``track_range`` finds the ends of the curve.
-
-    ``"half_max"`` (default) cuts where the weighted number of samples per unit
-    length falls to half its value just inside, which is the true end of a
-    curve blurred by any symmetric kernel. ``"mask"`` reads each end from the
-    cap of a mask made by thickening a curve: the farthest any sample reaches
-    along the track, minus the mask's half-width there. Use it for segmentation
-    maps and other images with a definite edge, not for point clouds.
-    """
-
-    # =================================
-
-    @property
-    def n_epochs(self) -> int:
-        """Return the total number of epochs."""
-        return self.n_epochs_encoder + self.n_epochs_decoder + self.n_epochs_both
-
-    @property
-    def plan(self) -> Plan:
-        """The epoch counts as a `Plan`, for `init_train_state`."""
-        return Plan(
-            encoder=self.n_epochs_encoder,
-            decoder=self.n_epochs_decoder,
-            joint=self.n_epochs_both,
-        )
-
-    def encoderonly_config(self) -> OrderingTrainingConfig:
-        """Construct the OrderingNet config."""
-        return OrderingTrainingConfig(
-            optimizer=self.optimizer,
-            n_epochs=self.n_epochs_encoder,
-            batch_size=self.batch_size,
-            lambda_prob=self.lambda_prob,
-            show_pbar=self.show_pbar,
-        )
-
-    def decoderonly_config(self) -> TrackTrainingConfig:
-        """Construct the TrackNet config."""
-        return TrackTrainingConfig(
-            optimizer=self.optimizer,
-            n_epochs=self.n_epochs_decoder,
-            batch_size=self.batch_size,
-            show_pbar=self.show_pbar,
-            lambda_v=self.lambda_v,
-        )
-
-    def autoencoder_config(self) -> EncoderDecoderTrainingConfig:
-        """Construct the Autoencoder config."""
-        return EncoderDecoderTrainingConfig(
-            optimizer=self.optimizer,
-            n_epochs=self.n_epochs_both,
-            batch_size=self.batch_size,
-            show_pbar=self.show_pbar,
-            lambda_q=self.lambda_q,
-            lambda_p=self.lambda_p,
-            lambda_v=self.lambda_v,
-            member_threshold=self.member_threshold,
-            membership=self.membership,
-            freeze_encoder=self.freeze_encoder_final_training,
-            weight_by_density=self.weight_by_density,
-        )
 
 
 @eqx.filter_jit
@@ -475,7 +330,7 @@ def posterior_membership(
     if model.width is None:
         msg = (
             "posterior_membership requires a model trained with mixture membership "
-            "(TrainingConfig(membership=MixtureMembershipConfig(...))). "
+            "(TrackTrainer(membership=MixtureMembershipConfig(...))). "
             "Without it there is no fitted track width, and the encoder's `prob` "
             "output is an uncalibrated classifier score, not a posterior."
         )
@@ -952,7 +807,9 @@ def compute_decoder_loss(
     false_negatives = mask & ~is_member
     loss_falseneg = jnp.mean(jnp.where(false_negatives, 1 - member_prob, 0.0))
     # This drives member_prob to be < member_threshold for encoder non-members.
-    false_positives = ~mask & is_member
+    # A tracer of weight 0 is switched off (as everywhere), so it is no
+    # non-member either: that keeps out the size-bucket padding of `TrainData`.
+    false_positives = ~mask & is_member & (weights > 0)
     loss_falsepos = jnp.mean(jnp.where(false_positives, member_prob, 0.0))
     # Total mismembership loss
     loss_mismember = loss_falseneg + loss_falsepos
@@ -1227,8 +1084,7 @@ def train_ordering_and_track_net(
     mask : Array, shape (N,)
         Binary mask where True = use for training (track members).
     config : EncoderDecoderTrainingConfig
-        Phase 3 configuration: epochs, batch size, loss weights, etc. Build it
-        from the full config with `TrainingConfig.autoencoder_config`.
+        Phase 3 configuration: epochs, batch size, loss weights, etc.
     weights : Array, shape (N,), optional
         Per-tracer weights, e.g. the density at each pixel of a density field.
         Multiplied into each tracer's loss term, on top of any
@@ -1394,7 +1250,15 @@ def _joint_problem(
         kde_kw = config.weight_by_density
         kde_kw = kde_kw if isinstance(kde_kw, Mapping) else {}
         # User-supplied KDE options (e.g. ``bandwidth``), checked by compute_weights.
-        density_w = compute_weights(encoder, all_ws, key=density_key, **kde_kw)  # type: ignore[arg-type]
+        # Tracers of weight 0 (and the size-bucket padding) are not in the density.
+        on = None if weights is None else jnp.asarray(weights) > 0
+        density_w = compute_weights(
+            encoder,
+            all_ws,
+            key=density_key,
+            mask=on,
+            **kde_kw,  # type: ignore[arg-type]
+        )
     else:
         density_w = jnp.ones(all_ws.shape[0], dtype=all_ws.dtype)
     if weights is None:
@@ -1522,6 +1386,7 @@ def _decoder_targets(
     /,
     *,
     member_threshold: float,
+    target_window: float = 0.05,
     is_phase_space: bool,
     encode_key: PRNGKeyArray,
     mean_key: PRNGKeyArray,
@@ -1588,7 +1453,7 @@ def _decoder_targets(
     D = all_ws.shape[1] // 2
     all_qs = all_ws[:, :D]
     mean_fn = RunningMeanDecoder(
-        window_size=0.05,
+        window_size=target_window,
         gamma_train=gamma_ord,
         positions_train=all_qs,
         member_train=decoder_mask,
@@ -1606,230 +1471,3 @@ def _decoder_targets(
     # the loss, but NaN * 0 is still NaN, so zero them explicitly.
     mean_qs = jnp.where(decoder_mask[:, None], mean_qs, 0.0)
     return gamma_ord, mean_qs, mean_ps, decoder_mask
-
-
-# ===================================================================
-
-
-@plum.dispatch
-def train_autoencoder(
-    model: PathAutoencoder,
-    all_ws: Float[Array, " N TwoF"],
-    ordering_indices: Int[Array, " N"],
-    /,
-    *,
-    config: TrainingConfig | None = None,
-    chord: Float[Array, " N"] | None = None,
-    weights: Float[Array, " N"] | None = None,
-    position_errors: Float[Array, "N D"] | None = None,
-    velocity_errors: Float[Array, "N D"] | None = None,
-    key: PRNGKeyArray,
-) -> tuple[AutoencoderResult, dict[str, PyTree], Float[Array, " {config.n_epochs}"]]:
-    r"""Train the PathAutoencoder in three phases.
-
-    This function orchestrates the complete three-phase training procedure:
-
-    **Phase 1 (OrderingNet/Encoder)**: Trains the encoder to predict $\gamma$
-    (ordering parameter) and $p$ (membership probability) from phase-space
-    coordinates. Uses the ordering from the walk algorithm as supervision.
-
-    **Phase 2 (TrackNet/Decoder)**: Trains the decoder, with the encoder
-    frozen, to reproduce a running mean of member positions as a function of
-    $\gamma$. Uses the trained encoder to filter track members based on the
-    membership probability threshold.
-
-    **Phase 3 (joint)**: Trains encoder and decoder together on spatial
-    reconstruction plus velocity alignment, with the velocity weight ramped
-    over ``config.lambda_p``. Skipped when ``config.n_epochs_both == 0``.
-
-    Each phase optimizes a different objective, so the concatenated ``losses``
-    are not comparable across phase boundaries. The returned model holds the
-    weights from the final epoch of the last phase that ran; no best-epoch
-    checkpoint is kept.
-
-    Parameters
-    ----------
-    model : PathAutoencoder
-        Untrained or partially trained autoencoder model.
-    all_ws : Array, shape (N, 2*n_dims)
-        All phase-space coordinates (positions + velocities).
-    ordering_indices : Int[Array, " N"]
-        Ordering indices from walk algorithm: one entry per ordering slot, holding
-        the index of the tracer visited there (valid indices are >= 0). Unused
-        slots, which come last, are -1; they are not tracers.
-    chord : Array or Quantity, shape (N,) | None, keyword-only
-        The orderer's arc-length parameter (``OrderingResult.chord``), passed
-        through to the encoder's arclength target. The ``OrderingResult``
-        overload supplies this automatically.
-    weights : Array, shape (N,) | None, keyword-only
-        Per-tracer weights, in input order, e.g. the density at each pixel of
-        a density field; the ``OrderingResult`` overload takes them from the
-        result's ``weights``. All three phases use them: the encoder's
-        $\gamma$ targets spread tracers by cumulative weight and its loss is
-        weighted (see `train_ordering_net`), the decoder is trained on a
-        weighted running mean with a weighted loss, and the joint loss is
-        weighted. A tracer of weight 2 then counts like two coincident tracers
-        of weight 1. ``None`` (default) weighs every tracer equally.
-    position_errors : Array, shape (N, D) | None, keyword-only
-        1-sigma measurement error of each tracer's position, per axis, in the
-        same normalised frame as ``all_ws`` (see
-        `StandardScalerNormalizer.transform_position_errors`); the ``OrderingResult``
-        overload takes a dict in the data's own units. Only the joint phase
-        uses them, and the ordering ignores them. With
-        ``config.membership`` they join the foreground width in the mixture
-        likelihood, so the fitted width is the intrinsic one. Without it they
-        weight the position residual by inverse variance, as a relative
-        weighting and not a likelihood. ``None`` (default) means no
-        measurement error.
-    velocity_errors : Array, shape (N, D) | None, keyword-only
-        1-sigma measurement error of each tracer's velocity, per axis, in the
-        same normalised frame as ``all_ws`` (see
-        `StandardScalerNormalizer.transform_velocity_errors`); the ``OrderingResult``
-        overload takes a dict in the data's own units. Needs a phase-space
-        decoder (`PhaseSpaceTrackNet`), and only the joint phase uses them.
-        ``lambda_v`` stands for an intrinsic velocity width
-        $\sigma_v^2 = 1 / (2 \lambda_v)$ and the errors add to it in quadrature,
-        so a tracer with a poorly measured velocity weighs less and zero error
-        changes nothing. ``None`` (default) means no measurement error.
-    config : TrainingConfig | None, optional
-        Complete training configuration for all three phases.
-        If `None` (default), uses default configuration.
-    key : PRNGKeyArray
-        Random key for training. The step (shuffle) key of phase ``p`` and
-        epoch ``e`` is ``fold_in(fold_in(key, p), e)``; the other keys (each
-        phase's optimizer carry, the encode and running-mean keys, the density
-        key, the width-net key) are derived from ``key`` by ``fold_in`` and
-        ``split``.
-
-    Returns
-    -------
-    result : AutoencoderResult
-        Result containing the fully trained autoencoder and ordering data. Its
-        ``indices`` hold the members by increasing gamma, padded with ``-1`` to
-        one entry per tracer.
-    opt_states : dict[str, optax.OptState]
-        Dictionary with 'encoder', 'decoder' and 'both' optimizer states.
-    losses : Array, shape (n_epochs_encoder + n_epochs_decoder + n_epochs_both,)
-        Per-epoch training losses of the three phases, concatenated in order.
-
-    """
-    # Build default config if none provided
-    if config is None:
-        config = TrainingConfig()
-    if position_errors is not None:
-        position_errors = _check_error_array(
-            position_errors, (all_ws.shape[0], all_ws.shape[1] // 2)
-        )
-    if velocity_errors is not None:
-        velocity_errors = _check_error_array(
-            velocity_errors,
-            (all_ws.shape[0], all_ws.shape[1] // 2),
-            "velocity_errors",
-        )
-
-    # The phases are `run_phase`'s: a state that runs each to its plan in turn.
-    # Imported here: `train_state` builds on this module.
-    from .train_state import (  # noqa: PLC0415
-        _PHASES,
-        _joint_opt,
-        init_train_state,
-        run_phase,
-    )
-
-    plan = config.plan
-    state = init_train_state(model, all_ws, config=config, key=key)
-    losses_by_phase = []
-    for phase, n in zip(_PHASES, plan.counts, strict=True):
-        state, phase_losses = run_phase(
-            state,
-            all_ws,
-            ordering_indices,
-            config=config,
-            phase=phase,
-            num_epochs=n,
-            chord=chord,
-            weights=weights,
-            position_errors=position_errors,
-            velocity_errors=velocity_errors,
-        )
-        losses_by_phase.append(phase_losses)
-    if plan.joint == 0:
-        # No joint epoch ran, so its optimizer state is the one of the trained model.
-        state = eqx.tree_at(
-            lambda s: s.opt, state, (*state.opt[:2], _joint_opt(state, config))
-        )
-    model = state.model
-
-    # ===========================================
-    # Return
-
-    opt_states = dict(zip(("encoder", "decoder", "both"), state.opt, strict=True))
-    losses = jnp.concat(losses_by_phase)
-
-    positions, velocities = model.normalizer.inverse_transform(
-        *jnp.split(all_ws, 2, axis=1)
-    )
-    result = _encode_to_result(
-        model,
-        positions,
-        velocities,
-        prob_threshold=config.member_threshold,
-        gamma_range=model.gamma_range,
-        weights=weights,
-        track_ends=config.track_ends,
-    )
-
-    return result, opt_states, losses
-
-
-@plum.dispatch
-def train_autoencoder(
-    model: AbstractAutoencoder,
-    walk_results: OrderingResult,
-    /,
-    *,
-    config: TrainingConfig | None = None,
-    weights: Float[Array, " N"] | None = None,
-    position_errors: VectorComponents | None = None,
-    velocity_errors: VectorComponents | None = None,
-    key: PRNGKeyArray,
-) -> tuple[AutoencoderResult, dict[str, PyTree], Float[Array, " {config.n_epochs}"]]:
-    # ``weights``, ``position_errors`` and ``velocity_errors`` override the
-    # result's own; see the array overloads. The errors are dicts with the
-    # positions' (velocities') keys, in their units.
-    if weights is None:
-        weights = walk_results.weights
-    if position_errors is None:
-        position_errors = walk_results.position_errors
-    if velocity_errors is None:
-        velocity_errors = walk_results.velocity_errors
-    # Transform walk results using the model's normalizer
-    qs, ps = model.normalizer.transform(walk_results.positions, walk_results.velocities)
-    ws = jnp.concat([qs, ps], axis=1)
-
-    # Omit unset, so models without error support (external decoders) still work.
-    kw: dict[str, Array] = {}
-    if position_errors is not None:
-        check_position_errors(position_errors, walk_results.positions)
-        kw["position_errors"] = model.normalizer.transform_position_errors(
-            position_errors
-        )
-    if velocity_errors is not None:
-        check_velocity_errors(velocity_errors, walk_results.velocities)
-        kw["velocity_errors"] = model.normalizer.transform_velocity_errors(
-            velocity_errors
-        )
-
-    # Train the model
-    result, opt_states, losses = train_autoencoder(
-        model,
-        ws,
-        walk_results.indices,
-        config=config,
-        chord=walk_results.chord,
-        weights=weights,
-        key=key,
-        **kw,
-    )
-
-    return result, opt_states, losses

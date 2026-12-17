@@ -20,12 +20,9 @@ import phasecurvefit as pcf
 
 seed, M = int(sys.argv[1]), int(sys.argv[2])
 pos, vel = make_data(seed)
-cfg = pcf.nn.TrainingConfig(show_pbar=False)
 
 t0 = time.perf_counter()
-ens = pcf.bootstrap_track(
-    pos, vel, key=jax.random.key(seed), n_samples=M, training_config=cfg
-)
+ens = pcf.bootstrap_track(pos, vel, key=jax.random.key(seed), n_samples=M)
 t = (time.perf_counter() - t0) / (M + 1)
 
 

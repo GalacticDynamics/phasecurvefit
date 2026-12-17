@@ -8,6 +8,7 @@ import pytest
 
 import phasecurvefit as pcf
 from phasecurvefit._src.nn.track_net import TrackTrainingConfig, train_track_net
+from phasecurvefit._src.nn.train_state import _decoder_config, _joint_config
 
 
 class TestFourierTrackNet:
@@ -179,39 +180,31 @@ class TestRunningMeanPhaseSpace:
             )
 
     def test_lambda_v_is_forwarded(self):
-        """``TrainingConfig.lambda_v`` reaches the Phase 2 and Phase 3 configs."""
-        cfg = pcf.nn.TrainingConfig(lambda_v=3.0)
-        assert cfg.decoderonly_config().lambda_v == 3.0
-        assert cfg.autoencoder_config().lambda_v == 3.0
-        assert pcf.nn.TrainingConfig().decoderonly_config().lambda_v == 1.0
+        """``TrackTrainer.lambda_v`` reaches the Phase 2 and Phase 3 configs."""
+        trainer = pcf.nn.TrackTrainer(lambda_v=3.0)
+        assert _decoder_config(trainer).lambda_v == 3.0
+        assert _joint_config(trainer).lambda_v == 3.0
+        assert _decoder_config(pcf.nn.TrackTrainer()).lambda_v == 1.0
 
     def test_phase2_trains_phase_space_decoder_end_to_end(self):
-        """``train_autoencoder`` runs Phase 2 on a phase-space decoder."""
+        """``TrackTrainer`` runs Phase 2 on a phase-space decoder."""
         _, q, v = _circle(60)
-        ws = jnp.concat([q, v], axis=1)
-        norm = pcf.nn.StandardScalerNormalizer(
-            {"x": q[:, 0], "y": q[:, 1]}, {"x": v[:, 0], "y": v[:, 1]}
+        pos = {"x": q[:, 0], "y": q[:, 1]}
+        vel = {"x": v[:, 0], "y": v[:, 1]}
+        ordering = pcf.orderers.OrderingResult(
+            pos, vel, jnp.arange(60), gamma_range=(0.0, 1.0)
         )
-        kq, kv, kae, kt = jr.split(jr.key(0), 4)
+        kq, kv, kt = jr.split(jr.key(0), 3)
         decoder = pcf.nn.PhaseSpaceTrackNet(
             pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=kq),
             pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=kv),
         )
-        ae = pcf.nn.PathAutoencoder.make(
-            norm, gamma_range=(0.0, 1.0), decoder=decoder, key=kae
-        )
-        config = pcf.nn.TrainingConfig(
-            n_epochs_encoder=2,
-            n_epochs_decoder=2,
-            n_epochs_both=0,
-            batch_size=30,
-            show_pbar=False,
-        )
-        result, _, losses = pcf.nn.train_autoencoder(
-            ae, ws, jnp.arange(60), config=config, key=kt
-        )
-        assert isinstance(result.model.decoder, pcf.nn.PhaseSpaceTrackNet)
-        assert jnp.all(jnp.isfinite(losses))
+        trainer = pcf.nn.TrackTrainer(batch_size=30)
+        plan = pcf.nn.Plan(encoder=2, decoder=2, joint=0)
+        state = trainer.init(kt, pos, vel, ordering, plan=plan, decoder=decoder)
+        state, info = trainer.run(state, trainer.prepare(pos, vel, ordering))
+        assert isinstance(state.model.decoder, pcf.nn.PhaseSpaceTrackNet)
+        assert jnp.all(jnp.isfinite(info.loss))
 
 
 class TestComputePhaseSpaceLoss:

@@ -12,8 +12,14 @@ import phasecurvefit as pcf
 from phasecurvefit._src import pipeline
 
 
+def _fit_opts(fast_training, /, **overrides):
+    """``fit_track``'s ``trainer`` and ``plan`` from the ``fast_training`` fixture."""
+    trainer, plan = fast_training(**overrides)
+    return {"trainer": trainer, "plan": plan}
+
+
 @pytest.fixture(scope="module")
-def ensemble(fast_config):
+def ensemble(fast_training):
     rng = np.random.default_rng(0)
     ang = jnp.linspace(0.0, jnp.pi, 40)
     pos = {
@@ -27,7 +33,7 @@ def ensemble(fast_config):
         key=jax.random.key(0),
         n_samples=3,
         n_prototypes=8,
-        training_config=fast_config(),
+        **_fit_opts(fast_training),
     )
 
 
@@ -145,7 +151,7 @@ def test_n_samples_must_be_positive():
         pcf.bootstrap_track(pos, vel, key=jax.random.key(0), n_samples=0)
 
 
-def test_quantity_inputs_give_quantity_offsets_and_radius(fast_config):
+def test_quantity_inputs_give_quantity_offsets_and_radius(fast_training):
     """Quantity tracers fit the same tracks as bare ones, with kpc offsets."""
     u = pytest.importorskip("unxt")
     rng = np.random.default_rng(0)
@@ -159,7 +165,7 @@ def test_quantity_inputs_give_quantity_offsets_and_radius(fast_config):
         "key": jax.random.key(0),
         "n_samples": 3,
         "n_prototypes": 8,
-        "training_config": fast_config(),
+        **_fit_opts(fast_training),
     }
     q_ens = pcf.bootstrap_track(
         {k: u.Q(v, "kpc") for k, v in pos.items()},

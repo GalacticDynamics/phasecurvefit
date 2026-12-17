@@ -76,6 +76,29 @@ def _errors(n=N, /):
     return 0.5 + jr.uniform(jr.key(3), (n, 2))
 
 
+def _error_dict(errors, /):
+    """``errors`` (normalized, shape ``(N, 2)``) as a dict in data units."""
+    norm = StandardScalerNormalizer(*_data())
+    return {k: errors[:, i] * norm.p_std[i] for i, k in enumerate(("x", "y"))}
+
+
+def _fit(trainer, plan, /, *, ordering=None, **prepare_kw):
+    """Train `_model`'s phase-space decoder on `_data` with `TrackTrainer`.
+
+    ``ordering`` defaults to the data in input order; ``prepare_kw`` (errors)
+    go to `TrackTrainer.prepare`. Returns the per-epoch losses.
+    """
+    pos, vel = _data()
+    if ordering is None:
+        ordering = pcf.orderers.OrderingResult(
+            pos, vel, jnp.arange(N), gamma_range=(0.0, 1.0)
+        )
+    decoder = _model()[0].decoder
+    state = trainer.init(jr.key(0), pos, vel, ordering, plan=plan, decoder=decoder)
+    data = trainer.prepare(pos, vel, ordering, **prepare_kw)
+    return trainer.run(state, data)[1].loss
+
+
 # ---------------------------------------------------------------------------
 # Validation
 
@@ -301,10 +324,12 @@ def test_errors_reach_the_velocity_network_gradient():
 # The joint trainer
 
 
-def test_q_only_decoder_rejects_velocity_errors(fast_config):
+def test_q_only_decoder_rejects_velocity_errors():
     """A decoder with no velocity cannot use velocity errors, and says so."""
     model, ws, _ = _model(phase_space=False)
-    cfg = fast_config().autoencoder_config()
+    cfg = ae_mod.EncoderDecoderTrainingConfig(
+        n_epochs=2, batch_size=10, show_pbar=False
+    )
     with pytest.raises(ValueError, match="phase-space decoder"):
         ae_mod.train_ordering_and_track_net(
             model,
@@ -316,41 +341,31 @@ def test_q_only_decoder_rejects_velocity_errors(fast_config):
         )
 
 
-def test_train_autoencoder_rejects_bad_array_errors(fast_config):
-    """The array overload checks the shape of the velocity errors."""
-    model, ws, _ = _model()
-    with pytest.raises(ValueError, match="velocity_errors must have shape"):
-        pcf.nn.train_autoencoder(
-            model,
-            ws,
-            jnp.arange(N),
-            config=fast_config(),
-            velocity_errors=jnp.ones(N),
-            key=jr.key(0),
-        )
+def test_prepare_rejects_bad_errors(fast_training):
+    """``TrackTrainer.prepare`` checks the shape of the velocity errors."""
+    pos, vel = _data()
+    ordering = pcf.orderers.OrderingResult(
+        pos, vel, jnp.arange(N), gamma_range=(0.0, 1.0)
+    )
+    trainer, _ = fast_training()
+    bad = {"x": jnp.ones(N - 1), "y": jnp.ones(N - 1)}
+    with pytest.raises(ValueError, match=r"velocity_errors\['x'\] must have shape"):
+        trainer.prepare(pos, vel, ordering, velocity_errors=bad)
 
 
 @pytest.mark.parametrize("membership", [False, True])
-def test_trains_with_velocity_errors(fast_config, membership):
+def test_trains_with_velocity_errors(fast_training, membership):
     """A phase-space fit with velocity errors runs and is finite, with and without."""
-    model, ws, _ = _model(width=membership)
-    cfg = fast_config(
+    trainer, plan = fast_training(
         membership=MixtureMembershipConfig() if membership else None,
         batch_size=7,  # not a divisor of N, so the errors are padded too
     )
-    _, _, losses = pcf.nn.train_autoencoder(
-        model,
-        ws,
-        jnp.arange(N),
-        config=cfg,
-        velocity_errors=_errors(),
-        key=jr.key(0),
-    )
+    losses = _fit(trainer, plan, velocity_errors=_error_dict(_errors()))
     assert bool(jnp.all(jnp.isfinite(losses)))
 
 
-def test_result_overload_converts_the_errors(fast_config, monkeypatch):
-    """The ``OrderingResult`` overload normalizes the result's velocity errors."""
+def test_training_converts_the_results_errors(fast_training, monkeypatch):
+    """Training normalizes the velocity errors it reads from the result."""
     pos, vel = _data()
     ve = {"x": jnp.full(N, 0.2), "y": jnp.full(N, 0.4)}
     result = pcf.order(pos, vel, velocity_errors=ve)
@@ -363,11 +378,12 @@ def test_result_overload_converts_the_errors(fast_config, monkeypatch):
         return real(*args, **kwargs)
 
     monkeypatch.setattr(ts_mod, "_joint_problem", spy)
-    pcf.nn.train_autoencoder(model, result, config=fast_config(), key=jr.key(0))
+    _fit(*fast_training(), ordering=result)
     want = model.normalizer.transform_velocity_errors(ve)
     # The trainer sees the errors rescaled; the direction of the rescale is
-    # one factor for every sample and axis pair, so ratios survive.
-    got = seen["velocity_errors"]
+    # one factor for every sample and axis pair, so ratios survive. Rows past
+    # N are the padding of `prepare`.
+    got = seen["velocity_errors"][:N]
     np.testing.assert_allclose(
         got[:, 1] / got[:, 0], want[:, 1] / want[:, 0], rtol=1e-5
     )
@@ -495,25 +511,17 @@ class TestOrderCarriesErrors:
 
 
 @pytest.mark.parametrize("membership", [False, True])
-def test_position_and_velocity_errors_together(fast_config, membership):
+def test_position_and_velocity_errors_together(fast_training, membership):
     """Position and velocity errors can be given at once, in either loss."""
-    model, ws, _ = _model(width=membership)
-    cfg = fast_config(
+    trainer, plan = fast_training(
         membership=MixtureMembershipConfig() if membership else None,
         batch_size=7,
     )
-    kw = {"config": cfg, "key": jr.key(0)}
-    both = pcf.nn.train_autoencoder(
-        model,
-        ws,
-        jnp.arange(N),
-        position_errors=_errors(),
-        velocity_errors=_errors(),
-        **kw,
-    )[2]
-    pos_only = pcf.nn.train_autoencoder(
-        model, ws, jnp.arange(N), position_errors=_errors(), **kw
-    )[2]
+    norm = StandardScalerNormalizer(*_data())
+    e = _errors()
+    pe = {k: e[:, i] * norm.q_std[i] for i, k in enumerate(("x", "y"))}
+    both = _fit(trainer, plan, position_errors=pe, velocity_errors=_error_dict(e))
+    pos_only = _fit(trainer, plan, position_errors=pe)
     assert bool(jnp.all(jnp.isfinite(both)))
     assert not bool(jnp.allclose(both, pos_only))
 
@@ -528,8 +536,8 @@ def test_result_carries_both_kinds_of_errors():
     assert bool(jnp.all(res.velocity_errors["y"] == ve["y"]))
 
 
-def test_explicit_errors_override_the_results(fast_config, monkeypatch):
-    """Errors passed to ``train_autoencoder`` replace the ones on the result."""
+def test_explicit_errors_override_the_results(fast_training, monkeypatch):
+    """Errors passed to ``TrackTrainer.prepare`` replace the ones on the result."""
     pos, vel = _data()
     on_result = {"x": jnp.full(N, 0.2), "y": jnp.full(N, 0.2)}
     explicit = {"x": jnp.full(N, 0.1), "y": jnp.full(N, 0.4)}
@@ -543,10 +551,8 @@ def test_explicit_errors_override_the_results(fast_config, monkeypatch):
         return real(*args, **kwargs)
 
     monkeypatch.setattr(ts_mod, "_joint_problem", spy)
-    pcf.nn.train_autoencoder(
-        model, result, config=fast_config(), velocity_errors=explicit, key=jr.key(0)
-    )
-    got = seen["velocity_errors"]
+    _fit(*fast_training(), ordering=result, velocity_errors=explicit)
+    got = seen["velocity_errors"][:N]
     want = model.normalizer.transform_velocity_errors(explicit)
     # The trainer rescales by one factor, so the ratio of the axes survives.
     np.testing.assert_allclose(

@@ -25,7 +25,6 @@ vel = {
     k: jnp.concatenate([vel[k], jnp.asarray(bad_p[:, i])]) for i, k in enumerate("xy")
 }
 N = pos["x"].shape[0]
-cfg = pcf.nn.TrainingConfig(show_pbar=False)
 
 offs, t0 = [], time.perf_counter()
 for m in range(M):
@@ -33,7 +32,7 @@ for m in range(M):
     idx = jax.random.randint(jax.random.fold_in(k, 7), (N,), 0, N)
     p = {c: v[idx] for c, v in pos.items()}
     v_ = {c: v[idx] for c, v in vel.items()}
-    _, r, _ = pcf.fit_track(p, v_, key=k, training_config=cfg)
+    _, r, _ = pcf.fit_track(p, v_, key=k)
     xy = r(jnp.linspace(*r.track_range, 600))
     offs.append(
         normal_offsets(np.stack([np.asarray(xy["x"]), np.asarray(xy["y"])], -1))

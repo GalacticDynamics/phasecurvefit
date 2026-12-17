@@ -184,25 +184,19 @@ def _mask_segment():
 
 
 class TestMaskTrackEnds:
-    """``TrainingConfig(track_ends="mask")`` ends the track at a mask's ends."""
+    """``fit_track(track_ends="mask")`` ends the track at a mask's ends."""
 
     @pytest.mark.parametrize("mixture", [None, pcf.som.SOMMixture()])
     def test_mask_ends_at_the_segment_ends(self, mixture):
         """The track over ``track_range`` ends within 0.1 of x=0 and x=4."""
         pos, vel = _mask_segment()
-        cfg = pcf.nn.TrainingConfig(
-            n_epochs_encoder=200,
-            n_epochs_decoder=150,
-            n_epochs_both=0,
-            batch_size=500,
-            track_ends="mask",
-            show_pbar=False,
-        )
         _, fitted, _ = pcf.fit_track(
             pos,
             vel,
             key=jax.random.key(0),
-            training_config=cfg,
+            trainer=pcf.nn.TrackTrainer(batch_size=500),
+            plan=pcf.nn.Plan(encoder=200, decoder=150, joint=0),
+            track_ends="mask",
             outlier_mixture=mixture,
         )
         ends = np.sort(np.asarray(fitted(jnp.asarray(fitted.track_range))["x"]))
@@ -254,15 +248,13 @@ class TestTrackRangeFit:
     def fitted(cls):
         """Fit the blurred segment once for the class."""
         pos, vel, w = _blurred_segment()
-        cfg = pcf.nn.TrainingConfig(
-            n_epochs_encoder=200,
-            n_epochs_decoder=150,
-            n_epochs_both=0,
-            batch_size=500,
-            show_pbar=False,
-        )
         _, fitted, _ = pcf.fit_track(
-            pos, vel, key=jax.random.key(0), weights=w, training_config=cfg
+            pos,
+            vel,
+            key=jax.random.key(0),
+            weights=w,
+            trainer=pcf.nn.TrackTrainer(batch_size=500),
+            plan=pcf.nn.Plan(encoder=200, decoder=150, joint=0),
         )
         return fitted
 

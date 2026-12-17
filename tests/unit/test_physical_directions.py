@@ -262,15 +262,18 @@ def test_quantity_normalizer_gives_the_same_scales_and_trains():
         norm_q, gamma_range=(0.0, 1.0), decoder=decoder, key=jr.key(2)
     )
     assert bool(jnp.all(jnp.isfinite(model.misalignment(jnp.linspace(0.0, 1.0, 4)))))
-    qs, ps = norm_q.transform(pos, vel)
-    cfg = pcf.nn.TrainingConfig(
-        n_epochs_encoder=2, n_epochs_decoder=2, n_epochs_both=2, show_pbar=False
+    ordering = pcf.orderers.OrderingResult(
+        pos, vel, jnp.arange(30), gamma_range=(0.0, 1.0)
     )
-    _, _, losses = pcf.nn.train_autoencoder(
-        model,
-        jnp.concat([qs, ps], axis=1),
-        jnp.arange(30),
-        config=cfg,
-        key=jr.key(3),
+    trainer = pcf.nn.TrackTrainer()
+    state = trainer.init(
+        jr.key(3),
+        pos,
+        vel,
+        ordering,
+        plan=pcf.nn.Plan(encoder=2, decoder=2, joint=2),
+        decoder=decoder,
+        normalizer=norm_q,
     )
-    assert bool(jnp.all(jnp.isfinite(losses)))
+    _, info = trainer.run(state, trainer.prepare(pos, vel, ordering))
+    assert bool(jnp.all(jnp.isfinite(info.loss)))

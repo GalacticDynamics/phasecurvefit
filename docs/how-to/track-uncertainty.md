@@ -36,11 +36,9 @@ pos = {
 }
 vel = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
 
-config = pcf.nn.TrainingConfig(
-    n_epochs_encoder=100, n_epochs_decoder=50, n_epochs_both=50, show_pbar=False
-)
+plan = pcf.nn.Plan(encoder=100, decoder=50, joint=50)
 ensemble = pcf.bootstrap_track(
-    pos, vel, key=jax.random.key(0), n_samples=5, training_config=config
+    pos, vel, key=jax.random.key(0), n_samples=5, plan=plan
 )
 len(ensemble.members)
 ```
@@ -109,20 +107,19 @@ error. With a {class}`~phasecurvefit.nn.MixtureMembershipConfig` the errors ente
 likelihood, so the fitted width `model.width` is the width of the track itself, with
 the measurement error taken out. Without one, each position residual is weighted by
 its inverse variance. `pcf.order` takes `position_errors` too and puts them on its
-result, so {func}`~phasecurvefit.nn.train_autoencoder` finds them there; the orderers
-do not use them yet.
+result, so {meth}`~phasecurvefit.nn.TrackTrainer.prepare` finds them there; the
+orderers do not use them yet.
 
 ```{code-cell} python
 err = {"x": jnp.full(200, 0.2), "y": jnp.full(200, 0.2)}
-config = pcf.nn.TrainingConfig(
-    n_epochs_encoder=100,
-    n_epochs_decoder=50,
-    n_epochs_both=50,
-    membership=pcf.nn.MixtureMembershipConfig(),
-    show_pbar=False,
-)
+trainer = pcf.nn.TrackTrainer(membership=pcf.nn.MixtureMembershipConfig())
 _, fitted, _ = pcf.fit_track(
-    pos, vel, key=jax.random.key(0), position_errors=err, training_config=config
+    pos,
+    vel,
+    key=jax.random.key(0),
+    position_errors=err,
+    trainer=trainer,
+    plan=plan,
 )
 fitted.model.width(jnp.array(0.0))
 ```

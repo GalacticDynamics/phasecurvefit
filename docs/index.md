@@ -54,10 +54,7 @@ vel = {"x": 0.6 * jnp.cos(t) - r * jnp.sin(t), "y": 0.6 * jnp.sin(t) + r * jnp.c
 shuffle = jax.random.permutation(kp, t.size)  # hide the true order
 pos, vel = jax.tree.map(lambda a: a[shuffle], (pos, vel))
 
-config = pcf.nn.TrainingConfig(show_pbar=False)
-ordering, fitted, losses = pcf.fit_track(
-    pos, vel, key=jax.random.key(1), training_config=config
-)
+ordering, fitted, losses = pcf.fit_track(pos, vel, key=jax.random.key(1))
 track = fitted(jnp.linspace(*fitted.track_range, 300))  # the smooth mean track
 print(fitted.gamma.shape)  # an ordering coordinate for every sample: (400,)
 ```
@@ -97,9 +94,8 @@ pos = {"x": X.ravel()[keep], "y": Y.ravel()[keep]}
 vel = jax.tree.map(jnp.zeros_like, pos)  # an image has no velocities
 weights = image.ravel()[keep]  # weighted by the density there
 
-config = pcf.nn.TrainingConfig(show_pbar=False)
 ordering, fitted, losses = pcf.fit_track(
-    pos, vel, key=jax.random.key(1), weights=weights, training_config=config
+    pos, vel, key=jax.random.key(1), weights=weights
 )
 track = fitted(jnp.linspace(*fitted.track_range, 300))  # the smooth mean track
 print(fitted.gamma.shape == weights.shape)  # a gamma for every pixel: True

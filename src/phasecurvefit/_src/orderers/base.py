@@ -171,7 +171,7 @@ class AbstractOrderer(ReprMixin, eqx.Module):
         ``position_errors`` are optional per-tracer 1-sigma errors, a dict with
         the positions' keys. No built-in orderer uses them yet; each validates
         them and carries them through on the result's ``position_errors``, so
-        :func:`~phasecurvefit.nn.train_autoencoder` sees them too.
+        :class:`~phasecurvefit.nn.TrackTrainer` sees them too.
         An orderer that does not take the keyword still works until errors are
         given; then it raises ``TypeError``, so add the keyword to take part.
         ``velocity_errors`` are the same for the velocities: validated, carried
@@ -183,7 +183,7 @@ class AbstractOrderer(ReprMixin, eqx.Module):
         does; one that cannot (``MSTOrderer``, ``LocalFlowOrderer``) orders as
         if they were absent. Every built-in orderer carries them through on the
         result's ``weights``, so a later chain stage and
-        :func:`~phasecurvefit.nn.train_autoencoder` see them too.
+        :class:`~phasecurvefit.nn.TrackTrainer` see them too.
 
         ``init`` is an optional result from a previous ordering stage. An
         orderer that can refine a prior ordering uses it --
@@ -256,7 +256,7 @@ def order(
     ``weights`` gives each tracer a weight, e.g. the density at each pixel of a
     density field. Orderers that can use them do (see
     :meth:`~phasecurvefit.orderers.AbstractOrderer.order`), and the result
-    carries them on to :func:`~phasecurvefit.nn.train_autoencoder`:
+    carries them on to :class:`~phasecurvefit.nn.TrackTrainer`:
 
     >>> pcf.order(q, p, weights=jnp.array([1.0, 2.0, 1.0])).weights
     Array([1., 2., 1.], dtype=float32)

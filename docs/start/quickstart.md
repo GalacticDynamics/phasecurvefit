@@ -86,10 +86,7 @@ outlier mixture calls background, then trains an autoencoder that gives every po
 $x(\gamma)$. Training takes a few seconds.
 
 ```{code-cell} python
-config = pcf.nn.TrainingConfig(show_pbar=False)
-ordering, fitted, losses = pcf.fit_track(
-    pos, vel, key=jax.random.key(1), training_config=config
-)
+ordering, fitted, losses = pcf.fit_track(pos, vel, key=jax.random.key(1))
 ```
 
 Calling the fitted result with values of $\gamma$ evaluates the track.

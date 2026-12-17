@@ -307,8 +307,21 @@ model = pcf.nn.EncoderExternalDecoder(
     decoder=pcf.nn.RunningMeanDecoder(window_size=0.05),
     normalizer=normalizer,
 )
-result, opt_state, losses = pcf.nn.train_autoencoder(model, walkresult, key=train_key)
+
+# Train the encoder on the walk's ordering, in the normalized coordinates.
+qn, pn = normalizer.transform(walkresult.positions, walkresult.velocities)
+ws = jnp.concat([qn, pn], axis=1)
+encoder, _, losses = pcf.nn.train_ordering_net(
+    model.encoder, ws, walkresult.indices, chord=walkresult.chord, key=train_key
+)
+model = eqx.tree_at(lambda m: m.encoder, model, encoder)
+
+# Fill in the running mean from the trained encoder.
+model = eqx.tree_at(lambda m: m.decoder, model, model.decoder.update(model, ws))
 ```
+
+`train_ordering_net` trains the encoder alone. The decoder's `update` then encodes
+every star with it and stores their $\gamma$ and positions.
 
 Only the encoder trains, so the loss curve has a single phase with a single
 objective (compare the three-phase curve in the
@@ -333,24 +346,24 @@ print(f"Final loss: {losses[-1]:.6f}")
 ## Result
 
 ```{code-cell} ipython3
-def running_mean_path(result, window_size, n=2_000):
+def running_mean_path(model, window_size, n=2_000):
     """Evaluate the running-mean path with a given window, away from the tips.
 
     Within half a window of either end the window is one-sided, so we stop there.
     """
-    result_w = eqx.tree_at(lambda r: r.model.decoder.window_size, result, window_size)
-    g_train = result_w.model.decoder.gamma_train
+    model_w = eqx.tree_at(lambda m: m.decoder.window_size, model, window_size)
+    g_train = model_w.decoder.gamma_train
     lo = float(g_train.min()) + window_size / 2
     hi = float(g_train.max()) - window_size / 2
-    return result_w(jnp.linspace(lo, hi, n))
+    return model_w.decode(jnp.linspace(lo, hi, n))
 ```
 
 ```{code-cell} ipython3
 fig, ax = plt.subplots(figsize=(12, 10))
 
-all_gamma, all_probs = result.model.encode(result.positions, result.velocities)
+all_gamma, all_probs = model.encode(walkresult.positions, walkresult.velocities)
 rejected_membership = all_probs < 0.5  # the running mean's member threshold
-qs_pred = running_mean_path(result, window_size=0.05)
+qs_pred = running_mean_path(model, window_size=0.05)
 
 # Plot all points with gradient coloring
 im = ax.scatter(
@@ -436,7 +449,7 @@ _, pos_true, _ = make_self_intersecting_stream(key, n=4_000, noise_sigma=0)
 window_sizes = [0.002, 0.01, 0.05, 0.1]
 fig, axs = plt.subplots(2, 2, figsize=(12, 12), sharex=True, sharey=True)
 for ax, w in zip(axs.flat, window_sizes, strict=True):
-    path = running_mean_path(result, w)
+    path = running_mean_path(model, w)
     ax.scatter(qs["x"], qs["y"], s=4, c="0.75")
     ax.plot(
         pos_true["x"], pos_true["y"], c="tab:red", lw=1, ls="--", label="true curve"

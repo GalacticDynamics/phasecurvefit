@@ -72,11 +72,12 @@ def test_autoencoder_trains():
     key = jax.random.key(0)
     result = pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer(metric_scale=0.1))
 
-    normalizer = pcf.nn.StandardScalerNormalizer(pos, vel)
-    autoencoder = pcf.nn.PathAutoencoder.make(
-        normalizer, gamma_range=result.gamma_range, key=key
-    )
-    config = pcf.nn.TrainingConfig(n_epochs_encoder=2, n_epochs_both=2, show_pbar=False)
-    _, _, losses = pcf.nn.train_autoencoder(autoencoder, result, config=config, key=key)
+    trainer = pcf.nn.TrackTrainer()
+    plan = pcf.nn.Plan(encoder=2, decoder=100, joint=2)
+    state = trainer.init(key, pos, vel, result, plan=plan)
+    state, info = trainer.run(state, trainer.prepare(pos, vel, result))
+    losses = info.loss
+    fit = trainer.result(state, pos, vel, result)
 
+    assert fit.gamma.shape == (len(pos["x"]),)
     assert np.all(np.isfinite(np.asarray(losses)))

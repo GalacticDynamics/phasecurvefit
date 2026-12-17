@@ -7,6 +7,12 @@ import pytest
 import phasecurvefit as pcf
 
 
+def _fit_opts(fast_training, /, **overrides):
+    """``fit_track``'s ``trainer`` and ``plan`` from the ``fast_training`` fixture."""
+    trainer, plan = fast_training(**overrides)
+    return {"trainer": trainer, "plan": plan}
+
+
 def _arc_with_far_pair():
     """Build a half-circle arc of 80 tracers plus two interlopers past its tip.
 
@@ -29,23 +35,23 @@ def test_fit_track_exists():
     assert callable(pcf.fit_track)
 
 
-def test_default_fit(fast_config, arc):
+def test_default_fit(fast_training, arc):
     """The default call runs, matches the pipeline, is queryable and reproducible.
 
     These share one ``fit_track`` call on the same inputs (each used to retrain
     the same model), plus a second call to check the ``key`` argument.
     """
     pos, vel, _ = arc(n=30)
-    cfg = fast_config()
+    trainer, plan = fast_training()
     key = jax.random.key(0)
     ordering, fitted, losses = pcf.fit_track(
-        pos, vel, key=key, n_prototypes=8, training_config=cfg
+        pos, vel, key=key, n_prototypes=8, trainer=trainer, plan=plan
     )
 
     # Ordering, model build, and training all actually ran.
     assert isinstance(ordering, pcf.orderers.OrderingResult)
     assert isinstance(fitted, pcf.nn.AutoencoderResult)
-    assert losses.shape == (cfg.n_epochs,)
+    assert losses.shape == (sum(plan.counts),)
     assert jnp.all(jnp.isfinite(losses))
 
     # The ordering step is not silently different from calling it directly.
@@ -61,14 +67,14 @@ def test_default_fit(fast_config, arc):
 
     # The one top-level ``key`` argument must fully determine the result.
     _o2, fitted2, _l2 = pcf.fit_track(
-        pos, vel, key=key, n_prototypes=8, training_config=cfg
+        pos, vel, key=key, n_prototypes=8, trainer=trainer, plan=plan
     )
     assert jnp.array_equal(out["x"], fitted2(jnp.array(0.0))["x"])
 
 
 @pytest.mark.trains_everywhere
 @pytest.mark.parametrize("mix", [None, pcf.som.SOMMixture(background_inflate=2.0)])
-def test_outlier_mixture_is_passed_to_the_pipeline(fast_config, arc, mix):
+def test_outlier_mixture_is_passed_to_the_pipeline(fast_training, arc, mix):
     """``outlier_mixture`` orders as the default pipeline given it."""
     pos, vel, _ = arc(n=30)
     direct = pcf.orderers.default_pipeline(
@@ -80,12 +86,12 @@ def test_outlier_mixture_is_passed_to_the_pipeline(fast_config, arc, mix):
         key=jax.random.key(0),
         n_prototypes=8,
         outlier_mixture=mix,
-        training_config=fast_config(),
+        **_fit_opts(fast_training),
     )
     assert jnp.array_equal(ordering.indices, direct.indices)
 
 
-def test_interlopers_past_a_tip_are_left_out_of_the_ordering(fast_config):
+def test_interlopers_past_a_tip_are_left_out_of_the_ordering(fast_training):
     """Tracers far off the stream past its tip are not ordered.
 
     The outlier mixture is on by default. Without it, the ordering puts them at
@@ -101,17 +107,17 @@ def test_interlopers_past_a_tip_are_left_out_of_the_ordering(fast_config):
         vel,
         key=jax.random.key(0),
         n_prototypes=10,
-        training_config=fast_config(),
+        **_fit_opts(fast_training),
     )
     ordered = set(ordering.indices[ordering.indices >= 0].tolist())
     assert ordered.isdisjoint({80, 81})
     assert len(ordered) == 80
 
 
-def test_falls_back_below_n_prototypes_and_still_trains(fast_config, arc):
+def test_falls_back_below_n_prototypes_and_still_trains(fast_training, arc):
     """Too few tracers for the SOM stage must not stop the pipeline overall.
 
-    The MST-only fallback still hands train_autoencoder a valid result -- one
+    The MST-only fallback still hands the trainer a valid result -- one
     with no SOM backbone of its own -- and training must adapt rather than
     assume the SOM ran.
     """
@@ -121,7 +127,7 @@ def test_falls_back_below_n_prototypes_and_still_trains(fast_config, arc):
         vel,
         key=jax.random.key(0),
         n_prototypes=15,
-        training_config=fast_config(batch_size=5),
+        **_fit_opts(fast_training, batch_size=5),
     )
     assert isinstance(ordering, pcf.orderers.OrderingResult)
     assert ordering.backbone_size is not None  # the MST stage alone ran
@@ -129,7 +135,7 @@ def test_falls_back_below_n_prototypes_and_still_trains(fast_config, arc):
     assert fitted.model.normalizer.n_spatial_dims == len(pos)
 
 
-def test_interlopers_are_left_out_with_weights(fast_config):
+def test_interlopers_are_left_out_with_weights(fast_training):
     """The rejection works with weights, which clipping could not."""
     pos, vel = _arc_with_far_pair()
     ordering, _fitted, _losses = pcf.fit_track(
@@ -139,7 +145,7 @@ def test_interlopers_are_left_out_with_weights(fast_config):
         weights=jnp.ones(82).at[:40].set(2.0),
         n_prototypes=10,
         outlier_mixture=pcf.som.SOMMixture(),
-        training_config=fast_config(),
+        **_fit_opts(fast_training),
     )
     ordered = set(ordering.indices[ordering.indices >= 0].tolist())
     assert ordered.isdisjoint({80, 81})
