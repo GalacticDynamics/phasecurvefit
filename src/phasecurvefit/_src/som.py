@@ -828,8 +828,9 @@ def fit(
     # Exact, not an approximation, and combines K partial sums rather than N.
     # `check_matching_keys` made both dicts share ``keys``.
     n_pos = len(keys)
-    stacked = _pack(data_q, data_p, keys)
-    dtype = stacked.dtype
+    # Integer data (pixel indices) is legal; the fit needs an inexact dtype.
+    dtype = jnp.result_type(_pack(data_q, data_p, keys).dtype, float)
+    stacked = _pack(data_q, data_p, keys).astype(dtype)
     # Cast before squaring, not after: the integer square would overflow int32
     # past K = 46342, and casting the (K,) lattice is cheaper than casting the
     # (K, K) result. Exact integers stop at 2**24, but those entries are far
