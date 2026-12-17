@@ -248,8 +248,8 @@ class RidgeOrderer(AbstractOrderer):
             backbone, chord = backbone * scale + centre, chord[:n] * scale
         indices = jnp.argsort(chord, stable=True).astype(jnp.int32)
         return OrderingResult(
-            positions=dict(positions),
-            velocities=dict(velocities),
+            positions={c: jnp.asarray(v) for c, v in positions.items()},
+            velocities={c: jnp.asarray(v) for c, v in velocities.items()},
             indices=indices,
             gamma_range=(-1.0, 1.0),
             backbone={c: backbone[:, i] for i, c in enumerate(comps)},

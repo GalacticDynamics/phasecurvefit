@@ -365,6 +365,7 @@ class TestBandwidthEstimate:
         assert sub_pts.shape == (5, 2)
         np.testing.assert_array_equal(jnp.sort(sub_w[sub_valid]), [1.0, 2.0, 3.0])
         assert int(jnp.sum(sub_valid)) == 3
+        np.testing.assert_array_equal(sub_pts[sub_valid], pts[jnp.array([1, 3, 6])])
         assert float(jnp.min(sub_pts[~sub_valid, 0])) > float(jnp.max(pts[:, 0]))
         valid = jnp.arange(10) < 7  # the last three are padding
         _, sub_w, sub_valid = _subsample(pts, w, 7, valid)
