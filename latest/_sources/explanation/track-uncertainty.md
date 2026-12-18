@@ -64,8 +64,7 @@ were 12 independent datasets and 20 members per ensemble, with the default
 the default ramp (see [](../reference/migration/v0.4-to-v0.5.md)), so I have not
 re-measured these numbers with v0.5. At 46 points along the true curve, I took
 each member's signed offset along the true normal, and counted the true curve as
-covered when the offset 0 lay inside the central 68% or 95% of the members. The
-prototypes are in `prototypes/track_uncertainty/` in the repository.
+covered when the offset 0 lay inside the central 68% or 95% of the members.
 
 | method | 68% coverage | 95% coverage | 68% half-width | cost per member |
 |---|---|---|---|---|
