@@ -1,7 +1,9 @@
 """Input checks: ``ValueError`` on concrete inputs, ``eqx.error_if`` when traced."""
 
 __all__: tuple[str, ...] = (
+    "check_direction",
     "check_matching_keys",
+    "check_metric_scale",
     "check_nan_policy",
     "check_position_errors",
     "check_velocity_errors",
@@ -16,6 +18,7 @@ from typing import Any
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 
 def value_error_if[T](x: T, pred: object, msg: str, /) -> T:
@@ -67,6 +70,47 @@ def check_nan_policy(nan_policy: object, /) -> None:
     """Raise ``ValueError`` unless ``nan_policy`` is ``"raise"`` or ``"omit"``."""
     if nan_policy not in ("raise", "omit"):
         msg = f"nan_policy must be 'raise' or 'omit', got {nan_policy!r}."
+        raise ValueError(msg)
+
+
+def check_direction(direction: object, /) -> None:
+    """Raise ``ValueError`` unless ``direction`` is a walk direction."""
+    if direction not in ("forward", "backward", "both"):
+        msg = f"direction must be 'forward', 'backward' or 'both', got {direction!r}."
+        raise ValueError(msg)
+
+
+def check_metric_scale(metric_scale: Any, /) -> None:
+    """Raise ``ValueError`` unless ``metric_scale`` is a non-negative scalar.
+
+    The scale converts a velocity term into position units, so a negative one
+    flips that term's sign, and NaN would turn every distance into NaN. Zero is
+    the documented position-only limit. A ``Quantity`` is checked by its value.
+    ``None`` means "unset". The sign is only checked when the value is known
+    here: a scale with no value yet (an abstract ``jit`` tracer, or one mapped by
+    ``vmap``) is left alone, since concretising it would fail. The shape is
+    static, so it is always checked.
+    """
+    if metric_scale is None:
+        return
+    if jnp.ndim(metric_scale) != 0:
+        msg = (
+            f"metric_scale must be a scalar; got shape "
+            f"{jnp.shape(metric_scale)}. It is one time converting "
+            f"velocity differences into position units, not a per-"
+            f"observation array."
+        )
+        raise ValueError(msg)
+    value = getattr(metric_scale, "value", metric_scale)
+    if isinstance(value, jax.core.Tracer):
+        value = value.to_concrete_value()  # type: ignore[no-untyped-call]  # untyped jax internal
+    if value is None:
+        return
+    # NumPy, not ``jnp``: inside a trace a ``jnp`` comparison stages an op and
+    # returns a tracer even when its operand is a plain constant, and ``if`` on
+    # that fails on older JAX.
+    if not np.all(np.asarray(value) >= 0):
+        msg = f"metric_scale must be non-negative, got {metric_scale!r}."
         raise ValueError(msg)
 
 

@@ -1363,3 +1363,25 @@ class TestMSTPureJax:
         orderer.order(*cut)
         new_size = mst._jax_graph_jit._cache_size()  # type: ignore[attr-defined]  # private jax API
         assert new_size == size
+
+
+@pytest.mark.parametrize("path", _CLIP_PATHS)
+@pytest.mark.parametrize("sign", [1.0, -1.0])
+def test_chord_monotone_in_visit_order_on_exact_ties(path, sign):
+    """A tracer equidistant from two backbone vertices gets one vertex from both.
+
+    The ordering keys and the chord both read the nearest backbone vertex. On
+    an integer grid a tracer off the backbone can be exactly equidistant from
+    two vertices; the two reads used to pick different ones, so the chord was
+    not monotone along the visit order.
+    """
+    x = np.array([1.0, 4.0, 2.0, 0.0, 1.0, 0.0, 3.0])
+    y = np.array([1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0])
+    pos = {"x": jnp.asarray(x), "y": jnp.asarray(y)}
+    vel = {"x": jnp.full(7, sign), "y": jnp.zeros(7)}
+    res = _order_on(
+        path, pos, vel, k=6, orient_by_velocity=True, on_disconnected="connect"
+    )
+    visit = np.asarray(res.indices)
+    chord = np.asarray(res.chord)[visit[visit >= 0]]
+    assert np.all(np.diff(chord) >= 0)

@@ -418,7 +418,9 @@ class SOMMixture:
     the posterior membership :math:`r_n` of each datum (the E-step), fits
     :math:`\pi` and :math:`s` by their closed-form M-steps, and counts each
     datum by :math:`\omega_n r_n` in the prototype update. A weight
-    :math:`\omega_n` multiplies every sum and never enters :math:`r_n`.
+    :math:`\omega_n` multiplies every sum. It enters :math:`r_n` only through
+    the segment shares, each segment's weighted fraction of the data, and not
+    as a factor on :math:`r_n` itself.
     :doc:`/explanation/som` explains the model.
 
     The background needs room outside the curve. Samples that fill their own
@@ -708,7 +710,8 @@ def fit(
     after another orderer, where the lattice starts from bin means that cut
     inside the curve's bends. A weight
     multiplies every sum, the M-steps included, so a datum of weight ``w``
-    counts like ``w`` coincident copies; it never enters ``r_n``. A fit whose
+    counts like ``w`` coincident copies. It enters ``r_n`` only through the
+    segment shares, not as a factor on ``r_n`` itself. A fit whose
     mixing fraction ends below 0.5 keeps every datum, with ``responsibility``
     1: it called most of the data background, which is what happens when the
     data fill their own bounding box.
@@ -825,8 +828,9 @@ def fit(
     # Exact, not an approximation, and combines K partial sums rather than N.
     # `check_matching_keys` made both dicts share ``keys``.
     n_pos = len(keys)
-    stacked = _pack(data_q, data_p, keys)
-    dtype = stacked.dtype
+    # Integer data (pixel indices) is legal; the fit needs an inexact dtype.
+    dtype = jnp.result_type(_pack(data_q, data_p, keys).dtype, float)
+    stacked = _pack(data_q, data_p, keys).astype(dtype)
     # Cast before squaring, not after: the integer square would overflow int32
     # past K = 46342, and casting the (K,) lattice is cheaper than casting the
     # (K, K) result. Exact integers stop at 2**24, but those entries are far

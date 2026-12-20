@@ -35,6 +35,7 @@ from phasecurvefit._src.abstract_result import AbstractResult
 from phasecurvefit._src.algorithm import StateMetadata
 from phasecurvefit._src.checks import (
     check_matching_keys,
+    check_metric_scale,
     check_nan_policy,
     check_position_errors,
     check_velocities,
@@ -219,7 +220,10 @@ class SOMOrderer(AbstractOrderer):
         :attr:`OrderingResult.indices` and ``nan`` in
         :attr:`OrderingResult.chord`, the same contract as a point a prior
         stage never visited. It combines with ``weights``: a weight multiplies
-        a tracer's terms and never changes its membership. See
+        a tracer's terms, so a tracer of weight ``w`` counts like ``w``
+        coincident copies. The weights also set each segment's share of the
+        members, so they shift every tracer's membership a little, but a weight
+        does not scale its own tracer's membership directly. See
         :func:`phasecurvefit.som.fit` for the algorithm.
     nan_policy
         What to do with a NaN velocity when this stage reads velocities, i.e.
@@ -295,6 +299,7 @@ class SOMOrderer(AbstractOrderer):
     def __check_init__(self) -> None:
         """Reject invalid configuration early, at construction."""
         check_nan_policy(self.nan_policy)
+        check_metric_scale(self.metric_scale)
         if self.metric is not None:
             # Documented on ``metric`` above; enforced here so the failure lands
             # at construction rather than deep inside a jitted fit.
@@ -314,18 +319,6 @@ class SOMOrderer(AbstractOrderer):
                 f"None, got {type(self.outlier_mixture).__name__}."
             )
             raise TypeError(msg)
-        if self.metric_scale is not None and jnp.ndim(self.metric_scale) != 0:
-            # Shape is static even for a tracer, so this is safe to check when
-            # the orderer is built inside a transform. Without it a non-scalar
-            # reaches the truthiness test below and raises NumPy's generic
-            # "truth value of an array ... is ambiguous", naming nothing.
-            msg = (
-                f"metric_scale must be a scalar; got shape "
-                f"{jnp.shape(self.metric_scale)}. It is one time converting "
-                f"velocity differences into position units, not a per-"
-                f"observation array."
-            )
-            raise ValueError(msg)
         # ``isinstance`` first: it is static, so naming a velocity-aware
         # metric explicitly skips the scale comparison below entirely and the
         # orderer stays buildable under ``jit`` with a traced scale.
@@ -607,8 +600,11 @@ class SOMOrderer(AbstractOrderer):
             slot = jnp.arange(n_obs)
             mask = slot < n_vis
             work = jnp.where(mask, compact, compact[jnp.maximum(n_vis - 1, 0)])
-        sub_q = {k: v[work] for k, v in full_q.items()}
-        sub_p = {k: v[work] for k, v in full_p.items()}
+        # The SOM fit needs inexact data (``jnp.finfo``); integer tracers
+        # (pixel indices) are cast like ``MSTOrderer`` and ``RidgeOrderer`` do.
+        dtype = jnp.result_type(*full_q.values(), *full_p.values(), float)
+        sub_q = {k: v[work].astype(dtype) for k, v in full_q.items()}
+        sub_p = {k: v[work].astype(dtype) for k, v in full_p.items()}
         sub_w = None if weights is None else weights[work]
 
         if init is None:

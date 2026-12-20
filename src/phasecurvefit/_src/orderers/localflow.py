@@ -19,6 +19,8 @@ from phasecurvefit._src.algorithm import (
     _local_flow_walk,
 )
 from phasecurvefit._src.checks import (
+    check_direction,
+    check_metric_scale,
     check_nan_policy,
     check_position_errors,
     check_velocity_errors,
@@ -156,8 +158,10 @@ class LocalFlowOrderer(AbstractOrderer):
     nan_policy: NanPolicy = eqx.field(static=True, default="raise")
 
     def __check_init__(self) -> None:
-        """Reject an unknown ``nan_policy`` at construction."""
+        """Reject an unknown ``direction`` or ``nan_policy`` at construction."""
+        check_direction(self.direction)
         check_nan_policy(self.nan_policy)
+        check_metric_scale(self.metric_scale)
 
     @plum.dispatch
     def order(
