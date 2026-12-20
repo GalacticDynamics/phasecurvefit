@@ -376,7 +376,7 @@ def test_walk_params_cannot_step():
 def test_order_rejects_prior_without_orderer():
     pos, vel = _arc()
     prior = pcf.order(pos, vel, ORDERERS["mst"])
-    with pytest.raises(ValueError, match="`prior` is not used by the default ordering"):
+    with pytest.raises(ValueError, match="`prior` is not used by the default orderer"):
         pcf.order(pos, vel, prior=prior)
 
 

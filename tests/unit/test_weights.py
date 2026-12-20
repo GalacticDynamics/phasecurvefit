@@ -371,19 +371,17 @@ class TestTrainAutoencoderWeights:
 
         assert loss(jnp.full(200, 3.0)) == pytest.approx(3 * loss(jnp.ones(200)))
 
-    def test_fit_track_passes_weights(self, arc):
-        """fit_track threads weights through to the ordering it trains on."""
+    def test_pipeline_passes_weights(self, arc):
+        """TrackPipeline threads weights through to the ordering it trains on."""
         pos, vel, _ = arc(n=60, unit_velocity=True, shuffle=False)
         w = jnp.linspace(1.0, 2.0, 60)
-        ordering, fitted, _ = pcf.fit_track(
-            pos,
-            vel,
-            key=jr.key(0),
-            weights=w,
-            n_prototypes=10,
-            trainer=pcf.nn.TrackTrainer(batch_size=200),
-            plan=_PLAN,
+        pipe = pcf.TrackPipeline(
+            trainer=pcf.nn.TrackTrainer(batch_size=200), plan=_PLAN
         )
+        state, _ = pipe.fit(jr.key(0), pos, vel, weights=w)
+        ordering = pipe.project(state, pos, vel, weights=w)
+        fitted = pipe.result(state, pos, vel, weights=w)
+        assert ordering.weights is not None
         np.testing.assert_allclose(ordering.weights, w)
         assert bool(jnp.all(jnp.isfinite(fitted.gamma)))
 

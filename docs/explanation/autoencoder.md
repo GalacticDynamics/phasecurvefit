@@ -179,7 +179,7 @@ Two things guard against this.
   needs the few bins of line density just inside it to be non-empty. A track that
   bends out to a handful of interlopers passes them one at a time, with empty bins
   in between, and that stretch is cut. This applies to every trained result.
-- {func}`~phasecurvefit.fit_track` can order with the SOM's outlier mixture,
+- {class}`~phasecurvefit.TrackPipeline` can order with the SOM's outlier mixture,
   `outlier_mixture=SOMMixture()` ([](som.md)). A sample the mixture calls background
   is left out of the ordering, so the encoder learns it as a non-member and the track
   has no reason to reach for it. On the gapped stream this left out 13 of the 16

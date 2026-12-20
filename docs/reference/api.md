@@ -7,23 +7,43 @@ Complete API documentation for phasecurvefit.
 
 ## Main Functions
 
-`order` is the primary entry point. With no orderer it runs `default_pipeline`, an
-MST backbone refined by a SOM; `fit_track` goes on to fit the autoencoder.
+`order` is the primary entry point. With no orderer it runs an MST backbone refined
+by a SOM, which needs at least 15 tracers. `TrackPipeline` goes on to fit the
+autoencoder, and `bootstrap` refits it on resamples for an uncertainty band.
 
 ```{autofunction} order
 ```
 
-```{autofunction} phasecurvefit.orderers.default_pipeline
+```{autoclass} TrackPipeline
+:members: init, fit, run, step, restart, params, project, encode, result, replace
 ```
 
-```{autofunction} fit_track
+```{autoclass} FitState
 ```
 
-```{autofunction} bootstrap_track
+```{autoclass} FitParams
+```
+
+```{autoclass} FitInfo
+```
+
+```{autofunction} bootstrap
 ```
 
 ```{autoclass} TrackEnsemble
-:members: offsets, radius
+:members: from_params, offsets, radius
+```
+
+```{autoclass} TrackResult
+:members:
+:show-inheritance:
+```
+
+```{autoclass} Plan
+:members: replace, counts
+```
+
+```{autoexception} AlreadyDoneError
 ```
 
 ```{autofunction} combine_results
@@ -276,10 +296,14 @@ Neural network for interpolating skipped tracers. See [Autoencoder Guide](../how
 ```
 
 ```{autoclass} phasecurvefit.nn.Plan
+:no-index:
 :members: replace, counts
 ```
 
 ```{autoclass} phasecurvefit.nn.TrainState
+```
+
+```{autoclass} phasecurvefit.nn.TrainParams
 ```
 
 ```{autoclass} phasecurvefit.nn.TrainData
@@ -292,6 +316,7 @@ Neural network for interpolating skipped tracers. See [Autoencoder Guide](../how
 ```
 
 ```{autoexception} phasecurvefit.nn.AlreadyDoneError
+:no-index:
 ```
 
 ```{autoclass} phasecurvefit.nn.AbstractTrackNet
@@ -344,7 +369,8 @@ Neural network for interpolating skipped tracers. See [Autoencoder Guide](../how
 :show-inheritance:
 ```
 
-```{autoclass} phasecurvefit.nn.AutoencoderResult
+```{autoclass} phasecurvefit.nn.TrackResult
+:no-index:
 :members:
 :show-inheritance:
 ```

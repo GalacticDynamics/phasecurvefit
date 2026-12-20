@@ -532,15 +532,15 @@ def order(
 ) -> AbstractResult:
     """Order tracers with ``orderer``: ``init``, ``run`` to the end, ``project``.
 
-    With no ``orderer``, ``order(positions, velocities)`` runs
-    :func:`~phasecurvefit.orderers.default_pipeline`: an MST backbone ordering
-    refined by a SOM (``MSTOrderer() | SOMOrderer()``), falling back to the MST
-    alone when there are too few tracers for the SOM, and bridging any gap in the
-    path rather than dropping a side of it. It takes no ``prior`` (a
-    ``ValueError`` says so). Pass any
-    :class:`~phasecurvefit.orderers.AbstractOrderer` -- e.g.
-    ``LocalFlowOrderer()`` for the velocity-following walk -- to select a
-    different algorithm.
+    With no ``orderer``, ``order(positions, velocities)`` runs the default: an
+    MST backbone ordering refined by a 15-prototype SOM
+    (``MSTOrderer(...) | SOMOrderer(n_prototypes=15)``), oriented along the
+    velocities and bridging any gap in the path rather than dropping a side of
+    it. It needs at least 15 tracers and takes no ``prior`` (a ``ValueError``
+    says so for either). Pass any
+    :class:`~phasecurvefit.orderers.AbstractOrderer` -- e.g. ``MSTOrderer()``
+    for a few tracers, or ``LocalFlowOrderer()`` for the velocity-following walk
+    -- to select a different algorithm.
 
     With an orderer this is ``orderer.init``, then ``orderer.run`` for
     ``orderer.num_steps(n_obs)`` steps, then ``orderer.project``, so it equals
@@ -550,18 +550,27 @@ def order(
     --------
     >>> import jax.numpy as jnp
     >>> import phasecurvefit as pcf
-    >>> q = {"x": jnp.array([0.0, 1.0, 2.0])}
-    >>> p = {"x": jnp.array([1.0, 1.0, 1.0])}
 
-    The default is an MST backbone refined by a SOM. Three tracers are too few
-    for the SOM, so here it is the MST alone, oriented along the velocity:
+    The default is an MST backbone refined by a SOM, oriented along the
+    velocity:
 
-    >>> pcf.order(q, p).indices
-    Array([0, 1, 2], dtype=int32)
-    >>> pcf.order(q, p).gamma_range  # the walk's would be (0.0, 1.0)
+    >>> ang = jnp.linspace(0.0, jnp.pi, 40)
+    >>> arc = {"x": jnp.cos(ang), "y": jnp.sin(ang)}
+    >>> flow = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
+    >>> res = pcf.order(arc, flow)
+    >>> res.indices[:5]
+    Array([0, 1, 2, 3, 4], dtype=int32)
+    >>> res.gamma_range  # the walk's would be (0.0, 1.0)
     (-1.0, 1.0)
 
-    Or pass an orderer, e.g. the velocity-following walk:
+    Three tracers are too few for the SOM, so pass an orderer, e.g. the MST
+    alone or the velocity-following walk:
+
+    >>> q = {"x": jnp.array([0.0, 1.0, 2.0])}
+    >>> p = {"x": jnp.array([1.0, 1.0, 1.0])}
+    >>> mst = pcf.orderers.MSTOrderer(orient_by_velocity=True)
+    >>> pcf.order(q, p, mst).indices
+    Array([0, 1, 2], dtype=int32)
 
     >>> res = pcf.order(q, p, pcf.orderers.LocalFlowOrderer(metric_scale=1.0))
     >>> res.indices
@@ -579,17 +588,18 @@ def order(
     density field. Orderers that can use them do, and the result carries them
     on to :class:`~phasecurvefit.nn.TrackTrainer`:
 
-    >>> pcf.order(q, p, weights=jnp.array([1.0, 2.0, 1.0])).weights
+    >>> mst = pcf.orderers.MSTOrderer()
+    >>> pcf.order(q, p, mst, weights=jnp.array([1.0, 2.0, 1.0])).weights
     Array([1., 2., 1.], dtype=float32)
 
     """
     _check_not_empty(positions, velocities)
     kw: dict[str, Any] = {"weights": weights, "metadata": metadata}
     if orderer is None:
-        # Lazy import: default_pipeline imports the orderers, which import
-        # AbstractOrderer from this module.
-        from phasecurvefit._src.orderers.default_pipeline import (  # noqa: PLC0415
-            default_pipeline,
+        # Lazy import: the default chains orderers that import this module.
+        from phasecurvefit._src.orderers.defaults import (  # noqa: PLC0415
+            N_PROTOTYPES,
+            default_orderer,
         )
 
         if prior is not None:
@@ -597,19 +607,23 @@ def order(
             # and the SOM is fed the MST's. Dropping ``prior`` silently would
             # change the answer without telling the caller.
             msg = (
-                "`prior` is not used by the default ordering pipeline (MST | SOM); "
+                "`prior` is not used by the default orderer (MST | SOM); "
                 "pass an explicit orderer that takes it, e.g. "
                 "`pcf.orderers.LocalFlowOrderer()`."
             )
             raise ValueError(msg)
-        return default_pipeline(
-            positions,
-            velocities,
-            key=key,
-            position_errors=position_errors,
-            velocity_errors=velocity_errors,
-            **kw,
-        )
+        # An input with no arrays (e.g. None) is left to dispatch, which names
+        # the type error.
+        leaves = jax.tree.leaves(positions)
+        n = int(jnp.shape(leaves[0])[0]) if leaves else N_PROTOTYPES
+        if n < N_PROTOTYPES:
+            msg = (
+                f"the default orderer (MST | SOM) needs at least {N_PROTOTYPES} "
+                f"tracers for its SOM, got {n}; pass an orderer, e.g. "
+                "`pcf.orderers.MSTOrderer()`."
+            )
+            raise ValueError(msg)
+        orderer = default_orderer()
     state = orderer.init(key, positions, velocities, prior=prior, **kw)
     n = int(jnp.shape(zeroth(positions.values()))[0])
     state, _ = orderer.run(state, positions, velocities, orderer.num_steps(n), **kw)

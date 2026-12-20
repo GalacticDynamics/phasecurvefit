@@ -36,7 +36,7 @@ references:
     doi: 10.3847/1538-4357/ac93ee
     notes: >-
       Cite if you use momentum-weighted ordering (LocalFlowOrderer) or the
-      autoencoder (PathAutoencoder, train_autoencoder, fit_track).
+      autoencoder (PathAutoencoder, TrackTrainer, TrackPipeline).
     identifiers:
       - type: url
         value: 'https://arxiv.org/abs/2205.11767'

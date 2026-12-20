@@ -57,21 +57,29 @@ assert bool(jnp.all(stepped.indices == pcf.order(pos, vel, chain).indices))
 
 ## Tune the default pipeline
 
-`pcf.order(pos, vel)` with no orderer runs
-{func}`~phasecurvefit.orderers.default_pipeline`, which is
-`MSTOrderer(...) | SOMOrderer(...)`. You can call it directly, and any
-{class}`~phasecurvefit.orderers.SOMOrderer` keyword passes through to it:
+`pcf.order(pos, vel)` with no orderer runs an MST backbone refined by a
+15-prototype {class}`~phasecurvefit.orderers.SOMOrderer`. To change either stage,
+for example the number of prototypes, build the same chain yourself and pass it in:
 
 ```{code-cell} python
-result = pcf.orderers.default_pipeline(pos, vel, n_prototypes=12)
+mst = pcf.orderers.MSTOrderer(
+    jump_cap=float("inf"),
+    velocity_factor=30.0,
+    orient_by_velocity=True,
+    on_disconnected="connect",
+    nan_policy="omit",
+)
+chain = mst | pcf.orderers.SOMOrderer(n_prototypes=12, nan_policy="omit")
+result = pcf.order(pos, vel, chain)
 assert int(result.n_visited) == 60
 assert result.gamma_range == (-1.0, 1.0)
 ```
 
-It falls back to the MST alone when the MST visited fewer samples than
-`n_prototypes` (15 by default), instead of raising. It runs under `jit` and `vmap`
-too ([](jax.md)). Its MST stage uses different settings from `MSTOrderer()`'s defaults so that
-it works on any data without tuning ([](../explanation/mst.md)). A gap in a stream wider than the neighbours reach does not lose either side:
+The SOM needs at least 15 samples, so with fewer the default raises a `ValueError`.
+Pass `pcf.orderers.MSTOrderer()` for data that small. The default runs under `jit`
+and `vmap` too ([](jax.md)). Its MST stage uses different settings from
+`MSTOrderer()`'s defaults so that it works on any data without tuning
+([](../explanation/mst.md)). A gap in a stream wider than the neighbours reach does not lose either side:
 
 ```{code-cell} python
 t = jnp.concat([jnp.linspace(0.0, 1.0, 60), jnp.linspace(1.2, 2.2, 60)])

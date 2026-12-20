@@ -62,9 +62,11 @@ def err():
 
 @pytest.fixture
 def cfg(fast_training):
-    """Build a short training schedule, as ``fit_track``'s keywords."""
+    """Build a pipeline with a short training schedule and a 12-prototype SOM."""
     trainer, plan = fast_training(encoder=5, decoder=5, joint=5)
-    return {"trainer": trainer, "plan": plan}
+    mst, som = pcf.TrackPipeline().orderer.stages
+    orderer = mst | dataclasses.replace(som, n_prototypes=12)
+    return pcf.TrackPipeline(orderer, trainer, plan)
 
 
 _ORDERERS = {
@@ -399,32 +401,25 @@ class TestPosteriorMembership:
         np.testing.assert_allclose(got, want, rtol=1e-4, atol=1e-6)
 
 
-class TestFitTrack:
-    """fit_track and bootstrap_track take position_errors."""
+class TestPipeline:
+    """TrackPipeline and bootstrap take position_errors."""
 
-    def test_fit_track(self, curve, err, cfg):
-        """fit_track runs with errors and returns finite losses."""
-        _, fitted, losses = pcf.fit_track(
+    def test_fit(self, curve, err, cfg):
+        """The pipeline fits with errors and returns finite losses."""
+        q, p = curve.positions, curve.velocities
+        state, info = cfg.fit(jr.key(0), q, p, position_errors=err)
+        assert bool(jnp.all(jnp.isfinite(info.train.loss)))
+        assert cfg.result(state, q, p).model.normalizer.n_spatial_dims == 2
+
+    def test_bootstrap(self, curve, err, cfg):
+        """Bootstrap resamples the errors with their tracers."""
+        ens = pcf.bootstrap(
+            cfg,
+            jr.key(0),
             curve.positions,
             curve.velocities,
-            key=jr.key(0),
-            n_prototypes=12,
-            position_errors=err,
-            **cfg,
-        )
-        assert bool(jnp.all(jnp.isfinite(losses)))
-        assert fitted.model.normalizer.n_spatial_dims == 2
-
-    def test_bootstrap_track(self, curve, err, cfg):
-        """bootstrap_track resamples the errors with their tracers."""
-        ens = pcf.bootstrap_track(
-            curve.positions,
-            curve.velocities,
-            key=jr.key(0),
             n_samples=2,
-            n_prototypes=12,
             position_errors=err,
-            **cfg,
         )
         assert ens.reference.track_range is not None
         gamma = jnp.linspace(*ens.reference.track_range, 5)
@@ -435,32 +430,31 @@ class TestFitTrack:
         self, curve, cfg, monkeypatch
     ):
         """A resampled tracer keeps its own error, not the error at its index."""
-        from phasecurvefit._src import pipeline  # noqa: PLC0415
-
         pos = curve.positions
         # An error that is a function of the tracer's own position.
         err = {"x": 0.1 + pos["x"] ** 2, "y": 0.1 + pos["y"]}
         seen = []
-        real = pipeline.fit_track
+        real = pcf.TrackPipeline.fit
 
-        def spy(p, v, **kw):
-            seen.append((p, kw["position_errors"]))
-            return real(p, v, **kw)
+        def spy(self, key, q, p, **kw):
+            e = kw["position_errors"]
+            jax.debug.callback(
+                lambda *a: seen.append(tuple(map(np.asarray, a))),
+                q["x"],
+                q["y"],
+                e["x"],
+                e["y"],
+            )
+            return real(self, key, q, p, **kw)
 
-        monkeypatch.setattr(pipeline, "fit_track", spy)
-        pcf.bootstrap_track(
-            pos,
-            curve.velocities,
-            key=jr.key(0),
-            n_samples=2,
-            n_prototypes=12,
-            position_errors=err,
-            **cfg,
+        monkeypatch.setattr(pcf.TrackPipeline, "fit", spy)
+        pcf.bootstrap(
+            cfg, jr.key(0), pos, curve.velocities, n_samples=2, position_errors=err
         )
-        assert len(seen) == 3  # the reference fit and two resamples
-        for p, e in seen:
-            np.testing.assert_allclose(e["x"], 0.1 + p["x"] ** 2)
-            np.testing.assert_allclose(e["y"], 0.1 + p["y"])
+        assert seen  # the reference fit and the vmapped resamples
+        for qx, qy, ex, ey in seen:
+            np.testing.assert_allclose(ex, 0.1 + qx**2, rtol=1e-6)
+            np.testing.assert_allclose(ey, 0.1 + qy, rtol=1e-6)
 
 
 class TestOrderCarriesErrors:
@@ -472,7 +466,7 @@ class TestOrderCarriesErrors:
         assert set(res.position_errors) == {"x", "y"}
         assert bool(jnp.all(res.position_errors["x"] == err["x"]))
 
-    def test_default_pipeline_carries_errors(self, curve, err):
+    def test_default_orderer_carries_errors(self, curve, err):
         """The default pipeline (MST then SOM) carries them."""
         res = pcf.order(curve.positions, curve.velocities, position_errors=err)
         assert bool(jnp.all(res.position_errors["y"] == err["y"]))

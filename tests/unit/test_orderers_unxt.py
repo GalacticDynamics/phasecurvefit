@@ -87,12 +87,11 @@ class TestDefaultPipelineUnxt:
         assert isinstance(res_q.positions["x"], u.AbstractQuantity)
         assert jnp.array_equal(res_q.indices, res_plain.indices)
 
-    def test_quantity_falls_back_to_the_mst_alone_below_n_prototypes(self):
-        """5 < 15 tracers: the MST alone, still unit-aware."""
+    def test_quantity_with_too_few_tracers_raises(self):
+        """5 < 15 tracers: the default refuses, as for plain arrays."""
         q, p = _arc_quantity(n=5)
-        res = pcf.order(q, p, metadata=StateMetadata(usys=u.unitsystems.galactic))
-        assert res.backbone_size is not None  # the MST stage alone ran
-        assert isinstance(res.positions["x"], u.AbstractQuantity)
+        with pytest.raises(ValueError, match="at least 15 tracers"):
+            pcf.order(q, p, metadata=StateMetadata(usys=u.unitsystems.galactic))
 
 
 class TestLocalFlowUnxt:
@@ -388,7 +387,7 @@ def test_som_quantity_metric_scale_accepts_a_time_unit():
     assert jnp.array_equal(result.indices, stripped.indices)
 
 
-def test_default_pipeline_quantity_without_x_key():
+def test_default_orderer_quantity_without_x_key():
     """Quantity inputs keyed ``phi1``/``phi2`` order like ``x``/``y``."""
     q, p = _arc_quantity()
     meta = StateMetadata(usys=u.unitsystems.galactic)

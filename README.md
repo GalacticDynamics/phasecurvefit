@@ -61,9 +61,9 @@ vel = {
     "y": jnp.array([0.5, 0.5, 0.5, 0.5, 0.5]),
 }
 
-# Step 1: Order the observations: an MST backbone refined by a SOM. (With fewer
-# than 15 points, as here, the SOM is skipped and the MST is used alone.)
-result = pcf.order(pos, vel)
+# Step 1: Order the observations along a minimum spanning tree. (With no orderer,
+# pcf.order refines the MST with a SOM, which needs at least 15 points.)
+result = pcf.order(pos, vel, pcf.orderers.MSTOrderer())
 print(result.indices)  # Initial ordering
 
 # Step 2: Set up the training: loss weights in a TrackTrainer, epochs in a Plan
@@ -118,7 +118,7 @@ DOI, together with the paper behind whichever component you used.
   `phasecurvefit.som`) — Starkman et al. (2023), MNRAS 522, 5022,
   [arXiv:2212.00949](https://arxiv.org/abs/2212.00949)
 - **momentum-weighted ordering** (`LocalFlowOrderer`) **or the autoencoder**
-  (`PathAutoencoder`, `fit_track`) — Nibauer et al. (2022),
+  (`PathAutoencoder`, `TrackPipeline`) — Nibauer et al. (2022),
   [arXiv:2205.11767](https://arxiv.org/abs/2205.11767)
 - **mixture-model membership / outlier rejection** — Hogg, Bovy & Lang (2010),
   [arXiv:1008.4686](https://arxiv.org/abs/1008.4686)

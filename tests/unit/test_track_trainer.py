@@ -147,7 +147,7 @@ def test_init_uses_a_normalizer_it_is_given():
 def test_init_refuses_an_unknown_normalizer_option():
     pos, vel, ordering = _data()
     with pytest.raises(ValueError, match="normalizer"):
-        _trainer().init(jr.key(0), pos, vel, ordering, plan=PLAN, normalizer="refit")  # type: ignore[arg-type]
+        _trainer().init(jr.key(0), pos, vel, ordering, plan=PLAN, normalizer="bogus")  # type: ignore[arg-type]
 
 
 def test_init_with_membership_gives_the_model_a_width_net():
@@ -295,7 +295,7 @@ def test_encode_gives_gamma_and_prob_of_every_tracer():
 def test_result_is_a_fit_of_every_tracer():
     pos, vel, ordering = _data()
     fit = _trainer().result(_trained()[0], pos, vel, ordering)
-    assert isinstance(fit, pcf.nn.AutoencoderResult)
+    assert isinstance(fit, pcf.nn.TrackResult)
     assert fit.indices.shape == (N,)
     assert fit.track_range is not None
 

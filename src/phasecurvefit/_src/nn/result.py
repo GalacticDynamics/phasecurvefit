@@ -1,6 +1,6 @@
 """Autoencoder result types with interpolation capability."""
 
-__all__: tuple[str, ...] = ("AutoencoderResult", "fill_ordering_gaps")
+__all__: tuple[str, ...] = ("TrackResult", "fill_ordering_gaps")
 
 from dataclasses import KW_ONLY
 from typing import Final, Literal, NamedTuple
@@ -21,7 +21,7 @@ from phasecurvefit._src.custom_types import (
 )
 
 
-class AutoencoderResult(AbstractResult):
+class TrackResult(AbstractResult):
     r"""Result of autoencoder training and prediction with interpolation.
 
     Extends AbstractResult with training outputs (gamma, membership_prob) and
@@ -140,7 +140,7 @@ class AutoencoderResult(AbstractResult):
         >>> model = pcf.nn.PathAutoencoder.make(
         ...     norm, gamma_range=(0.0, 1.0), decoder=decoder, key=ka
         ... )
-        >>> result = pcf.nn.AutoencoderResult(
+        >>> result = pcf.nn.TrackResult(
         ...     positions=qs,
         ...     velocities=ps,
         ...     indices=jnp.arange(20),
@@ -204,7 +204,7 @@ def fill_ordering_gaps(
     result: AbstractResult,
     /,
     prob_threshold: float = 0.5,
-) -> AutoencoderResult:
+) -> TrackResult:
     r"""Use trained autoencoder to fill gaps in phase-flow walk ordering.
 
     This function predicts $\gamma$ values for all tracers (including those
@@ -221,7 +221,7 @@ def fill_ordering_gaps(
 
     Returns
     -------
-    result : AutoencoderResult
+    result : TrackResult
         Complete ordering including previously skipped tracers. Its ``indices``
         hold the members by increasing gamma, padded with ``-1`` to one entry per
         tracer.
@@ -262,7 +262,7 @@ def _encode_to_result(
     gamma_range: tuple[float, float],
     weights: FSzN | None = None,
     track_ends: Literal["half_max", "mask"] = "half_max",
-) -> AutoencoderResult:
+) -> TrackResult:
     """Encode every tracer; order by gamma, keeping those with p >= threshold.
 
     Shapes are static, so this traces under ``jit``: ``indices`` has one entry
@@ -280,7 +280,7 @@ def _encode_to_result(
     front = jnp.argsort(~member[order], stable=True)
     n_member = jnp.sum(member)
     indices = jnp.where(jnp.arange(n_obs) < n_member, order[front], -1)
-    return AutoencoderResult(
+    return TrackResult(
         positions=q,
         velocities=p,
         indices=indices,

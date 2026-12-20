@@ -19,7 +19,7 @@ ones. Every comment should name the concrete input that breaks and what happens.
 
 1. Read the whole changed function, not just the diff hunk. Trace the change to
    its callers (`order()`, the orderers in `_src/orderers/`, `ChainOrderer`,
-   `default_pipeline`, `fit_track`, the `nn` trainers) and to any
+   `default_orderer`, `TrackPipeline`, the `nn` trainers) and to any
    `_interop/interop_unxt.py` dispatch for it.
 2. **A defect is a sample of a class.** When you find a bug, search the same
    module (and siblings) for the same shape — the same risky call, the same
@@ -64,7 +64,7 @@ ones. Every comment should name the concrete input that breaks and what happens.
 
 - Ordering goes through `pcf.order(pos, vel, orderer)`; `walk_local_flow` was
   removed in v0.4 — flag any reintroduction. With no orderer, `order()` runs
-  `default_pipeline` (`MSTOrderer() | SOMOrderer()`); changes to either stage
+  `default_orderer()` (`MSTOrderer() | SOMOrderer()`); changes to either stage
   change the default for every user.
 - Orderers composed with `|` (`ChainOrderer`) receive the previous stage's
   result as `init`. A new orderer must accept `init` to sit after another stage,

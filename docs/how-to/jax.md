@@ -20,16 +20,17 @@ This guide shows how to use the orderers, and the track fit, under `jit`, `vmap`
 - So does the default pipeline, `pcf.order(pos, vel)` with no orderer.
 - Calling any result to interpolate along it, `result(gamma)`, traces whichever
   orderer produced it ([](interpolate.md)).
-- {func}`~phasecurvefit.fit_track` and {func}`~phasecurvefit.bootstrap_track` trace
-  too, training included. They return a trained network, which holds functions as
-  well as arrays, so compile them with `equinox.filter_jit` rather than `jax.jit`:
-  `equinox.filter_jit(lambda q, p, key: pcf.fit_track(q, p, key=key))`. A
-  {class}`~phasecurvefit.nn.TrackTrainer` and a {class}`~phasecurvefit.nn.Plan` are
-  hashable and hold no arrays, so you can pass them as `trainer=` and `plan=` or close
-  over them. A custom normalizer must be a JAX pytree to leave `jit` in the
-  trained network; {class}`~phasecurvefit.nn.StandardScalerNormalizer` is one.
-  `bootstrap_track` runs its fits in a Python loop, so under `jit` compile time and
-  program size grow in proportion to `n_samples`.
+- {meth}`~phasecurvefit.TrackPipeline.fit` and {meth}`~phasecurvefit.TrackPipeline.run`
+  trace too, training included. A {class}`~phasecurvefit.FitState` keeps one pytree
+  structure for its whole life, so it can go in and out of a compiled function. It
+  holds a network, which holds functions as well as arrays, so compile with
+  `equinox.filter_jit` rather than `jax.jit`:
+  `equinox.filter_jit(lambda key, q, p: pipe.fit(key, q, p))`. Under `jit`, pass
+  `num_epochs` to `run`, because its default reads the state's counters. A custom
+  normalizer must be a JAX pytree to leave `jit` in the trained network;
+  {class}`~phasecurvefit.nn.StandardScalerNormalizer` is one.
+  {func}`~phasecurvefit.bootstrap` fits its resamples under `equinox.filter_vmap`,
+  so its compile time does not grow with `n_samples`.
 
 {class}`~phasecurvefit.orderers.RidgeOrderer` traces too. Under `grad` only the
 projection onto its backbone is differentiable: the backbone is found from the data

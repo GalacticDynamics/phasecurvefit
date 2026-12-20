@@ -15,7 +15,7 @@ with matching keys, one array per coordinate, in any number of dimensions:
   curve to the other.
 - **A smooth track.** An autoencoder learns $\gamma$ for every sample, including any
   the ordering left out, and a mean track $x(\gamma)$ that you can evaluate at any
-  $\gamma$. {func}`~phasecurvefit.fit_track` runs the ordering and the fit in one call.
+  $\gamma$. {class}`~phasecurvefit.TrackPipeline` runs the ordering and the fit together.
 - **Membership.** A stream-plus-background mixture model gives each sample a
   probability of belonging to the curve, for data with interlopers.
 
@@ -25,11 +25,12 @@ With no other arguments, `pcf.order(pos, vel)` runs two stages. A minimum spanni
 tree of the nearest-neighbour graph gives a backbone whose longest path runs from one
 end of the curve to the other, so no start point is needed. A one-dimensional
 self-organizing map then averages over many samples along that backbone, which
-smooths the ordering against local noise. Both stages weigh position against
+smooths the ordering against local noise. The map needs at least 15 samples, so for fewer,
+pass `pcf.orderers.MSTOrderer()` as the orderer. Both stages weigh position against
 velocity: two nearby samples moving in different directions are kept apart, so where
 a curve crosses itself the ordering crosses straight over. The velocities also set
 the direction, so that $\gamma$ increases along the flow. On a curve that crosses
-itself many times, a walk that follows the velocity does better. {func}`~phasecurvefit.fit_track` adds the
+itself many times, a walk that follows the velocity does better. {class}`~phasecurvefit.TrackPipeline` adds the
 autoencoder on top.
 
 Other orderers can replace either stage. The local-flow walk follows the velocity

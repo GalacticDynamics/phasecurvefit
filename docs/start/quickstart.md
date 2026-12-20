@@ -81,12 +81,16 @@ other.
 
 ## Fit a smooth track
 
-{func}`~phasecurvefit.fit_track` runs the same ordering, leaving out the samples its
-outlier mixture calls background, then trains an autoencoder that gives every point a value of $\gamma$ and learns a smooth mean track
-$x(\gamma)$. Training takes a few seconds.
+A {class}`~phasecurvefit.TrackPipeline` runs the same ordering, leaving out the
+samples its outlier mixture calls background, then trains an autoencoder that gives
+every point a value of $\gamma$ and learns a smooth mean track $x(\gamma)$.
+`pipe.fit` runs the whole fit and returns its state, and `pipe.result` turns the state
+into the fitted track. Training takes a few seconds.
 
 ```{code-cell} python
-ordering, fitted, losses = pcf.fit_track(pos, vel, key=jax.random.key(1))
+pipe = pcf.TrackPipeline()
+state, info = pipe.fit(jax.random.key(1), pos, vel)
+fitted = pipe.result(state, pos, vel)
 ```
 
 Calling the fitted result with values of $\gamma$ evaluates the track.
