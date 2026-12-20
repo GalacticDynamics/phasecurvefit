@@ -2119,7 +2119,10 @@ membership. A tracer whose final membership is below 0.5 gets <code class="docut
 <a class="reference internal" href="#phasecurvefit.orderers.OrderingResult.indices" title="phasecurvefit.orderers.OrderingResult.indices"><code class="xref py py-attr docutils literal notranslate"><span class="pre">OrderingResult.indices</span></code></a> and <code class="docutils literal notranslate"><span class="pre">nan</span></code> in
 <a class="reference internal" href="#phasecurvefit.orderers.OrderingResult.chord" title="phasecurvefit.orderers.OrderingResult.chord"><code class="xref py py-attr docutils literal notranslate"><span class="pre">OrderingResult.chord</span></code></a>, the same contract as a point a prior
 stage never visited. It combines with <code class="docutils literal notranslate"><span class="pre">weights</span></code>: a weight multiplies
-a tracer’s terms and never changes its membership. See
+a tracer’s terms, so a tracer of weight <code class="docutils literal notranslate"><span class="pre">w</span></code> counts like <code class="docutils literal notranslate"><span class="pre">w</span></code>
+coincident copies. The weights also set each segment’s share of the
+members, so they shift every tracer’s membership a little, but a weight
+does not scale its own tracer’s membership directly. See
 <a class="reference internal" href="#phasecurvefit.som.fit" title="phasecurvefit.som.fit"><code class="xref py py-func docutils literal notranslate"><span class="pre">phasecurvefit.som.fit()</span></code></a> for the algorithm.</p></li>
 <li><p><strong>nan_policy</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Literal" title="(in Python v3.15)"><code class="xref py py-data docutils literal notranslate"><span class="pre">Literal</span></code></a>[<code class="docutils literal notranslate"><span class="pre">'raise'</span></code>, <code class="docutils literal notranslate"><span class="pre">'omit'</span></code>]</span>) – <p>What to do with a NaN velocity when this stage reads velocities, i.e.
 with a velocity-aware <code class="docutils literal notranslate"><span class="pre">metric</span></code> or <code class="docutils literal notranslate"><span class="pre">orient_by_velocity</span></code>. A
@@ -7706,7 +7709,8 @@ at least <code class="docutils literal notranslate"><span class="pre">K</span> <
 after another orderer, where the lattice starts from bin means that cut
 inside the curve’s bends. A weight
 multiplies every sum, the M-steps included, so a datum of weight <code class="docutils literal notranslate"><span class="pre">w</span></code>
-counts like <code class="docutils literal notranslate"><span class="pre">w</span></code> coincident copies; it never enters <code class="docutils literal notranslate"><span class="pre">r_n</span></code>. A fit whose
+counts like <code class="docutils literal notranslate"><span class="pre">w</span></code> coincident copies. It enters <code class="docutils literal notranslate"><span class="pre">r_n</span></code> only through the
+segment shares, not as a factor on <code class="docutils literal notranslate"><span class="pre">r_n</span></code> itself. A fit whose
 mixing fraction ends below 0.5 keeps every datum, with <code class="docutils literal notranslate"><span class="pre">responsibility</span></code>
 1: it called most of the data background, which is what happens when the
 data fill their own bounding box.</p>
@@ -8104,7 +8108,9 @@ through the prototype positions, open at its two ends. Every epoch computes
 the posterior membership <span class="math notranslate nohighlight">\(r_n\)</span> of each datum (the E-step), fits
 <span class="math notranslate nohighlight">\(\pi\)</span> and <span class="math notranslate nohighlight">\(s\)</span> by their closed-form M-steps, and counts each
 datum by <span class="math notranslate nohighlight">\(\omega_n r_n\)</span> in the prototype update. A weight
-<span class="math notranslate nohighlight">\(\omega_n\)</span> multiplies every sum and never enters <span class="math notranslate nohighlight">\(r_n\)</span>.
+<span class="math notranslate nohighlight">\(\omega_n\)</span> multiplies every sum. It enters <span class="math notranslate nohighlight">\(r_n\)</span> only through
+the segment shares, each segment’s weighted fraction of the data, and not
+as a factor on <span class="math notranslate nohighlight">\(r_n\)</span> itself.
 <a class="reference internal" href="../explanation/som.html"><span class="doc">The self-organizing map</span></a> explains the model.</p>
 <p>The background needs room outside the curve. Samples that fill their own
 bounding box, as the pixels of a mask or an image do, are explained better
