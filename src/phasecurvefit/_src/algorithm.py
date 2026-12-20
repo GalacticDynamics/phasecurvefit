@@ -244,6 +244,31 @@ def _turned_back(
     return jnp.where(at_start, heading < 0, nearer_start)
 
 
+def _keep_own_side(
+    unvisited: Bool[Array, " N"],
+    xs: VectorComponents,
+    start_x: VectorComponents,
+    start_v: VectorComponents,
+    start_idx: int | ISz0,
+    /,
+    *,
+    forward: bool,
+    active: bool,
+) -> Bool[Array, " N"]:
+    """Drop the tracers on the other side of the start from a half walk.
+
+    The side is the sign of the position along the walk's start velocity. The
+    forward half keeps the start's plane (and a NaN heading, so a start with no
+    usable velocity puts every tracer ahead); the backward half does not. With
+    ``active`` false, ``unvisited`` is returned as it is.
+    """
+    if not active:
+        return unvisited
+    heading = sum((xs[k] - start_x[k]) * start_v[k] for k in start_x)  # type: ignore[operator, misc]  # ArrayLike arithmetic
+    on_side = ~(heading < 0) if forward else heading > 0
+    return (unvisited & on_side).at[start_idx].set(False)
+
+
 @plum.dispatch
 def _local_flow_walk(
     xs: VectorComponents,
@@ -305,7 +330,11 @@ def _local_flow_walk(
         both directions.  Default is 'forward'. Under 'both', each half stops
         where it would turn back toward ``start_idx`` (on its first step, a
         step against its own direction; after that, a tracer nearer the start
-        than the current one), so it covers only its own side.
+        than the current one), so it covers only its own side. A metric that
+        ignores velocity, such as ``SpatialDistanceMetric``, walks the same way
+        in both directions, so under 'both' the halves split by the sign of the
+        position along the start velocity instead: the forward half takes the
+        tracers on or ahead of the start, the backward half those behind it.
     nan_policy
         See :class:`~phasecurvefit.orderers.LocalFlowOrderer`.
 
@@ -432,6 +461,23 @@ def _local_flow_walk(
     unvisited = jnp.ones(n_obs, dtype=bool)
     unvisited = unvisited.at[start_idx].set(False)
 
+    # A metric that ignores velocity cannot tell the two halves of a
+    # ``direction="both"`` walk apart: both pick the same neighbours, so the
+    # turn-back rule below, which stops a half at the first step that heads
+    # the wrong way, loses tracers whenever the nearest neighbour is on the far
+    # side. The halves split by side instead: each walks only the tracers on
+    # its own side of the start (see ``_keep_own_side``).
+    split_by_side = _stop_at_start and not config.metric.uses_velocity
+    unvisited = _keep_own_side(
+        unvisited,
+        xs,
+        start_x,
+        start_v,
+        start_idx,
+        forward=direction == "forward",
+        active=split_by_side,
+    )
+
     # Convert terminate_indices to array outside the loop
     terminate_arr = (
         jnp.array(list(terminate_indices))
@@ -516,8 +562,9 @@ def _local_flow_walk(
             jnp.logical_or(min_dist > max_dist, jnp.isinf(best_dist)),
             spatial_ds[best] > max_dist,
         )
-        # One half of ``direction="both"`` also stops where it turns back.
-        # Always evaluated (a few scalar ops) and masked, rather than branched.
+        # One half of ``direction="both"`` also stops where it turns back, unless
+        # it was split by side above. Always evaluated (a few scalar ops) and
+        # masked, rather than branched.
         turned_back = _turned_back(
             start_x,
             start_v,
@@ -525,7 +572,9 @@ def _local_flow_walk(
             spatial_ds[best],
             at_start=cur_idx == start_idx,
         )
-        new_stop = jnp.logical_or(new_stop, _stop_at_start & turned_back)
+        new_stop = jnp.logical_or(
+            new_stop, (_stop_at_start and not split_by_side) & turned_back
+        )
 
         # Conditional update: only add if not terminating. Written as
         # single-element updates so a step doesn't touch all n entries.

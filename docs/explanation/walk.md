@@ -166,6 +166,13 @@ forward and a backward walk from the same start and joins them with
 through the start, to the forward end. That suits a stream flowing away from a central
 progenitor in both directions.
 
+A metric that ignores velocity, such as `SpatialDistanceMetric`, walks the same way
+forward and backward, so the two halves cannot be told apart by their velocities. For
+such a metric `direction="both"` splits the tracers by the sign of their position along
+the start velocity: the forward half walks the tracers on or ahead of the start and the
+backward half those behind it. A start with zero or NaN velocity has no heading, and
+every tracer then counts as ahead.
+
 Because the walk follows the flow, it needs a start point at an end of the curve, or
 at the progenitor for a stream that flows both ways. When no start point is known,
 the MST orders the curve without one ([](mst.md)).
