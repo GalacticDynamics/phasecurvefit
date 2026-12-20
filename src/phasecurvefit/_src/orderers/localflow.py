@@ -122,8 +122,12 @@ class LocalFlowOrderer(AbstractOrderer):
         An explicit ``start_idx`` always wins, chained or not.
     direction
         ``"forward"``, ``"backward"``, or ``"both"``. Under ``"both"`` each
-        half stops where it would turn back toward the start, so it covers
-        only its own side of ``start_idx``.
+        half covers only its own side of ``start_idx``. With a metric that
+        reads velocity, a half stops where it would turn back toward the start.
+        A metric that ignores velocity, such as
+        :class:`~phasecurvefit.metrics.SpatialDistanceMetric`, walks the same
+        way in both directions, so the halves split by the sign of the
+        position along the start velocity instead.
     max_dist
         Maximum allowed neighbor distance.
     terminate_indices

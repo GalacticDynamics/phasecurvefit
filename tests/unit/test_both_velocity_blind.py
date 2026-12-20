@@ -112,14 +112,34 @@ def test_single_directions_are_unchanged():
 
 
 def test_velocity_aware_metric_keeps_the_turn_back_rule():
-    """The default metric still splits at the turn-back rule, not by side."""
-    x = np.arange(8.0)
-    x[2] = 2.6
+    """A velocity-aware metric is not split by side.
+
+    The same distance function with ``uses_velocity`` switched off visits the
+    tied tracers 5 and 6 in another order, so this fails if the side split is
+    applied to velocity-aware metrics too.
+    """
+
+    class Blind(pcf.metrics.AbstractDistanceMetric):
+        uses_velocity = False
+
+        def __call__(self, *args, **kwargs):
+            return pcf.metrics.AlignedMomentumDistanceMetric()(*args, **kwargs)
+
+    x = np.array([1.0, 2.0, 2.0, 2.0, 6.4, 9.0, 9.0, 10.0])
     q = {"x": jnp.asarray(x)}
-    p = {"x": jnp.ones(8)}
-    orderer = pcf.orderers.LocalFlowOrderer(start_idx=3, direction="both")
-    indices = np.asarray(pcf.order(q, p, orderer).indices)
-    assert _visited(indices) == list(range(8))
+    p = {"x": -jnp.ones(8)}
+
+    def run(metric):
+        orderer = pcf.orderers.LocalFlowOrderer(
+            start_idx=5,
+            direction="both",
+            metric_scale=1.0,
+            config=pcf.WalkConfig(metric=metric),
+        )
+        return list(np.asarray(pcf.order(q, p, orderer).indices))
+
+    assert run(pcf.metrics.AlignedMomentumDistanceMetric()) == [7, 6, 5, 4, 1, 0, 2, 3]
+    assert run(Blind()) == [7, 5, 6, 4, 1, 0, 2, 3]
 
 
 def test_both_under_jit():

@@ -401,8 +401,10 @@ def _local_flow_walk(
             "metadata": metadata,
             "nan_policy": nan_policy,
         }
-        # Each half stops where it would turn back toward the start, so it
-        # covers only its own side. Left to run out, each walk reaches its end
+        # Each half covers only its own side: with a velocity-aware metric it
+        # stops where it would turn back toward the start, and otherwise it is
+        # restricted to its side of the start. Left to run out, each walk
+        # reaches its end
         # and doubles back over the other's half: on a line 0..10 started at
         # 5, the combined ordering came out [10 9 8 7 6 0 1 2 3 4 5].
         result_forward = _local_flow_walk(

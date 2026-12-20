@@ -173,6 +173,10 @@ the start velocity: the forward half walks the tracers on or ahead of the start 
 backward half those behind it. A start with zero or NaN velocity has no heading, and
 every tracer then counts as ahead.
 
+With the `KDTree` strategy the candidates are the `k` nearest tracers, and the ones on
+the other side of the start still take up some of those `k` slots. A small `k` can
+therefore stop a half early, as visited tracers already can in a single-direction walk.
+
 Because the walk follows the flow, it needs a start point at an end of the curve, or
 at the progenitor for a stream that flows both ways. When no start point is known,
 the MST orders the curve without one ([](mst.md)).
