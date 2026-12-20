@@ -31,7 +31,7 @@ networks work with `jit`, `vmap` and `grad`, and everything runs on CPU or GPU.
 alt: >-
   Two panels. Left, "Input: shuffled tracers": 400 grey points along a spiral of
   one and a half turns, joined in their stored order by lines that criss-cross the
-  whole figure. Right, "pcf.fit_track: ordering and track": the same points coloured
+  whole figure. Right, "pcf.TrackPipeline: ordering and track": the same points coloured
   from purple at the inner end to yellow at the outer end by the ordering
   coordinate gamma, with an orange fitted track running smoothly along the spiral.
 ---
@@ -54,7 +54,9 @@ vel = {"x": 0.6 * jnp.cos(t) - r * jnp.sin(t), "y": 0.6 * jnp.sin(t) + r * jnp.c
 shuffle = jax.random.permutation(kp, t.size)  # hide the true order
 pos, vel = jax.tree.map(lambda a: a[shuffle], (pos, vel))
 
-ordering, fitted, losses = pcf.fit_track(pos, vel, key=jax.random.key(1))
+pipe = pcf.TrackPipeline()  # order, then fit a smooth track
+state, info = pipe.fit(jax.random.key(1), pos, vel)
+fitted = pipe.result(state, pos, vel)
 track = fitted(jnp.linspace(*fitted.track_range, 300))  # the smooth mean track
 print(fitted.gamma.shape)  # an ordering coordinate for every sample: (400,)
 ```
@@ -67,8 +69,8 @@ print(fitted.gamma.shape)  # an ordering coordinate for every sample: (400,)
 ---
 alt: >-
   Two panels. Left, "Input: a density image": a grey image of the same spiral,
-  dark along the curve and fading out to either side. Right, "pcf.fit_track with
-  weights": the bright pixels of the image coloured from purple at the outer end to
+  dark along the curve and fading out to either side. Right, "pcf.TrackPipeline
+  with weights": the bright pixels of the image coloured from purple at the outer end to
   yellow at the inner end by the ordering coordinate gamma, fainter where the
   density is lower, with an orange fitted track running along the middle of the
   spiral.
@@ -94,15 +96,15 @@ pos = {"x": X.ravel()[keep], "y": Y.ravel()[keep]}
 vel = jax.tree.map(jnp.zeros_like, pos)  # an image has no velocities
 weights = image.ravel()[keep]  # weighted by the density there
 
-ordering, fitted, losses = pcf.fit_track(
-    pos, vel, key=jax.random.key(1), weights=weights
-)
+pipe = pcf.TrackPipeline()
+state, info = pipe.fit(jax.random.key(1), pos, vel, weights=weights)
+fitted = pipe.result(state, pos, vel, weights=weights)
 track = fitted(jnp.linspace(*fitted.track_range, 300))  # the smooth mean track
 print(fitted.gamma.shape == weights.shape)  # a gamma for every pixel: True
 ```
 
 An image has no velocities, so nothing sets which end of the curve $\gamma$ starts
-from. `fit_track` orders with the default pipeline, which is fine for a thin
+from. `TrackPipeline` orders with the default orderer, which is fine for a thin
 stream like this one. For a wide or uniform field, order with a
 {class}`~phasecurvefit.orderers.RidgeOrderer` first ([](how-to/choose-orderer.md)).
 

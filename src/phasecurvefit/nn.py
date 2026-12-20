@@ -51,6 +51,7 @@ __all__: tuple[str, ...] = (
     "TrainState",
     "TrainData",
     "TrainInfo",
+    "TrainParams",
     "Projection",
     "AlreadyDoneError",
     "train_ordering_net",
@@ -67,7 +68,7 @@ __all__: tuple[str, ...] = (
     # Loss functions
     "encoder_loss",
     # Results
-    "AutoencoderResult",
+    "TrackResult",
     # Convenience functions
     "fill_ordering_gaps",
     # Normalizers
@@ -105,7 +106,7 @@ from ._src.nn.phase_space_track_net import (
     PhaseSpaceTrackNet,
 )
 from ._src.nn.plan import Plan
-from ._src.nn.result import AutoencoderResult, fill_ordering_gaps
+from ._src.nn.result import TrackResult, fill_ordering_gaps
 from ._src.nn.track_net import AbstractTrackNet, FourierTrackNet, TrackNet
 from ._src.nn.track_trainer import (
     AlreadyDoneError,
@@ -113,5 +114,6 @@ from ._src.nn.track_trainer import (
     TrackTrainer,
     TrainData,
     TrainInfo,
+    TrainParams,
 )
 from ._src.nn.train_state import TrainState

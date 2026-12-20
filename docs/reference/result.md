@@ -45,8 +45,8 @@ indices = [3, 7, 1, 5, -1, -1]
 
 ## The autoencoder's result
 
-{meth}`~phasecurvefit.nn.TrackTrainer.result` and {func}`~phasecurvefit.fit_track`
-return an {class}`~phasecurvefit.nn.AutoencoderResult`. It has `positions`,
+{meth}`~phasecurvefit.nn.TrackTrainer.result` and
+{meth}`~phasecurvefit.TrackPipeline.result` return a {class}`~phasecurvefit.TrackResult`. It has `positions`,
 `velocities` and `gamma_range` as above, plus:
 
 | Field | Contents |
