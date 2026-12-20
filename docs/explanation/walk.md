@@ -72,7 +72,8 @@ directions alike, with no preference for the direction of travel.
 
 {class}`~phasecurvefit.metrics.SpatialDistanceMetric` is the distance in position,
 $d = d_0$, and ignores velocity and `metric_scale`. The default metric with
-$\lambda = 0$ gives the same result.
+$\lambda = 0$ gives the same result for a single direction, but not under
+`direction="both"`, which treats only `SpatialDistanceMetric` as ignoring velocity.
 
 | Metric | Uses position | Uses velocity | `metric_scale` is |
 |---|:---:|:---:|---|
@@ -172,6 +173,12 @@ such a metric `direction="both"` splits the tracers by the sign of their positio
 the start velocity: the forward half walks the tracers on or ahead of the start and the
 backward half those behind it. A start with zero or NaN velocity has no heading, and
 every tracer then counts as ahead.
+
+The split is a plane through the start, perpendicular to the start velocity. It covers
+every tracer, but an arm that curves back past that plane, which is a turn of more than
+180 degrees from the start tangent, is handed to the other half and ordered ahead of the
+start. For such a stream walk `direction="forward"` from one end, or use a metric that
+reads velocity.
 
 With the `KDTree` strategy the candidates are the `k` nearest tracers, and the ones on
 the other side of the start still take up some of those `k` slots. A small `k` can

@@ -127,7 +127,9 @@ class LocalFlowOrderer(AbstractOrderer):
         A metric that ignores velocity, such as
         :class:`~phasecurvefit.metrics.SpatialDistanceMetric`, walks the same
         way in both directions, so the halves split by the sign of the
-        position along the start velocity instead.
+        position along the start velocity instead. An arm that curves back past the
+        plane through the start, perpendicular to that velocity, lands in the
+        other half.
     max_dist
         Maximum allowed neighbor distance.
     terminate_indices
