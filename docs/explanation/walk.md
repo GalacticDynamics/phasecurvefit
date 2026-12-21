@@ -177,7 +177,7 @@ every tracer then counts as ahead.
 The split is a plane through the start, perpendicular to the start velocity. Without a
 distance limit it covers every tracer, but an arm that comes back behind that plane, as
 a stream does when it curves through enough of a turn, is handed to the other half and
-ordered ahead of the start. With `max_dist` or `terminate_indices` such tracers are left
+ordered before the start. With `max_dist` or `terminate_indices` such tracers are left
 out when the other half cannot reach them. For such a stream walk `direction="forward"`
 from one end, or use a metric that reads velocity.
 

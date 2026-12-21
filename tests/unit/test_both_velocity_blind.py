@@ -69,8 +69,10 @@ def test_nan_start_velocity_does_not_drop_tracers():
     x = np.arange(8.0)
     v = np.ones(8)
     v[3] = np.nan
-    indices = _order(x, v, 3, nan_policy="omit")
-    assert _visited(indices) == list(range(8))
+    both = _order(x, v, 3, nan_policy="omit")
+    forward = _order(x, v, 3, direction="forward", nan_policy="omit")
+    assert _visited(both) == list(range(8))
+    assert list(both) == list(forward)
 
 
 def test_tracer_on_the_start_plane_is_visited_once():
@@ -172,6 +174,7 @@ def test_two_dimensional_stream():
     )
     indices = np.asarray(pcf.order(q, p, orderer).indices)
     assert _visited(indices) == list(range(n))
+    assert list(indices) == list(range(n))
 
 
 def test_quantity_inputs():
@@ -206,3 +209,42 @@ def test_start_velocity_along_the_second_coordinate():
     indices = np.asarray(pcf.order(q, p, orderer).indices)
     assert _visited(indices) == list(range(11))
     assert list(indices) == list(range(11))
+
+
+def test_terminate_indices_stop_each_half():
+    """A terminate index ends the half that reaches it."""
+    indices = _order(np.arange(11.0), np.ones(11), 5, terminate_indices=(7, 2))
+    assert list(indices) == [2, 3, 4, 5, 6, 7, -1, -1, -1, -1, -1]
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_scattered_cloud_is_visited_once_in_each_half(seed):
+    """In 2-D the backward half walks a cloud, where a turn-back rule would fire."""
+    rng = np.random.default_rng(seed)
+    m = 25
+    q = {"x": jnp.asarray(rng.uniform(0, 1, m)), "y": jnp.asarray(rng.uniform(0, 1, m))}
+    p = {"x": jnp.ones(m), "y": jnp.zeros(m)}
+    orderer = pcf.orderers.LocalFlowOrderer(
+        start_idx=int(rng.integers(m)), direction="both", config=_SPATIAL
+    )
+    indices = np.asarray(pcf.order(q, p, orderer).indices)
+    assert _visited(indices) == list(range(m))
+    assert -1 not in indices
+
+
+def test_oblique_start_velocity_with_mixed_signs():
+    """The side uses the start velocity itself, not only its signs.
+
+    The tracer at (1, 5) has a heading of +0.5 along (1, -0.1), so it belongs to
+    the forward half; using only the signs of the velocity would put it behind.
+    """
+    q = {
+        "x": jnp.asarray([0.0, 1.0, 2.0, 3.0, 1.0]),
+        "y": jnp.asarray([0.0, 0, 0, 0, 5.0]),
+    }
+    p = {"x": jnp.ones(5), "y": -0.1 * jnp.ones(5)}
+    orderer = pcf.orderers.LocalFlowOrderer(
+        start_idx=0, direction="both", config=_SPATIAL
+    )
+    indices = np.asarray(pcf.order(q, p, orderer).indices)
+    assert list(indices) == [0, 1, 2, 3, 4]
