@@ -103,13 +103,6 @@ jobs:
   tests:
     name: Python ${{ matrix.python-version }} on ${{ matrix.runs-on }}
     runs-on: ${{ matrix.runs-on }}
-    # Python 3.15 needs JAX >= 0.11.1, and with it two checks fail that pass on
-    # the locked JAX 0.8.2: the SOM mixture doctest in
-    # src/phasecurvefit/_src/som.py keeps 47 tracers where the docs say 49, and
-    # test_flags_outliers_and_keeps_members (JAX 0.12.1) keeps 60% of the
-    # members where it wants 85%. The cell stays visible but does not gate the
-    # PR until they are fixed.
-    continue-on-error: ${{ matrix.python-version == '3.15' }}
     needs: [pre-commit, smoke]
     permissions:
       contents: read

@@ -535,7 +535,12 @@ def _tube_e_step(
         # never an (N, K - 1, D) array.
         rel = q_n - a
         t = jnp.sum(rel * u, axis=-1)
-        perp2 = jnp.maximum(jnp.sum(rel**2, axis=-1) - t**2, 0.0)
+        # The residual itself, not `|rel|^2 - t^2`: that difference of two large
+        # float32 numbers is rounding noise once the fitted width is small, as
+        # it is for data lying on the curve, and which data it rejects then
+        # depends on how XLA fuses it (JAX 0.11 and later reject neighbours of
+        # an outlier that 0.9 keeps).
+        perp2 = jnp.sum((rel - t[:, None] * u) ** 2, axis=-1)
         # The open ends. With Gaussian caps there, the data past a lattice that
         # the wide early neighbourhood has drawn in look like background, stop
         # pulling its ends back out, and the curve stays short: on a clean
