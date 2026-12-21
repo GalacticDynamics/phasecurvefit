@@ -13,6 +13,8 @@ classifiers = [
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Programming Language :: Python",
   "Topic :: Scientific/Engineering",
   "Typing :: Typed",
@@ -320,9 +322,24 @@ PHASECURVEFIT_ENABLE_RUNTIME_TYPECHECKING = "beartype.beartype"
 ignore = ["PC140"]
 
 [tool.uv]
+# Constraints keep Python 3.15 on releases that ship cp315 wheels (uv would
+# otherwise build from source and fail): jaxlib from 0.11.1, numpy from 2.5.2,
+# scipy from 1.18.1, ml_dtypes from 0.6.0, matplotlib from 3.11.2 and contourpy
+# from 1.4.0. beartype 0.22 imports `typing.no_type_check_decorator`, which 3.15
+# removed. Older Pythons keep the older pins in uv.lock.
 # `plum-dispatch` was renamed `plum` on PyPI. galax and coordinax (docs) require
 # `plum`, everything else `plum-dispatch`, and both distributions install the
 # same `plum/` package: installing or removing either one clobbers the other's
 # files. Drop `plum` and have `plum-dispatch` meet galax's `plum>=2.8.0` floor.
-constraint-dependencies = ["plum-dispatch>=2.8.0"]
-override-dependencies   = ["plum; sys_platform == 'never'"]
+constraint-dependencies = [
+  "beartype>=0.23.1; python_full_version >= '3.15'",
+  "contourpy>=1.4.0; python_full_version >= '3.15'",
+  "jax>=0.11.1; python_full_version >= '3.15'",
+  "jaxlib>=0.11.1; python_full_version >= '3.15'",
+  "matplotlib>=3.11.2; python_full_version >= '3.15'",
+  "ml-dtypes>=0.6.0; python_full_version >= '3.15'",
+  "numpy>=2.5.2; python_full_version >= '3.15'",
+  "plum-dispatch>=2.8.0",
+  "scipy>=1.18.1; python_full_version >= '3.15'",
+]
+override-dependencies = ["plum; sys_platform == 'never'"]
