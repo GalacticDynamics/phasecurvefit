@@ -21,6 +21,7 @@ produced here.
 
 __all__: tuple[str, ...] = ("SOMOrderer",)
 
+import copy
 import warnings
 from typing import ClassVar, Literal
 
@@ -67,6 +68,7 @@ def _train_and_project(
     metric_scale: float | FSz0,
     sub_w: FSzN | None,
     mask: BSzN | None,
+    unit: FSz0,
     /,
 ) -> tuple[VectorComponents, VectorComponents, FSzN, BSzN]:
     """Run fit -> densify -> chord as one XLA program.
@@ -75,7 +77,22 @@ def _train_and_project(
     materialized separately, costing roughly 15x the memory at catalogue scale.
     ``init_prototypes`` stays outside so its input guard raises as an ordinary
     ``ValueError``.
+
+    Everything here runs in the unit frame of ``unit`` (see
+    ``_som._unit_length``); ``unit`` is only needed to put an explicit
+    ``background_density``, a quantity in the caller's units, in that frame.
     """
+    mixture = orderer.outlier_mixture
+    if mixture is not None and mixture.background_density is not None:
+        # Inverse position units to the power D. ``unit`` may be a tracer, which
+        # the frozen dataclass's validation cannot take, so set it on a copy.
+        mixture = copy.copy(mixture)
+        # One factor at a time: ``unit ** D`` can overflow where the product,
+        # with a density that small, does not.
+        rho = jnp.asarray(mixture.background_density)
+        for _ in proto_q:
+            rho = rho * unit
+        object.__setattr__(mixture, "background_density", rho)
     result = _som.fit(
         proto_q,
         proto_p,
@@ -87,7 +104,7 @@ def _train_and_project(
         sigma_start=sigma_start,
         sigma_end=orderer.sigma_end,
         weights=sub_w,
-        outlier_mixture=orderer.outlier_mixture,
+        outlier_mixture=mixture,
         mask=mask,
     )
     backbone_q, backbone_p = _som.densify(
@@ -606,6 +623,13 @@ class SOMOrderer(AbstractOrderer):
         sub_q = {k: v[work].astype(dtype) for k, v in full_q.items()}
         sub_p = {k: v[work].astype(dtype) for k, v in full_p.items()}
         sub_w = None if weights is None else weights[work]
+        # Train in a frame where the positions' extent is ~1: at SI or cgs
+        # magnitudes the metrics' squared distances overflow float32 and the
+        # whole fit collapses. ``unit`` is an exact power of two, ``1.0`` for
+        # moderate data; the result is scaled back below.
+        phys_q = sub_q
+        unit = _som._unit_length(sub_q)  # noqa: SLF001
+        sub_q = {k: v / unit for k, v in sub_q.items()}
 
         if init is None:
             proto_q, proto_p = _som.init_prototypes(
@@ -628,6 +652,10 @@ class SOMOrderer(AbstractOrderer):
             else self.sigma_start
         )
         metric, metric_scale = self._resolve_metric(sub_q, sub_p, init, mask)
+        if self.metric_scale is not None:
+            # An explicit scale is length per velocity; a derived one already
+            # came from the unit-frame ``sub_q``.
+            metric_scale = metric_scale / unit
         if metric.uses_velocity or self.orient_by_velocity:
             sub_p = check_velocities(
                 sub_p,
@@ -650,6 +678,7 @@ class SOMOrderer(AbstractOrderer):
             metric_scale,
             sub_w,
             mask,
+            unit,
         )
         if self.orient_by_velocity:
             # Flip so the chord runs along the mean velocity rather than
@@ -676,6 +705,9 @@ class SOMOrderer(AbstractOrderer):
                 for k, v in backbone_q.items()
             }
 
+        lam = lam * unit
+        backbone_q = {k: v * unit for k, v in backbone_q.items()}
+
         # ``stable=True`` is JAX's default, made explicit because the tie
         # behaviour is a contract: observations with equal chord values keep
         # the order they arrived in, i.e. the prior stage's ordering. A point
@@ -686,7 +718,7 @@ class SOMOrderer(AbstractOrderer):
         # it is all-``True`` standalone with outlier rejection off.
         sort_key = jnp.where(kept, lam, jnp.inf)
         perm = jnp.argsort(sort_key, stable=True)
-        self._warn_if_disagrees(perm, kept, sub_q, init)
+        self._warn_if_disagrees(perm, kept, phys_q, init)
         ordered = jnp.where(kept[perm], work[perm], -1)
         indices = (
             jnp.full(n_obs, -1, dtype=jnp.int32)

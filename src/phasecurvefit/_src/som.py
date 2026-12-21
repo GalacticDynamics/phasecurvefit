@@ -341,6 +341,36 @@ def _is_concrete(x: object, /) -> bool:
     return not isinstance(x, jax.core.Tracer) or x.to_concrete_value() is not None  # type: ignore[no-untyped-call]  # untyped jax internal
 
 
+# Positions whose extent lies in [2**-_UNIT_BAND, 2**_UNIT_BAND] are used as given.
+_UNIT_BAND: Final = 24
+
+
+def _unit_length(q: VectorComponents, /) -> Array:
+    """Exact power-of-two length that brings the positions' extent to about 1.
+
+    Every distance in this module is a sum of squares, which overflows float32
+    (3.4e38) once positions are ~1e19 -- an SI or cgs unit system puts a few kpc
+    at ~1e20 -- and underflows near 1e-19. An overflowed distance matrix is
+    all ``inf``, ``argmin`` sends every datum to prototype 0, and the backbone
+    collapses to a point with a chord of 0. Training in a frame where the extent
+    is ~1 avoids it. A power of two, so dividing by it and multiplying back are
+    exact, and ``1.0`` whenever the extent is already moderate (or not finite
+    and positive), so those inputs run unchanged to the bit.
+    """
+    ext = []
+    for v in q.values():
+        finite = jnp.where(jnp.isfinite(v), v, jnp.nan)
+        ext.append(jnp.nanmax(finite) - jnp.nanmin(finite))
+    extent = jnp.max(jnp.stack(ext))
+    ok = jnp.isfinite(extent) & (extent > 0)
+    # ``extent = m * 2**e`` with ``m`` in [0.5, 1), so ``2**(e - 1)`` is in
+    # (extent / 2, extent].
+    _, e = jnp.frexp(jnp.where(ok, extent, 1.0))
+    scale = jnp.ldexp(jnp.ones_like(extent), e - 1)
+    moderate = (scale >= 2.0**-_UNIT_BAND) & (scale <= 2.0**_UNIT_BAND)
+    return jnp.where(ok & ~moderate, scale, jnp.ones_like(extent))
+
+
 def _distance_matrix(
     metric: AbstractDistanceMetric,
     metric_scale: float | FSz0,

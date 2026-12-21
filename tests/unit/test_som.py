@@ -8,7 +8,12 @@ from scipy.stats import spearmanr
 
 import phasecurvefit as pcf
 from phasecurvefit import som
-from phasecurvefit._src.som import _bin_prototypes, _safe_norm, _tube_e_step
+from phasecurvefit._src.som import (
+    _bin_prototypes,
+    _safe_norm,
+    _tube_e_step,
+    _unit_length,
+)
 
 
 def _fit(pos, vel, k=8, **kwargs):
@@ -926,3 +931,97 @@ def test_tube_distance_to_a_distant_line_is_not_rounding_noise():
         q, proto, jnp.ones(k.size), jnp.float32(0.5), jnp.float32(1e-6), jnp.log(1e-3)
     )
     assert jnp.all(d2 < 1e-3)
+
+
+def _arc(length, speed):
+    t = jnp.linspace(0.0, 2.5, 60)
+    q = {"x": 5 * length * jnp.cos(t), "y": 5 * length * jnp.sin(t)}
+    p = {"x": -speed * jnp.sin(t), "y": speed * jnp.cos(t)}
+    return q, p
+
+
+def _som_order(length, speed, /, **kwargs):
+    """Order an arc of the given size with a ``SOMOrderer``: ``(chord, backbone x)``."""
+    q, p = _arc(length, speed)
+    kwargs = {"n_prototypes": 10, "n_epochs": 6} | kwargs
+    res = pcf.order(q, p, pcf.orderers.SOMOrderer(**kwargs))
+    assert res.chord is not None
+    assert res.backbone is not None
+    return res.indices, res.chord, res.backbone["x"]
+
+
+class TestSIMagnitudes:
+    """SI/cgs positions (~1e20) overflow float32 squared distances.
+
+    The orderer trains in a unit frame, so a dataset scaled by an SI length
+    gives the unit-scale chord times that length, and a unit-scale dataset runs
+    unchanged.
+    """
+
+    scale = 3.086e20  # 10 kpc in metres
+
+    def test_chord_and_backbone_scale_with_the_data(self):
+        """The repro: a collapsed backbone and a chord of 0 at SI magnitudes."""
+        ind, chord, bb = _som_order(1.0, 1.0)
+        big_ind, big_chord, big_bb = _som_order(self.scale, 1e3)
+
+        assert jnp.all(jnp.isfinite(big_chord))
+        assert jnp.ptp(big_chord) > 0  # not collapsed to a point
+        np.testing.assert_allclose(big_chord, self.scale * chord, rtol=1e-4)
+        np.testing.assert_allclose(big_bb, self.scale * bb, rtol=1e-4)
+        np.testing.assert_array_equal(big_ind, ind)
+
+    def test_explicit_metric_scale_is_a_length_per_velocity(self):
+        """A velocity-aware metric scales its ``metric_scale`` with the data."""
+        _, chord, _ = _som_order(1.0, 1.0, metric_scale=0.5)
+        _, big, _ = _som_order(self.scale, 1e3, metric_scale=0.5 * self.scale / 1e3)
+
+        np.testing.assert_allclose(big, self.scale * chord, rtol=1e-4)
+
+    def test_explicit_background_density_is_in_the_callers_units(self):
+        """``background_density`` is per length**D, so it scales with the data.
+
+        A smaller scale than SI, since a density of ``1e-43`` per m^2 is below
+        float32's normal range whatever the SOM does with it.
+        """
+        length = 2.0**30  # the unit frame is still in play: extent > 2**24
+        rho = 1.0 / 100.0  # per unit-scale area
+        mix = som.SOMMixture(background_density=rho)
+        big_mix = som.SOMMixture(background_density=rho / length**2)
+        _, chord, _ = _som_order(1.0, 1.0, outlier_mixture=mix)
+        _, big, _ = _som_order(length, 1e3, outlier_mixture=big_mix)
+
+        np.testing.assert_allclose(big, length * chord, rtol=1e-4)
+
+    def test_moderate_data_is_untouched(self):
+        """Within the band the frame is the identity, so results are bit-identical."""
+        q, _ = _arc(1.0, 1.0)
+        assert float(_unit_length(q)) == 1.0
+
+    def test_unit_length_is_an_exact_power_of_two(self):
+        """Scaling by it and back is exact."""
+        q, _ = _arc(self.scale, 1.0)
+        unit = float(_unit_length(q))
+        assert unit > 1.0
+        assert np.frexp(unit)[0] == 0.5
+
+    def test_jit_matches_eager(self):
+        """The frame is computed from traced data, so ``jit`` agrees."""
+        orderer = pcf.orderers.SOMOrderer(n_prototypes=10, n_epochs=6)
+        q, p = _arc(self.scale, 1e3)
+        _, eager, _ = _som_order(self.scale, 1e3)
+        jitted = jax.jit(lambda a, b: pcf.order(a, b, orderer).chord)(q, p)
+        np.testing.assert_allclose(jitted, eager, rtol=1e-4)
+
+    def test_refining_a_prior_ordering(self):
+        """A prior stage's indices carry over; the MST itself is not SI-safe here."""
+        orderer = pcf.orderers.SOMOrderer(n_prototypes=10, n_epochs=6)
+        q1, p1 = _arc(1.0, 1.0)
+        prior = pcf.order(q1, p1, pcf.orderers.MSTOrderer())
+        unit = orderer.order(q1, p1, init=prior).chord
+        big = orderer.order(*_arc(self.scale, 1e3), init=prior).chord
+
+        assert big is not None
+        assert unit is not None
+        assert jnp.all(jnp.isfinite(big))
+        np.testing.assert_allclose(big, self.scale * unit, rtol=1e-4)
