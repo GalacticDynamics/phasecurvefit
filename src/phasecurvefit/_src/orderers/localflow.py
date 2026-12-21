@@ -121,16 +121,17 @@ class LocalFlowOrderer(AbstractOrderer):
 
         An explicit ``start_idx`` always wins, chained or not.
     direction
-        ``"forward"``, ``"backward"``, or ``"both"``. Under ``"both"`` each
-        half covers only its own side of ``start_idx``. With a metric that
-        reads velocity, a half stops where it would turn back toward the start.
-        A metric that ignores velocity, such as
-        :class:`~phasecurvefit.metrics.SpatialDistanceMetric`, walks the same
-        way in both directions, so the halves split by the sign of the
-        position along the start velocity instead. An arm that comes back
-        behind the plane through the start, perpendicular to that velocity,
-        lands in the other half, and is left out if that half cannot reach it,
-        for example because of ``max_dist``.
+        ``"forward"``, ``"backward"``, or ``"both"``. Under ``"both"`` the
+        first step of each half goes only to a tracer on its own side of
+        ``start_idx``, by the sign of the position along the start velocity.
+        The forward half takes tracers on or ahead of the start and the
+        backward half those behind it. After that a half must not double back
+        over the other one. A metric that reads velocity stops at a tracer
+        nearer the start than the current one. A metric that ignores velocity,
+        such as :class:`~phasecurvefit.metrics.SpatialDistanceMetric`, walks
+        the same way in both directions, so the first-step rule is what sends
+        the halves apart, and after it the half skips such tracers and stops
+        when none is left.
     max_dist
         Maximum allowed neighbor distance.
     terminate_indices

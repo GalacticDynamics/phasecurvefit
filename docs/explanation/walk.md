@@ -73,7 +73,8 @@ directions alike, with no preference for the direction of travel.
 {class}`~phasecurvefit.metrics.SpatialDistanceMetric` is the distance in position,
 $d = d_0$, and ignores velocity and `metric_scale`. The default metric with
 $\lambda = 0$ gives the same result for a single direction, but not under
-`direction="both"`, which treats only `SpatialDistanceMetric` as ignoring velocity.
+`direction="both"`, where only a metric that ignores velocity skips tracers nearer the
+start (see below).
 
 | Metric | Uses position | Uses velocity | `metric_scale` is |
 |---|:---:|:---:|---|
@@ -168,22 +169,31 @@ through the start, to the forward end. That suits a stream flowing away from a c
 progenitor in both directions.
 
 A metric that ignores velocity, such as `SpatialDistanceMetric`, walks the same way
-forward and backward, so the two halves cannot be told apart by their velocities. For
-such a metric `direction="both"` splits the tracers by the sign of their position along
-the start velocity: the forward half walks the tracers on or ahead of the start and the
-backward half those behind it. A start with zero or NaN velocity has no heading, and
-every tracer then counts as ahead.
+forward and backward, so the two halves would pick the same neighbours. Under
+`direction="both"` the first step of each half therefore goes only to a tracer on its own
+side of the start, by the sign of the position along the start velocity. The forward half
+takes the tracers on or ahead of the start and the backward half those behind it. After
+that first step a half walks freely. The rule applies to every metric. A start with zero
+or NaN velocity has no heading, and every tracer then counts as ahead.
 
-The split is a plane through the start, perpendicular to the start velocity. Without a
-distance limit it covers every tracer, but an arm that comes back behind that plane, as
-a stream does when it curves through enough of a turn, is handed to the other half and
-ordered before the start. With `max_dist` or `terminate_indices` such tracers are left
-out when the other half cannot reach them. For such a stream walk `direction="forward"`
-from one end, or use a metric that reads velocity.
+After the first step a half must not double back over the other one. With a metric that
+reads velocity it stops where its next tracer is nearer the start than the current one.
+A metric that ignores velocity skips such tracers and stops when none is left. It has no
+velocity to prefer a direction, so a tracer behind the start can be the nearest at a late
+step, and stopping there would lose the rest of the half.
 
-With the `KDTree` strategy the candidates are the `k` nearest tracers, and the ones on
-the other side of the start still take up some of those `k` slots. A small `k` can
-therefore stop a half early, as visited tracers already can in a single-direction walk.
+Three things can send a half the wrong way. A curve that comes back near its start, such
+as a loop, has tracers that count as nearer the start before the loop is finished. A
+metric that ignores velocity cannot tell two branches apart where a curve crosses itself,
+so a walk that starts at or near a crossing can follow either branch. And when a half's
+own side holds only a far part of the curve, as when the start is at the end of an arm
+that turns back behind it, the half's first step goes to that far part. A `max_dist`
+keeps the first step from jumping that far.
+
+With the `KDTree` strategy the first step looks only at the `k` nearest tracers, and the
+ones on the other side of the start take up some of those `k` slots. A small `k` can
+therefore leave a half with no first step, as visited tracers already can in a
+single-direction walk.
 
 Because the walk follows the flow, it needs a start point at an end of the curve, or
 at the progenitor for a stream that flows both ways. When no start point is known,
