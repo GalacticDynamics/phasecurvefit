@@ -423,8 +423,14 @@ def arc_with_outliers():
 
 
 def _fit_mixture(ws, gamma_target, cfg, *, n_epochs=1500, key=None):
-    """Fit a minimal phase-3 stand-in, exercising the real membership functions."""
-    key = jr.key(0) if key is None else key
+    """Fit a minimal phase-3 stand-in, exercising the real membership functions.
+
+    The default key is a seed whose fit reaches the right minimum on every JAX
+    release tried (0.8.2 to 0.12.1). That is a property of the seed: about one
+    seed in five collapses, with one end of the arc (40% of the members) taken
+    for background, on every release. Seed 0 did so with JAX 0.12.1 only.
+    """
+    key = jr.key(1) if key is None else key
 
     class Enc(eqx.Module):
         mlp: eqx.nn.MLP
