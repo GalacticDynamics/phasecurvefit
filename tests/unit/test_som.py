@@ -8,7 +8,7 @@ from scipy.stats import spearmanr
 
 import phasecurvefit as pcf
 from phasecurvefit import som
-from phasecurvefit._src.som import _bin_prototypes, _safe_norm
+from phasecurvefit._src.som import _bin_prototypes, _safe_norm, _tube_e_step
 
 
 def _fit(pos, vel, k=8, **kwargs):
@@ -910,3 +910,19 @@ class TestNumericalHazards:
             pos, vel, n_prototypes=5, ordering=jnp.arange(0, 20, 2)
         )
         assert jnp.all(jnp.diff(pq["x"]) > 0)
+
+
+def test_tube_distance_to_a_distant_line_is_not_rounding_noise():
+    """Data on a segment far from the origin lie at distance ~0 from it.
+
+    ``|rel|^2 - t^2`` in float32 is off by ~0.1 here, which swamps the narrow
+    width a noise-free fit reaches and made which data were rejected depend on
+    the JAX version.
+    """
+    k = jnp.arange(0.0, 1000.0, 10.0)
+    q = jnp.stack([k, k], axis=1)
+    proto = jnp.array([[0.0, 0.0], [1000.0, 1000.0]])
+    _, d2 = _tube_e_step(
+        q, proto, jnp.ones(k.size), jnp.float32(0.5), jnp.float32(1e-6), jnp.log(1e-3)
+    )
+    assert jnp.all(d2 < 1e-3)
