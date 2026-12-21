@@ -187,3 +187,22 @@ def test_quantity_inputs():
     meta = pcf.StateMetadata(usys=u.unitsystems.galactic)
     indices = np.asarray(pcf.order(q, p, orderer, metadata=meta).indices)
     assert _visited(indices) == list(range(8))
+
+
+def test_forward_half_stays_on_its_own_side_under_max_dist():
+    """With a distance limit each half still covers only its own side."""
+    x = [0.0, 0.7, 1.4, 2.5, 3.0, 3.9, 4.8, 5.7]
+    indices = _order(x, np.ones(8), 4, max_dist=1.0)
+    assert list(indices) == [3, 4, 5, 6, 7, -1, -1, -1]
+
+
+def test_start_velocity_along_the_second_coordinate():
+    """The side is the sign along the whole start velocity, not along ``x``."""
+    q = {"x": jnp.zeros(11), "y": jnp.arange(11.0)}
+    p = {"x": jnp.zeros(11), "y": jnp.ones(11)}
+    orderer = pcf.orderers.LocalFlowOrderer(
+        start_idx=5, direction="both", config=_SPATIAL
+    )
+    indices = np.asarray(pcf.order(q, p, orderer).indices)
+    assert _visited(indices) == list(range(11))
+    assert list(indices) == list(range(11))
