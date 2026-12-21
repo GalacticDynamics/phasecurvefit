@@ -166,8 +166,12 @@ jobs:
           PHASECURVEFIT_SKIP_TRAINING: >-
             ${{ !(matrix.runs-on == 'ubuntu-latest' && matrix.python-version ==
             '3.13') && '1' || '' }}
+        # --no-sync: the Install step synced the nox group already. A bare
+        # `uv run` also syncs the default `dev` group (docs tooling), which the
+        # tests do not need and which does not install on 3.15 (rpds-py 0.30
+        # has no cp315 wheel).
         run: |
-          uv run --frozen nox -s pytest -- --cov --cov-report=xml --cov-report=term --durations=20
+          uv run --frozen --no-sync nox -s pytest -- --cov --cov-report=xml --cov-report=term --durations=20
 
       - name: Upload coverage report
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
