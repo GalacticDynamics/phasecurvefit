@@ -64,9 +64,14 @@ def _fit():
 
 def test_qonly_default_is_unchanged():
     """The default q-only fit reproduces the pinned losses and decoded track."""
-    baseline = np.load(Path(__file__).parent / "data" / "qonly_baseline.npz")
+    # Close the file: an unclosed one is finalized at a garbage collection that
+    # Python 3.14 may run inside any later test, where the ResourceWarning
+    # fails that test.
+    with np.load(Path(__file__).parent / "data" / "qonly_baseline.npz") as baseline:
+        want_losses = baseline["losses"]
+        want_decoded = baseline["decoded"]
     losses, decoded = _fit()
     # float32 results differ in the last bits across platforms, and the decoded
     # track passes near zero, so compare with an absolute tolerance as well.
-    assert jnp.allclose(losses, baseline["losses"], rtol=1e-4, atol=1e-6)
-    assert jnp.allclose(decoded, baseline["decoded"], rtol=1e-4, atol=1e-6)
+    assert jnp.allclose(losses, want_losses, rtol=1e-4, atol=1e-6)
+    assert jnp.allclose(decoded, want_decoded, rtol=1e-4, atol=1e-6)
