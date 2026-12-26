@@ -1,7 +1,7 @@
 ---
 title:
-  "phasecurvefit: A High-Performance JAX Framework for Phase-Space Walks with
-  Pluggable Metrics and Strategies"
+  "phasecurvefit: Ordering Points and Fitting Tracks along Curves in Phase
+  Space with JAX"
 tags:
   - Python
   - JAX
@@ -9,6 +9,7 @@ tags:
   - stellar streams
   - galactic dynamics
   - phase-space analysis
+  - self-organizing maps
 authors:
   - name: Nathaniel Starkman
     orcid: 0000-0003-3954-3291
@@ -36,116 +37,93 @@ bibliography: paper.bib
 
 # Summary
 
-Filamentary structures are ubiquitous in the physical sciences, ranging from
-coherent streams of stars called stellar streams to elongated structures in
-turbulent fluids, plasmas, and the interstellar medium. In the context of
-stellar streams, a common preprocessing step is ordering observational or
-simulation data to derive the mean path of the stream's trajectory through
-phase-space.
+Many datasets are samples along a curve in phase space whose order along the
+curve is unknown. The best-known example is a stellar stream, the debris of a
+disrupted satellite galaxy or star cluster, which traces a thin curve through
+the six-dimensional phase space of positions and velocities [@Bonaca2025].
+Before such a curve can be modelled, every sample needs an ordering coordinate
+and the curve needs a smooth track. The same problem occurs wherever a coherent
+flow is sampled by points, for example in filaments of turbulent fluids, plasmas
+and the interstellar medium.
 
-`phasecurvefit` is an open-source Python package for constructing such orderings
-and paths by _walking along the local phase-space flow_ using JAX [@Jax2018].
-There are two core components: the first is `walk_local_flow` which builds an
-approximate ordering and trajectory but which might miss some of the data; and
-the second is a fast-to-train autoencoder that imputes the full ordering and
-trajectory.
-
-`walk_local_flow` is very modular and can be customized to use any:
-
-1. **distance metric** that scores candidate next steps in phase space, and
-2. **query strategy**, like brute-force or KD-trees, that proposes which
-   candidates to consider.
-
-This design makes the Nearest Neighbors with Momentum (NN+p) method from
-[@Nibauer2022] one particular configuration (via
-`phasecurvefit.metrics.AlignedMomentumDistanceMetric`), while enabling
-alternative metrics and search strategies better matched to different data
-scenarios and performance constraints.
-
-In addition to the walk itself, `phasecurvefit` packages a neural-network
-gap-filling component which assigns a continuous ordering parameter to data
-skipped during the walk and reconstructs the spatial mean path of the structure.
-This encoder develops upon the one in [@Nibauer2022]: speeding up different
-components of training by between 1 and 3 orders of magnitude; adding an
-intermediate decoder-only training that quarters the epochs necessary for
-training the full autoencoder, halving the overall training time; and adding
-stabilization of the loss function across training phases.
+`phasecurvefit` is an open-source Python package built on JAX [@Jax2018] that
+constructs these orderings and tracks. It uses velocities as well as positions,
+so it can follow a curve where a position-only method fails, at crossings and
+where the curve folds back on itself. It provides several ordering algorithms
+behind one interface (a minimum spanning tree, a self-organizing map, a ridge
+fit and the momentum-weighted local-flow walk of @Nibauer2022), a neural
+autoencoder that assigns an ordering coordinate to samples the first stage
+skipped and fits the track, and a mixture model that gives each sample a
+membership probability when the data contain interlopers.
 
 # Statement of Need
 
-Ordering stream members is challenging, even in forward-model simulations where
-all variables can be controlled. For most models, no property intrinsic to the
-stream may be used to determine the path or path-order without prior knowledge
-of the gravitational potential. Therefore, it is necessary to develop algorithms
-which can infer the path-ordering of the stream. Moreover, it is necessary for
-these methods to be performant to support the analysis of high performance
-stream simulators, and auto-differentiable to support inference routines.
+For most stream models, no property intrinsic to the stream gives its path or the
+order along it without prior knowledge of the gravitational potential, so the
+order must be inferred from the data. The inference is repeated many times,
+over simulated streams, resampled data and hyperparameter choices, and its
+output feeds gradient-based inference. The method therefore has to be fast and
+differentiable.
 
-The original phase-flow walk implementation accompanying [@Nibauer2022]
-demonstrated the efficacy of the core algorithms, but was not sufficiently
-performant nor autodifferentiable, was inflexible regarding the distance metrics
-and search strategies, and most importantly was not built as a reusable,
-extensible library.
+The method of @Nibauer2022 orders stars by walking along the local phase-space
+flow and trains an autoencoder to fill in the stars the walk misses. Its
+reference implementation was not designed as a reusable library: it was slow, it
+could not be differentiated, and its distance metric and neighbor search were
+fixed. The self-organizing map of @Starkman2023 constructs a stream's path
+without a start point, but was likewise not packaged with the other methods.
+Users who wanted to compare or combine these approaches had to rewrite them.
 
-`phasecurvefit` addresses these needs, providing an implementation that has:
+`phasecurvefit` puts them in one library with:
 
-1. **A modular API** with user-selectable metrics and neighbor-query strategies;
-2. **Hardware acceleration and composability** through JAX transformations and
-   XLA compilation, interoperating with libraries like Equinox [@Kidger2021];
-3. **Differentiability** of metrics and neural components for gradient-based
-   tuning and downstream integration;
-4. **Coordinate-agnostic inputs** through JAX PyTrees (e.g., `dict`s of
-   components);
-5. **Rigorous tests** with a test suite via `pytest` [@Pytest2004];
-6. **Interoperability** with `unxt` [@Starkman2025] for unit support in JAX.
+1. **A common orderer interface.** `MSTOrderer`, `SOMOrderer`, `RidgeOrderer`
+   and `LocalFlowOrderer` share one call signature and one result type, and can
+   be chained, for example so a SOM refines the ordering an MST found. The
+   default, `pcf.order(pos, vel)`, is an MST backbone refined by a SOM. It needs
+   no start point.
+2. **Pluggable metrics and query strategies.** The local-flow walk scores each
+   candidate step with a distance metric and considers candidates proposed by a
+   query strategy (brute force or a KD-tree). The method of @Nibauer2022 is one
+   configuration, `AlignedMomentumDistanceMetric`; custom metrics and strategies
+   are supported.
+3. **JAX transformations.** The orderers and the autoencoder work with `jit` and
+   `vmap` and, where the algorithm is differentiable, `grad`, on CPU or GPU
+   through XLA, and interoperate with Equinox [@Kidger2021].
+4. **Coordinate-agnostic inputs.** Positions and velocities are JAX PyTrees, for
+   example dictionaries of components, so any coordinate system works.
+5. **Outlier handling.** The mixture-model membership of @Hogg2010 gives each
+   sample a probability of belonging to the curve.
+6. **Units.** Optional interoperability with `unxt` [@Starkman2025] accepts and
+   returns quantities with physical units.
+7. **Tests.** The package is tested with `pytest` [@Pytest2004], including the
+   examples in its documentation.
 
 # Package Design
 
-With `phasecurvefit`, fitting an affine parameter that orders a stream and
-inferring the mean path requires 5 lines of code:
-
-1. to construct an initial walk
-2. to normalize the data
-3. to define the autoencoder
-4. to train the autoencoder
-5. to get the final result
+An ordering is a result object holding the visited indices in order, an
+ordering coordinate along the curve and its range. Fitting a track to unordered data takes
+three steps: order the samples, set up the autoencoder's training, and train it.
 
 ```python
 import jax
-import phasecurvefit as lfw
+import phasecurvefit as pcf
 
-walkresult = lfw.walk_local_flow(pos, vel, ...)
-normalizer = lfw.nn.StandardScalerNormalizer(pos, vel)
-model = lfw.nn.PathAutoencoder.make(
-    normalizer, gamma_range=walkresult.gamma_range, key=jax.random.key(0)
-)
-result, *_ = lfw.nn.train_autoencoder(model, walkresult, key=jax.random.key(1))
+# pos, vel: dicts of arrays with the same keys, e.g. {"x": ..., "y": ...}
+result = pcf.order(pos, vel)  # MST backbone refined by a SOM
+
+trainer = pcf.nn.TrackTrainer()
+plan = pcf.nn.Plan(encoder=100, decoder=100, joint=50)
+state = trainer.init(jax.random.key(0), pos, vel, result, plan=plan)
+state, info = trainer.run(state, trainer.prepare(pos, vel, result))
+result = trainer.result(state, pos, vel, result)
 ```
 
-# Performance Characteristics
-
-In practice, we observe high performance on datasets with tens of thousands of
-points. The implementation also supports `jax.vmap` for parallel analysis of
-multiple streams or parameter sweeps without code modification.
-
-- `walk_local_flow` runs in under a second.
-- Training the gap-filling path-ordering encoder takes under a second.
-- Training the decoder to reconstruct a running mean takes under 4 seconds.
-- Training the encoder and full path-inferring decoder takes a little under 16
-  seconds.
-
-The slowest step is the path-inferring decoder. Due to `phasecurvefit`'s modular
-design this step is easily skipped and users can use the gap-filling encoder
-with alternate or custom path-inferring functions. An included alternate
-function is a path-ordered rolling mean, which consumes a small fraction of a
-second after training the encoder.
-
-# Research Applications
-
-`phasecurvefit` enables easy data-driven reconstruction of stream paths in
-simulations. Beyond stellar streams, the same walk abstraction applies to
-ordering problems in other phase-space datasets where a coherent local flow is
-expected.
+The autoencoder trains in three phases: an encoder that maps each sample to its
+ordering coordinate, a decoder that maps the coordinate back to a phase-space
+point, and the two jointly. The first stage is any orderer, so a different
+algorithm is chosen by passing one, such as
+`pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer())`. The default orderers
+are described, with guidance on choosing between them and on checking that a
+result is right, in the documentation.
 
 # Acknowledgements
 
