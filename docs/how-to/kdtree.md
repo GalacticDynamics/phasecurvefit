@@ -16,7 +16,9 @@ By default the walk uses {class}`~phasecurvefit.strats.BruteForce`, which scores
 every unvisited point at each step. {class}`~phasecurvefit.strats.KDTree` first
 finds the `k` spatially nearest points with a KD-tree (from
 [jaxkd](https://github.com/dodgebc/jaxkd)), then picks among them with the metric.
-This keeps the walk local where strands pass close together.
+This keeps the walk local where strands pass close together. The tree is built once
+per `order` or `run` call, but a call to `step` builds it again, so a Python loop of
+`step` costs a tree per step.
 
 Set the strategy in the {class}`~phasecurvefit.WalkConfig`:
 

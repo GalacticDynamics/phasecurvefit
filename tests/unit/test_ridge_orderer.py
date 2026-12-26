@@ -15,8 +15,9 @@ from phasecurvefit._src.orderers import ridge
 from phasecurvefit._src.orderers.ridge import (
     _density,
     _estimate_bandwidth,
+    _project_onto,
     _ridge,
-    _smooth_and_project,
+    _smooth_path,
     _subsample,
 )
 
@@ -146,16 +147,15 @@ class TestRidgeOrderer:
         """With fewer than 2 samples the ordering is the identity, as for the MST."""
         pos = {"x": jnp.arange(n, dtype=float), "y": jnp.zeros(n)}
         vel = jax.tree.map(jnp.zeros_like, pos)
-        result = pcf.orderers.RidgeOrderer(bandwidth=0.1).order(pos, vel)
+        result = pcf.order(pos, vel, pcf.orderers.RidgeOrderer(bandwidth=0.1))
         np.testing.assert_array_equal(result.indices, np.arange(n))
         np.testing.assert_array_equal(result.chord, np.zeros(n))
 
     def test_single_vertex_path(self):
         """A path of one vertex gives a backbone of that vertex, every chord 0."""
         pts = jnp.array([[0.0, 0.0], [0.1, 0.0], [0.2, 0.0]])
-        backbone, chord, _ = _smooth_and_project(
-            pts[jnp.array([1, 1, 1])], jnp.array(1), jnp.array(0.1), pts
-        )
+        backbone = _smooth_path(pts[jnp.array([1, 1, 1])], jnp.array(1), jnp.array(0.1))
+        chord, _ = _project_onto(backbone, pts)
         np.testing.assert_array_equal(backbone, np.broadcast_to(pts[1], (512, 2)))
         np.testing.assert_array_equal(chord, np.zeros(3))
 
@@ -180,8 +180,9 @@ class TestRidgeOrderer:
         chords = []
         for m in (96, 128):  # the bucket of 90, and one size up
             pad = jnp.full((m - 90, 2), 10.0) + jnp.arange(m - 90.0)[:, None]
-            _, chord = _ridge(
-                jnp.concat([pts, pad]),
+            padded = jnp.concat([pts, pad])
+            bb, _ = _ridge(
+                padded,
                 jnp.concat([jnp.ones(90), jnp.zeros(m - 90)]),
                 jnp.arange(m) < 90,
                 None,
@@ -190,7 +191,7 @@ class TestRidgeOrderer:
                 core=0.2,
                 trim=0.5,
             )
-            chords.append(chord[:90])
+            chords.append(_project_onto(bb, padded)[0][:90])
         np.testing.assert_allclose(chords[0], chords[1], rtol=1e-4, atol=1e-5)
 
     def test_grad_is_zero_when_the_backbone_has_no_length(self):
@@ -235,7 +236,7 @@ class TestRidgeOrderer:
         chords = []
         for m in (96, 128):  # under the patched cap of 100, and over it
             padded = jnp.concat([pts, jaxknn.far_rows(pts, m - 90)])
-            _, chord = _ridge(
+            bb, _ = _ridge(
                 padded,
                 jnp.concat([w, jnp.zeros(m - 90)]),
                 jnp.arange(m) < 90,
@@ -245,7 +246,7 @@ class TestRidgeOrderer:
                 core=0.2,
                 trim=0.5,
             )
-            chords.append(chord[:90])
+            chords.append(_project_onto(bb, pts)[0])
         np.testing.assert_allclose(chords[0], chords[1], rtol=1e-4, atol=1e-5)
 
     def test_result_contract(self):
@@ -353,8 +354,8 @@ class TestBandwidthEstimate:
         """Coincident samples never give a zero bandwidth (it is divided by)."""
         pos = {"x": jnp.asarray(x), "y": jnp.zeros(6)}
         assert _estimate(pos, jnp.ones(6)) > 0
-        result = pcf.orderers.RidgeOrderer().order(
-            pos, jax.tree.map(jnp.zeros_like, pos)
+        result = pcf.order(
+            pos, jax.tree.map(jnp.zeros_like, pos), pcf.orderers.RidgeOrderer()
         )
         assert result.chord is not None
         assert bool(jnp.all(jnp.isfinite(result.chord)))
@@ -459,9 +460,10 @@ class TestBandwidthEstimate:
         h = jnp.asarray(5.0)
         key = jax.random.key(0)
         kw = {"k": 8, "core": 0.2, "trim": 0.5}  # the defaults
-        bb, chord = _ridge(pts, w, jnp.ones(n, bool), h, key, **kw)
+        bb, _ = _ridge(pts, w, jnp.ones(n, bool), h, key, **kw)
+        chord = _project_onto(bb, pts)[0]
         pad = jaxknn.far_rows(pts, 28)
-        bb_pad, chord_pad = _ridge(
+        bb_pad, _ = _ridge(
             jnp.concat([pts, pad]),
             jnp.concat([w, jnp.zeros(28)]),
             jnp.arange(n + 28) < n,
@@ -472,7 +474,8 @@ class TestBandwidthEstimate:
         # Not bit-identical: the density is nearly flat here, and summing over
         # 128 rows instead of 100 rounds differently and flips a near-tie
         # between shortest paths (about 1e-3 in the chord). The leak was 1.6.
-        np.testing.assert_allclose(chord_pad[:n], chord, atol=2e-3)
+        chord_pad = _project_onto(bb_pad, pts)[0]
+        np.testing.assert_allclose(chord_pad, chord, atol=2e-3)
         assert float(jnp.max(bb_pad[:, 0])) <= 1.0 + 1e-6
 
     def test_subsample_ignores_padding(self):
@@ -486,14 +489,14 @@ class TestBandwidthEstimate:
         )
         np.testing.assert_array_equal(sub, sub_pad)
 
-    def test_large_image_is_subsampled(self, monkeypatch):
+    def test_large_image_is_subsampled(self):
         """Past 10 000 pixels the backbone uses a subsample; every pixel is ordered.
 
         The error depends on which pixels the subsample draws: over 20 draws it
         is 0.017 +- 0.004 and reaches 0.024, the same in float32 and float64.
         So the threshold applies to the median over five seeds, where one
         unlucky draw can't fail it and one lucky draw can't hide a regression.
-        The seed is an argument of the compiled code, so this compiles once.
+        The key is an argument of the compiled code, so this compiles once.
         """
         g = jnp.linspace(-1.5, 1.5, 301)
         X, Y = jnp.meshgrid(g, g)
@@ -505,8 +508,13 @@ class TestBandwidthEstimate:
         vel = jax.tree.map(jnp.zeros_like, pos)
         errs = []
         for seed in range(5):
-            monkeypatch.setattr(ridge, "_SUBSAMPLE_SEED", seed)
-            result = pcf.orderers.RidgeOrderer().order(pos, vel, weights=image[keep])
+            result = pcf.order(
+                pos,
+                vel,
+                pcf.orderers.RidgeOrderer(),
+                key=jax.random.key(seed),
+                weights=image[keep],
+            )
             assert result.chord is not None
             assert result.chord.shape == (int(keep.sum()),)
             errs.append(float(np.median(_radius_err(result.backbone))))
@@ -547,7 +555,9 @@ class TestRidgeOrdererValidation:
         """Under 64-bit JAX, float32 positions still give float32 outputs."""
         pos, vel, w = _arc_image()
         with jax.enable_x64(new_val=True):
-            result = pcf.orderers.RidgeOrderer(bandwidth=0.1).order(pos, vel, weights=w)
+            result = pcf.order(
+                pos, vel, pcf.orderers.RidgeOrderer(bandwidth=0.1), weights=w
+            )
         assert result.chord is not None
         assert result.chord.dtype == jnp.float32
         assert result.backbone is not None
@@ -557,7 +567,9 @@ class TestRidgeOrdererValidation:
         """Integer pixel indices give a float, fractional chord."""
         pos, vel, w = _arc_image()
         idx = {k: jnp.round((v + 1.5) / 0.05).astype(jnp.int32) for k, v in pos.items()}
-        result = pcf.orderers.RidgeOrderer(bandwidth=2.0).order(idx, vel, weights=w)
+        result = pcf.order(
+            idx, vel, pcf.orderers.RidgeOrderer(bandwidth=2.0), weights=w
+        )
         assert result.chord is not None
         assert jnp.issubdtype(result.chord.dtype, jnp.floating)
         assert bool(jnp.any(result.chord != jnp.round(result.chord)))
