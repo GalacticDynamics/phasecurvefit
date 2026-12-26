@@ -494,7 +494,9 @@ def test_step_equals_run_of_one_with_quantities(name):
     stepped, _ = orderer.step(state, q, p, metadata=_STATE_META)
     ran, _ = orderer.run(state, q, p, 1, metadata=_STATE_META)
     for a, b in zip(jax.tree.leaves(stepped), jax.tree.leaves(ran), strict=True):
-        np.testing.assert_allclose(a, b, equal_nan=True)
+        # ``step`` runs eagerly and ``run`` as one fused program, so they agree to
+        # float precision, not bit for bit (they differ by ~1e-7 on Linux).
+        np.testing.assert_allclose(a, b, rtol=1e-5, atol=1e-6, equal_nan=True)
 
 
 def test_params_projects_data_in_other_units(state_orderer):
