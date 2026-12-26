@@ -21,6 +21,7 @@ produced here.
 
 __all__: tuple[str, ...] = ("SOMOrderer", "SOMState")
 
+import copy
 import dataclasses
 import warnings
 from typing import ClassVar, Literal
@@ -57,6 +58,27 @@ from phasecurvefit._src.phasespace import safe_norm
 # Rank correlation between the prior ordering and the refined one, below which
 # the disagreement is worth a warning. Empirical; see ``_warn_if_disagrees``.
 _DISAGREE_WARN = 0.5
+
+
+def _unit_mixture(
+    mixture: "_som.SOMMixture | None", unit: FSz0, n_dims: int, /
+) -> "_som.SOMMixture | None":
+    """Put an explicit ``background_density`` in the unit frame of ``unit``.
+
+    The density is per length**D in the caller's units, so in the frame where
+    lengths are divided by ``unit`` it is multiplied by ``unit`` D times. ``unit``
+    may be a tracer, which the frozen dataclass's validation cannot take, so it is
+    set on a copy. One factor at a time: ``unit ** D`` can overflow where the
+    product, with a density that small, does not.
+    """
+    if mixture is None or mixture.background_density is None:
+        return mixture
+    rho = jnp.asarray(mixture.background_density)
+    for _ in range(n_dims):
+        rho = rho * unit
+    mixture = copy.copy(mixture)
+    object.__setattr__(mixture, "background_density", rho)
+    return mixture
 
 
 _is_concrete = _som._is_concrete  # noqa: SLF001
@@ -499,6 +521,13 @@ class SOMOrderer(AbstractOrderer):
         n_obs = int(next(iter(q.values())).shape[0])
         work, mask, n_vis = _working_set(prior, n_obs)
         sub_q, sub_p, sub_w = _gather(work, q, p, weights)
+        # Train in a frame where the positions' extent is ~1: at SI or cgs
+        # magnitudes the metrics' squared distances overflow float32 and the fit
+        # collapses. ``unit`` is an exact power of two (``1.0`` for moderate
+        # data), kept in the State so ``step`` and ``project`` use the same frame
+        # and the results are scaled back.
+        unit = _som._unit_length(sub_q)  # noqa: SLF001
+        sub_q = {k: v / unit for k, v in sub_q.items()}
         # The standalone default, ``K / 4``, smooths over a quarter of the
         # lattice on the first epoch and erases the prior stage's ordering.
         # With one supplied there is nothing to discover globally, so start at
@@ -512,6 +541,10 @@ class SOMOrderer(AbstractOrderer):
             self.n_prototypes, self.n_epochs, sigma_start, self.sigma_end
         )
         metric, metric_scale = self._resolve_metric(sub_q, sub_p, prior, mask)
+        if self.metric_scale is not None:
+            # An explicit scale is length per velocity; a derived one already
+            # came from the unit-frame ``sub_q``.
+            metric_scale = metric_scale / unit
         sub_p = self._check_velocities(sub_p, metric)
         if prior is None:
             proto_q, proto_p = _som.init_prototypes(
@@ -524,7 +557,8 @@ class SOMOrderer(AbstractOrderer):
             proto_q, proto_p = _som._bin_prototypes(  # noqa: SLF001
                 sub_q, sub_p, n_vis, self.n_prototypes
             )
-        d = _som._prepare(sub_q, sub_p, sub_w, mask, self.outlier_mixture)  # noqa: SLF001
+        mixture = _unit_mixture(self.outlier_mixture, unit, len(sub_q))
+        d = _som._prepare(sub_q, sub_p, sub_w, mask, mixture)  # noqa: SLF001
         pi, s2 = _som._init_mixture(proto_q, proto_p, d)  # noqa: SLF001
         dtype = d.clean.dtype
         return SOMState(
@@ -533,6 +567,7 @@ class SOMOrderer(AbstractOrderer):
             pi=pi,
             s2=s2,
             metric_scale=jnp.asarray(metric_scale, dtype),
+            unit=jnp.asarray(unit, dtype),
             epoch=jnp.zeros((), jnp.int32),
             work=work,
             mask=mask,
@@ -558,8 +593,10 @@ class SOMOrderer(AbstractOrderer):
         n_obs = int(next(iter(q.values())).shape[0])
         check_fitted_size(state.work, n_obs, size=state.n_fit)
         sub_q, sub_p, sub_w = _gather(state.work, q, p, weights)
+        sub_q = {k: v / state.unit for k, v in sub_q.items()}
         sub_p = self._check_velocities(sub_p, state.metric)
-        d = _som._prepare(sub_q, sub_p, sub_w, state.mask, self.outlier_mixture)  # noqa: SLF001
+        mixture = _unit_mixture(self.outlier_mixture, state.unit, len(sub_q))
+        d = _som._prepare(sub_q, sub_p, sub_w, state.mask, mixture)  # noqa: SLF001
         pq, pp, pi, s2 = _som._epoch(  # noqa: SLF001
             state.prototype_positions,
             state.prototype_velocities,
@@ -606,9 +643,13 @@ class SOMOrderer(AbstractOrderer):
             work, mask, _ = _working_set(prior, n_obs)
         else:
             work, mask = state.work, state.mask
-        sub_q, sub_p, sub_w = _gather(work, q, p, weights)
+        phys_q, sub_p, sub_w = _gather(work, q, p, weights)
+        sub_q = {k: v / state.unit for k, v in phys_q.items()}
         sub_p = self._check_velocities(sub_p, state.metric)
         backbone_q, lam, kept = _project_core(self, state, sub_q, sub_p, sub_w, mask)
+        # Back to the caller's units.
+        lam = lam * state.unit
+        backbone_q = {k: v * state.unit for k, v in backbone_q.items()}
         if work is None:
             work = jnp.arange(n_obs)
 
@@ -623,7 +664,7 @@ class SOMOrderer(AbstractOrderer):
         sort_key = jnp.where(kept, lam, jnp.inf)
         perm = jnp.argsort(sort_key, stable=True)
         if mask is not None:  # the working set is in a prior stage's order
-            self._warn_if_disagrees(perm, kept, sub_q, prior)
+            self._warn_if_disagrees(perm, kept, phys_q, prior)
         ordered = jnp.where(kept[perm], work[perm], -1)
         indices = (
             jnp.full(n_obs, -1, dtype=jnp.int32)
@@ -692,7 +733,10 @@ class SOMState(eqx.Module):
         The mixture's squared tube width (unused without ``outlier_mixture``).
     metric_scale
         The metric's scale: the orderer's, or derived from the data after a
-        velocity-aware stage.
+        velocity-aware stage. In the unit frame (see ``unit``).
+    unit
+        The length the fit divides positions by, an exact power of two (``1.0``
+        for moderate data), so the fit runs on positions of extent ~1.
     epoch
         Epochs run.
     work
@@ -717,6 +761,7 @@ class SOMState(eqx.Module):
     pi: FSz0
     s2: FSz0
     metric_scale: FSz0
+    unit: FSz0
     epoch: Int[Array, ""]
     work: Int[Array, " N"] | None
     mask: BSzN | None
@@ -766,10 +811,12 @@ def _project_core(
     Jitted so the metric's ``(N, M)`` intermediates fuse; run eagerly each is
     materialized separately, costing roughly 15x the memory at catalogue scale.
     Returns the (oriented) backbone positions, each slot's chord and whether
-    it is kept.
+    it is kept, all in the unit frame: ``sub_q`` is already divided by
+    ``state.unit`` and the caller scales the results back.
     """
     metric, metric_scale = state.metric, state.metric_scale
-    d = _som._prepare(sub_q, sub_p, sub_w, mask, orderer.outlier_mixture)  # noqa: SLF001
+    mixture = _unit_mixture(orderer.outlier_mixture, state.unit, len(sub_q))
+    d = _som._prepare(sub_q, sub_p, sub_w, mask, mixture)  # noqa: SLF001
     kept, _ = _som._membership(state.prototype_positions, state.pi, state.s2, d)  # noqa: SLF001
     backbone_q, backbone_p = _som.densify(
         state.prototype_positions,
