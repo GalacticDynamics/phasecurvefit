@@ -425,12 +425,12 @@ def arc_with_outliers():
 def _fit_mixture(ws, gamma_target, cfg, *, n_epochs=1500, key=None):
     """Fit a minimal phase-3 stand-in, exercising the real membership functions.
 
-    The default key is a seed whose fit reaches the right minimum on every JAX
-    release tried (0.8.2 to 0.12.1). That is a property of the seed: about one
-    seed in five collapses, with one end of the arc (40% of the members) taken
-    for background, on every release. Seed 0 did so with JAX 0.12.1 only.
+    The learning rate is 1e-3. At 3e-3 about one seed in five fell into a minimum
+    that takes one end of the arc (40% of the members) for background, and which
+    seeds did depended on the JAX release and the platform. At 1e-3 all of 30
+    seeds keep every member on JAX 0.8.2 and 0.12.0.1.
     """
-    key = jr.key(1) if key is None else key
+    key = jr.key(0) if key is None else key
 
     class Enc(eqx.Module):
         mlp: eqx.nn.MLP
@@ -458,7 +458,7 @@ def _fit_mixture(ws, gamma_target, cfg, *, n_epochs=1500, key=None):
 
     params = (Enc(k1), Dec(k2), cfg.make_width_net(key=k3))
     dyn, static = eqx.partition(params, eqx.is_array)
-    opt = optax.adam(3e-3)
+    opt = optax.adam(1e-3)
     st = opt.init(dyn)
 
     def loss_fn(dyn, ceil, ramp):
