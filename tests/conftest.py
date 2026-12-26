@@ -11,6 +11,7 @@ curve it needs rather than accepting one module's defaults.
 
 from typing import Any, NamedTuple
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -223,6 +224,42 @@ def fast_training():
         return pcf.nn.TrackTrainer(**trainer_kw), pcf.nn.Plan(**plan_kw)
 
     return make
+
+
+@pytest.fixture(scope="session")
+def fast_pipeline(fast_training):
+    """Build a `TrackPipeline` with the ``fast_training`` trainer and plan.
+
+    Keyword overrides go to ``fast_training``, except ``orderer`` and ``som``,
+    which go to the pipeline and its `Plan`.
+    """
+
+    def make(*, orderer=None, order=None, **overrides):
+        trainer, plan = fast_training(**overrides)
+        return pcf.TrackPipeline(orderer, trainer, plan.replace(order=order))
+
+    return make
+
+
+def _fit_arc():
+    """Return a 40-tracer arc, the 2-epoch pipeline, its fitted state and info."""
+    ang = jnp.linspace(0.0, jnp.pi, 40)
+    rng = np.random.default_rng(1)
+    q = {
+        "x": 5.0 * jnp.cos(ang) + jnp.asarray(rng.normal(0, 0.05, 40)),
+        "y": 5.0 * jnp.sin(ang) + jnp.asarray(rng.normal(0, 0.05, 40)),
+    }
+    p = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
+    plan = pcf.Plan(encoder=2, decoder=2, joint=2)
+    pipe = pcf.TrackPipeline(trainer=pcf.nn.TrackTrainer(batch_size=10), plan=plan)
+    state, info = pipe.fit(jax.random.key(0), q, p)
+    return q, p, pipe, state, info
+
+
+@pytest.fixture(scope="session")
+def fitted_pipeline():
+    """``(q, p, pipe, state, info)``: one 2-epoch-per-phase fit, trained once a run."""
+    return _fit_arc()
 
 
 @pytest.fixture

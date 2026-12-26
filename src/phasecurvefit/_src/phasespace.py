@@ -51,13 +51,18 @@ __all__: tuple[str, ...] = (
     "cosine_similarity",
     # Utility functions
     "get_w_at",
+    # Norms
+    "pow2_of_max",
+    "safe_norm",
 )
 
 
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 import jax.tree as jtu
 import plum
+from jaxtyping import Array
 
 from .custom_types import FAny, FLikeSz0, ISz0, ISzN, ScalarComponents, VectorComponents
 
@@ -314,3 +319,45 @@ def get_w_at(
     """
     f = lambda v: v[idx]  # noqa: E731
     return jtu.map(f, q), jtu.map(f, p)
+
+
+def pow2_of_max(
+    x: Array, /, *, axis: int | None = None, keepdims: bool = False
+) -> Array:
+    """Return an exact power of two near ``max |x|``, to scale ``x`` by exactly.
+
+    It is 1 where the maximum is zero or not finite, so dividing by it never
+    divides by zero or turns a NaN into something else. A constant to the
+    gradient.
+    """
+    big = jax.lax.stop_gradient(jnp.max(jnp.abs(x), axis=axis, keepdims=keepdims))
+    ok = jnp.isfinite(big) & (big > 0)
+    return jnp.exp2(jnp.floor(jnp.log2(jnp.where(ok, big, 1.0))))
+
+
+def safe_norm(diffs: Array, /) -> Array:
+    """Euclidean norm over the last axis, safe at zero and at large magnitudes.
+
+    Two failures of ``jnp.linalg.norm`` are avoided:
+
+    * Its VJP is 0/0 at the origin, so one coincident pair of vertices NaNs
+      every gradient through it. Coincident vertices are not exotic (duplicated
+      observations produce them directly). The doubled ``where`` keeps the
+      forward value exact (the zero case returns 0.0) and hands the reverse
+      pass a constant to differentiate instead of a singularity.
+    * The sum of squares overflows float32 at about 1e19, which is a few kpc in
+      metres. Each row is divided by an exact power of two near its largest
+      component first, so the forward value is unchanged wherever the plain
+      norm is finite. The scale is a constant to the gradient, which is right
+      because the norm is homogeneous of degree one.
+
+    A NaN stays NaN and an infinity stays infinite, as in ``jnp.linalg.norm``.
+    """
+    scale = pow2_of_max(diffs, axis=-1, keepdims=True)
+    sq = jnp.sum((diffs / scale) ** 2, axis=-1)
+    # ``!= 0`` rather than ``> 0``: a NaN compares False to both, so ``> 0``
+    # would route NaN into the zero branch and return 0.0, hiding an invalid
+    # input. ``!= 0`` is True for NaN, which takes the sqrt branch and stays NaN.
+    nonzero = sq != 0
+    root = jnp.where(nonzero, jnp.sqrt(jnp.where(nonzero, sq, 1.0)), 0.0)
+    return root * scale[..., 0]

@@ -126,7 +126,7 @@ class TestSOMWeights:
         """Lines at y=0 and y=1 weighted 3:1 give a backbone at y = 1/4."""
         pos, vel, w = _two_lines()
         som = pcf.orderers.SOMOrderer(n_prototypes=10, n_epochs=20)
-        result = som.order(pos, vel, weights=w)
+        result = pcf.order(pos, vel, som, weights=w)
         assert result.backbone is not None
         y = np.asarray(result.backbone["y"])
         np.testing.assert_allclose(y, 0.25, atol=1e-3)
@@ -135,7 +135,7 @@ class TestSOMWeights:
         """Control: without weights the same backbone sits at y = 1/2."""
         pos, vel, _ = _two_lines()
         som = pcf.orderers.SOMOrderer(n_prototypes=10, n_epochs=20)
-        backbone = som.order(pos, vel).backbone
+        backbone = pcf.order(pos, vel, som).backbone
         assert backbone is not None
         y = np.asarray(backbone["y"])
         np.testing.assert_allclose(y, 0.5, atol=1e-3)
@@ -144,8 +144,8 @@ class TestSOMWeights:
         """Scaling every weight by the same factor leaves the fit unchanged."""
         pos, vel, _ = arc(n=60, unit_velocity=True, shuffle=False)
         som = pcf.orderers.SOMOrderer(n_prototypes=10)
-        plain = som.order(pos, vel)
-        scaled = som.order(pos, vel, weights=jnp.full(60, 7.0))
+        plain = pcf.order(pos, vel, som)
+        scaled = pcf.order(pos, vel, som, weights=jnp.full(60, 7.0))
         np.testing.assert_array_equal(plain.indices, scaled.indices)
         assert plain.backbone is not None
         assert scaled.backbone is not None
@@ -185,7 +185,7 @@ class TestSOMWeights:
         som = pcf.orderers.SOMOrderer(
             n_prototypes=10, n_epochs=20, outlier_mixture=pcf.som.SOMMixture()
         )
-        result = som.order(pos, vel, weights=w if weighted else None)
+        result = pcf.order(pos, vel, som, weights=w if weighted else None)
         assert result.backbone is not None
         np.testing.assert_allclose(result.backbone["y"], centre, atol=5e-3)
         visited = np.zeros(220, bool)
@@ -257,7 +257,9 @@ class TestTrainAutoencoderWeights:
     def test_weighted_track(self):
         """The decoded track follows the 3:1 weighted centre line."""
         pos, vel, w = _two_lines()
-        result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel, weights=w)
+        result = pcf.order(
+            pos, vel, pcf.orderers.SOMOrderer(n_prototypes=10), weights=w
+        )
         ae, losses = _train(pos, vel, result, pcf.nn.TrackTrainer(batch_size=200))
         assert bool(jnp.all(jnp.isfinite(losses)))
         y = ae(jnp.linspace(-0.8, 0.8, 9))["y"]
@@ -266,7 +268,9 @@ class TestTrainAutoencoderWeights:
     def test_call_weights_override_result(self):
         """``weights=`` on the call takes precedence over ``result.weights``."""
         pos, vel, w = _two_lines()
-        result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel, weights=w)
+        result = pcf.order(
+            pos, vel, pcf.orderers.SOMOrderer(n_prototypes=10), weights=w
+        )
         ae, _ = _train(
             pos, vel, result, pcf.nn.TrackTrainer(batch_size=200), weights=jnp.ones(200)
         )
@@ -280,7 +284,9 @@ class TestTrainAutoencoderWeights:
         the overall loss scale, so the product is rescaled after combining.
         """
         pos, vel, w = _two_lines()
-        result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel, weights=w)
+        result = pcf.order(
+            pos, vel, pcf.orderers.SOMOrderer(n_prototypes=10), weights=w
+        )
         model = self._model(pos, vel, result)
         qs, ps = model.normalizer.transform(pos, vel)
         ws = jnp.concat([qs, ps], axis=1)
@@ -315,7 +321,9 @@ class TestTrainAutoencoderWeights:
         reduces to a weighted Gaussian fit and its track is the weighted mean.
         """
         pos, vel, w = _two_lines()
-        result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel, weights=w)
+        result = pcf.order(
+            pos, vel, pcf.orderers.SOMOrderer(n_prototypes=10), weights=w
+        )
         trainer = pcf.nn.TrackTrainer(
             batch_size=200,
             freeze_encoder=True,
@@ -331,7 +339,7 @@ class TestTrainAutoencoderWeights:
     def test_mixture_loss_uses_weights(self):
         """The joint mixture loss scales with the per-tracer weights."""
         pos, vel, _ = _two_lines()
-        result = pcf.orderers.SOMOrderer(n_prototypes=10).order(pos, vel)
+        result = pcf.order(pos, vel, pcf.orderers.SOMOrderer(n_prototypes=10))
         model = self._model(pos, vel, result)
         membership = pcf.nn.MixtureMembershipConfig(lambda_velocity=0.0)
         model = eqx.tree_at(
@@ -363,19 +371,17 @@ class TestTrainAutoencoderWeights:
 
         assert loss(jnp.full(200, 3.0)) == pytest.approx(3 * loss(jnp.ones(200)))
 
-    def test_fit_track_passes_weights(self, arc):
-        """fit_track threads weights through to the ordering it trains on."""
+    def test_pipeline_passes_weights(self, arc):
+        """TrackPipeline threads weights through to the ordering it trains on."""
         pos, vel, _ = arc(n=60, unit_velocity=True, shuffle=False)
         w = jnp.linspace(1.0, 2.0, 60)
-        ordering, fitted, _ = pcf.fit_track(
-            pos,
-            vel,
-            key=jr.key(0),
-            weights=w,
-            n_prototypes=10,
-            trainer=pcf.nn.TrackTrainer(batch_size=200),
-            plan=_PLAN,
+        pipe = pcf.TrackPipeline(
+            trainer=pcf.nn.TrackTrainer(batch_size=200), plan=_PLAN
         )
+        state, _ = pipe.fit(jr.key(0), pos, vel, weights=w)
+        ordering = pipe.project(state, pos, vel, weights=w)
+        fitted = pipe.result(state, pos, vel, weights=w)
+        assert ordering.weights is not None
         np.testing.assert_allclose(ordering.weights, w)
         assert bool(jnp.all(jnp.isfinite(fitted.gamma)))
 

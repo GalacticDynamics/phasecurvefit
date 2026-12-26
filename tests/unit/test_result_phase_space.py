@@ -1,4 +1,4 @@
-"""Tests for the phase-space API on `AutoencoderResult` and the external decoder."""
+"""Tests for the phase-space API on `TrackResult` and the external decoder."""
 
 import equinox as eqx
 import jax.numpy as jnp
@@ -27,7 +27,7 @@ def _phase_space_result(coupling=None):
     ae = pcf.nn.PathAutoencoder.make(
         norm, gamma_range=(0.0, 1.0), decoder=decoder, key=ka
     )
-    return pcf.nn.AutoencoderResult(
+    return pcf.nn.TrackResult(
         positions=QS,
         velocities=PS,
         indices=jnp.arange(N),

@@ -1,13 +1,36 @@
-"""One-call, end-to-end path fitting: order, refine, and train.
+r"""`TrackPipeline`: ordering and track training as one State-based fit.
 
-Collapses the multi-step recipe in the quickstart and autoencoder guides
-(:func:`~phasecurvefit.orderers.default_pipeline` feeding a
-:class:`~phasecurvefit.nn.TrackTrainer`) into a single function, for
-callers who want a fitted track without assembling the steps themselves.
+A `TrackPipeline` is static configuration: an orderer, a
+`~phasecurvefit.nn.TrackTrainer` and a `~phasecurvefit.nn.Plan`. A fit goes
+through a `FitState`, which holds the orderer's State, the trainer's
+`~phasecurvefit.nn.TrainState` and two hashes:
+
+- `TrackPipeline.init` starts it, `TrackPipeline.run` (or `TrackPipeline.step`,
+  one epoch) advances it, and `TrackPipeline.fit` does both for the whole plan;
+- `TrackPipeline.project`, `TrackPipeline.encode` and `TrackPipeline.result`
+  apply it to data, from the state or from `TrackPipeline.params`, the part of
+  it that applies to any data;
+- `TrackPipeline.restart` starts a phase again from where the one before it
+  ended.
+
+The data, weights and errors are arguments of every call and are never stored.
+The state holds an exact, order-sensitive hash of them instead, so a run on
+other data raises. `bootstrap` fits the pipeline to bootstrap resamples, as one
+vmapped program, and returns a `TrackEnsemble`.
 """
 
-__all__: tuple[str, ...] = ("TrackEnsemble", "bootstrap_track", "fit_track")
+__all__: tuple[str, ...] = (
+    "FitInfo",
+    "FitParams",
+    "FitState",
+    "TrackEnsemble",
+    "TrackPipeline",
+    "bootstrap",
+)
 
+import dataclasses
+import operator
+import zlib
 from collections.abc import Callable, Mapping
 from typing import Any, Literal
 
@@ -15,183 +38,798 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
-from jaxtyping import Array, Float, PRNGKeyArray
+from jaxtyping import Array, Float, Int, PRNGKeyArray, UInt32
+
+from zeroth import zeroth
 
 from phasecurvefit._src._repr import ReprMixin
-from phasecurvefit._src.abstract_result import AbstractResult
 from phasecurvefit._src.algorithm import StateMetadata
 from phasecurvefit._src.custom_types import VectorComponents
+from phasecurvefit._src.nn.normalize import AbstractNormalizer
 from phasecurvefit._src.nn.plan import Plan
-from phasecurvefit._src.nn.result import AutoencoderResult
+from phasecurvefit._src.nn.result import TrackResult
 from phasecurvefit._src.nn.track_net import AbstractTrackNet
-from phasecurvefit._src.nn.track_trainer import TrackTrainer
-from phasecurvefit._src.orderers.default_pipeline import default_pipeline
+from phasecurvefit._src.nn.track_trainer import (
+    AlreadyDoneError,
+    Projection,
+    TrackTrainer,
+    TrainInfo,
+    TrainParams,
+)
+from phasecurvefit._src.nn.train_state import _PHASES, TrainState
+from phasecurvefit._src.orderers.base import (
+    AbstractOrderer,
+    OrderInfo,
+    State,
+    strip_units,
+    ustrip_scalar,
+)
+from phasecurvefit._src.orderers.defaults import default_orderer
+from phasecurvefit._src.orderers.result import OrderingResult
 from phasecurvefit._src.som import SOMMixture
 
-_DEFAULT_MIXTURE = SOMMixture()
+type Stage = Literal["order", "encoder", "decoder", "joint"]
+
+_STAGES: tuple[Stage, ...] = ("order", *_PHASES)
+
+Decoder = AbstractTrackNet | Callable[[PRNGKeyArray], AbstractTrackNet] | None
+
+# --- hashing -----------------------------------------------------------------
+
+_GOLDEN = 0x9E3779B9
 
 
-def fit_track(
-    positions: VectorComponents,
-    velocities: VectorComponents,
-    *,
-    key: PRNGKeyArray,
-    metadata: StateMetadata | None = None,
-    weights: Float[Array, " N"] | None = None,
-    position_errors: VectorComponents | None = None,
-    n_prototypes: int = 15,
-    outlier_mixture: SOMMixture | None = _DEFAULT_MIXTURE,
-    trainer: TrackTrainer | None = None,
-    plan: Plan | None = None,
-    decoder: AbstractTrackNet
-    | Callable[[PRNGKeyArray], AbstractTrackNet]
-    | None = None,
-    track_ends: Literal["half_max", "mask"] = "half_max",
-) -> tuple[AbstractResult, AutoencoderResult, Float[Array, " n_epochs"]]:
-    """Order, refine, and fit a smooth track through phase-space tracers.
+def _fmix(h: Array, /) -> Array:
+    """MurmurHash3's 32-bit finaliser, elementwise on ``uint32``."""
+    h = h ^ (h >> 16)
+    h = h * jnp.uint32(0x85EBCA6B)
+    h = h ^ (h >> 13)
+    h = h * jnp.uint32(0xC2B2AE35)
+    return h ^ (h >> 16)
 
-    Runs :func:`~phasecurvefit.orderers.default_pipeline` (the MST backbone
-    refined by a SOM stage), then trains a
-    :class:`~phasecurvefit.nn.PathAutoencoder` on its ordering with a
-    :class:`~phasecurvefit.nn.TrackTrainer` -- the same steps as the
-    quickstart and autoencoder guides, in one call.
 
-    For control over any individual step (a different orderer, a
-    pre-built model, a decoder swap, ...), call the pieces directly instead;
-    this is the convenience path, not a replacement for them.
+def _bits(x: Array, /) -> UInt32[Array, " M"]:
+    """Return the raw bits of ``x`` as a flat ``uint32`` array, NaNs made equal."""
+    x = jnp.asarray(x)
+    if jnp.issubdtype(x.dtype, jnp.floating):
+        x = jnp.where(jnp.isnan(x), jnp.asarray(jnp.nan, x.dtype), x)
+    if x.dtype == jnp.bool_:
+        x = x.astype(jnp.uint8)
+    size = x.dtype.itemsize
+    if size >= 4:  # 8-byte types bitcast to pairs of uint32
+        return jax.lax.bitcast_convert_type(x, jnp.uint32).ravel()
+    uint = jnp.uint8 if size == 1 else jnp.uint16
+    return jax.lax.bitcast_convert_type(x, uint).astype(jnp.uint32).ravel()
+
+
+def tree_hash(tree: Any, /) -> UInt32[Array, ""]:
+    """Return an exact, order-sensitive ``uint32`` hash of the arrays in ``tree``.
+
+    Every bit of every array counts, weighted by its position, so reordering
+    rows changes the hash. NaNs hash alike whatever their payload. The tree's
+    structure counts too: a ``None`` is not the same as an array of ones. It
+    traces under ``jit`` and ``vmap``. It is not a cryptographic hash.
+    """
+    leaves, treedef = jax.tree.flatten(eqx.filter(tree, eqx.is_array))
+    # crc32, not hash(): the hash of a checkpoint must not change between runs.
+    h = _fmix(jnp.uint32(zlib.crc32(str(treedef).encode())))
+    for j, leaf in enumerate(leaves):
+        b = _bits(leaf)
+        i = jnp.arange(b.shape[0], dtype=jnp.uint32)
+        leaf_h = jnp.sum(_fmix(b + i * jnp.uint32(_GOLDEN)), dtype=jnp.uint32)
+        h = _fmix(h ^ (leaf_h + jnp.uint32(j + 1) * jnp.uint32(_GOLDEN)))
+    return h
+
+
+def _strip_errors(errors: VectorComponents | None, usys: Any, /) -> Any:
+    if errors is None:
+        return None
+    return {k: jnp.asarray(ustrip_scalar(v, usys)) for k, v in errors.items()}
+
+
+def _data_hash(
+    q: VectorComponents,
+    p: VectorComponents,
+    weights: Float[Array, " N"] | None,
+    position_errors: VectorComponents | None,
+    velocity_errors: VectorComponents | None,
+    metadata: StateMetadata | None,
+    /,
+) -> UInt32[Array, ""]:
+    """Hash the data in ``metadata``'s unit system.
+
+    The hash is exact, so the same data given in another unit hash equal only
+    when the conversion into the unit system rounds to the same bits; it often
+    does not (kpc and pc, say). Integer and float weights hash differently.
+    """
+    qs, ps, usys = strip_units(q, p, metadata)
+    return tree_hash(
+        (
+            qs,
+            ps,
+            None if weights is None else jnp.asarray(weights),
+            _strip_errors(position_errors, usys),
+            _strip_errors(velocity_errors, usys),
+        )
+    )
+
+
+def _is_concrete(x: Any, /) -> bool:
+    return not isinstance(x, jax.core.Tracer)
+
+
+_NEW_DATA = (
+    "the data differ from those the state was started on (values, order, "
+    "weights, errors or units); pass the same data, or allow_new_data=True to "
+    "train on other data on purpose."
+)
+
+
+def _guard(x: Any, bad: Array, msg: str, /) -> Any:
+    """Return ``x``, raising ``msg`` if ``bad``: now if concrete, else when run.
+
+    Under ``jit`` the check is tied to ``x``, so it runs whenever ``x`` is used.
+    """
+    if _is_concrete(bad):
+        if bool(bad):
+            raise ValueError(msg)
+        return x
+    return eqx.error_if(x, bad, msg)
+
+
+def _n_obs(q: VectorComponents, /) -> int:
+    return int(jnp.shape(zeroth(q.values()))[0])
+
+
+# --- states, params and info --------------------------------------------------
+
+
+class FitState(eqx.Module):
+    """Everything a `TrackPipeline` fit carries from one call to the next.
+
+    It has one pytree structure for its whole life, so it can be an argument or
+    a result of an ``eqx.filter_jit`` function, and ``eqx.filter_vmap`` can
+    batch it. Build one with `TrackPipeline.init`.
+
+    Attributes
+    ----------
+    order
+        The orderer's State, e.g. a `~phasecurvefit.orderers.ChainState` of an
+        `~phasecurvefit.orderers.MSTState` and a
+        `~phasecurvefit.orderers.SOMState`.
+    train
+        The `~phasecurvefit.nn.TrainState` of the networks.
+    order_done
+        Steps of the orderer run so far (epochs, for a SOM).
+    data_hash
+        Hash of the positions, velocities, weights and errors the state was
+        started on, in its unit system. `TrackPipeline.run` checks it.
+    order_hash
+        Hash of the orderer's State the networks' targets came from, set when
+        the first network epoch runs and checked by every later one.
+    usys
+        The unit system of Quantity data, or ``None`` for plain arrays. Static.
+
+    """
+
+    order: State
+    train: TrainState
+    order_done: Int[Array, ""]
+    data_hash: UInt32[Array, ""]
+    order_hash: UInt32[Array, ""]
+    usys: Any = eqx.field(static=True, default=None)
+
+
+class FitParams(eqx.Module):
+    """The part of a `FitState` that applies to any data; from `TrackPipeline.params`.
+
+    It is what to save, to project other data with, or to start another fit
+    from (``from_params`` of `TrackPipeline.init`). The networks do not depend
+    on the number of tracers; the orderer's part can (an MST backbone has one
+    vertex per tracer it was fitted on).
+
+    Attributes
+    ----------
+    order
+        The orderer's params (``orderer.params(state)``), or ``None`` when
+        `TrackPipeline.params` was asked for the networks only.
+    nn
+        The networks' `~phasecurvefit.nn.TrainParams`.
+    usys
+        The unit system of the data the fit was made on, or ``None``. Static.
+
+    """
+
+    order: State | None
+    nn: TrainParams
+    usys: Any = eqx.field(static=True, default=None)
+
+
+class FitInfo(eqx.Module):
+    """Diagnostics of `TrackPipeline.run`, `TrackPipeline.step` and `TrackPipeline.fit`.
+
+    Attributes
+    ----------
+    order
+        The orderer's `~phasecurvefit.orderers.OrderInfo`, one entry per step.
+    train
+        The networks' `~phasecurvefit.nn.TrainInfo`, one entry per epoch.
+
+    """
+
+    order: OrderInfo
+    train: TrainInfo
+
+
+def _empty_info(dtype: Any, /) -> tuple[OrderInfo, TrainInfo]:
+    return (
+        OrderInfo(step=jnp.zeros((0,), jnp.int32)),
+        TrainInfo(
+            loss=jnp.zeros((0,), dtype=dtype), phase=jnp.zeros((0,), dtype=jnp.int32)
+        ),
+    )
+
+
+def _check_counts(num_epochs: Mapping[str, int], /) -> dict[str, int]:
+    unknown = set(num_epochs) - set(_STAGES)
+    if unknown:
+        msg = f"num_epochs has unknown stages {sorted(unknown)}; use {_STAGES}."
+        raise ValueError(msg)
+    counts: dict[str, int] = {s: operator.index(num_epochs.get(s, 0)) for s in _STAGES}
+    for s, n in counts.items():
+        if n < 0:
+            msg = f"num_epochs[{s!r}] must be non-negative, got {n}."
+            raise ValueError(msg)
+    return counts
+
+
+# --- the pipeline ---------------------------------------------------------------
+
+
+class TrackPipeline(ReprMixin, eqx.Module):
+    r"""Order tracers and fit a smooth track through them, as one State-based fit.
+
+    A pipeline is static configuration: the orderer, the
+    `~phasecurvefit.nn.TrackTrainer` and the `~phasecurvefit.nn.Plan`. It holds
+    no data and no state, so build it once and reuse it.
 
     Parameters
     ----------
-    positions, velocities
-        Phase-space tracers.
-    key
-        The training key: the networks' initial weights and every epoch's
-        key come from it.
-    metadata
-        Passed through to :func:`~phasecurvefit.orderers.default_pipeline`.
-    weights
-        Per-tracer weights, e.g. the density at each pixel of a density field.
-        Passed to :func:`~phasecurvefit.orderers.default_pipeline`, whose result
-        carries them on to the training.
-    position_errors
-        1-sigma measurement error of each tracer's position, as a dict with the
-        same keys as ``positions`` and in their units (a Quantity if they are).
-        Only the final fit uses them: the MST and SOM ordering ignore them. With
-        ``trainer=TrackTrainer(membership=MixtureMembershipConfig())``
-        they join the foreground width in the mixture likelihood, so the fitted
-        width is the intrinsic width of the track and a poorly measured tracer
-        neither pulls hard on the track nor counts as background for sitting
-        off it. Without ``membership`` they weight each position residual by its
-        inverse variance, a relative weighting and not a likelihood. ``None``
-        (default) means no measurement error. Velocity errors are not used.
-    n_prototypes
-        Passed to :func:`~phasecurvefit.orderers.default_pipeline`.
-    outlier_mixture
-        A :class:`~phasecurvefit.som.SOMMixture` for the SOM stage of
-        :func:`~phasecurvefit.orderers.default_pipeline`, which then leaves out
-        of the ordering any tracer the curve-or-background mixture calls
-        background. The encoder learns those tracers as non-members, so the
-        track does not bend out to reach interlopers at the track's tips.
-        Defaults to ``SOMMixture()``. A fit that calls most tracers background,
-        as it does when they fill their own bounding box like a mask's pixels,
-        keeps them all. ``None`` keeps every tracer in the ordering. With fewer
-        than ``n_prototypes`` tracers the SOM stage, and so the rejection, is
-        skipped. It works with ``weights``.
+    orderer
+        The ordering stage. ``None`` (the default) is an MST backbone refined by
+        a 15-prototype SOM that leaves out tracers its mixture calls background
+        (``SOMOrderer(outlier_mixture=SOMMixture())``); it needs at least 15
+        tracers.
     trainer
-        The :class:`~phasecurvefit.nn.TrackTrainer`. ``None`` uses its
-        defaults.
+        The `~phasecurvefit.nn.TrackTrainer`. ``None`` uses its defaults.
     plan
-        Epochs per training phase, a :class:`~phasecurvefit.nn.Plan`. ``None``
-        is ``Plan()``: 800 encoder, 100 decoder and 200 joint epochs.
-    decoder
-        The track net, passed to :meth:`~phasecurvefit.nn.TrackTrainer.init`:
-        ``None`` (a q-only ``TrackNet``), a module such as a
-        ``PhaseSpaceTrackNet``, or a callable from a key to one.
-    track_ends
-        How the result's ``track_range`` finds the ends of the curve; see
-        :meth:`~phasecurvefit.nn.TrackTrainer.result`.
-
-    Returns
-    -------
-    ordering_result : AbstractResult
-        What :func:`~phasecurvefit.orderers.default_pipeline` produced --
-        useful on its own for diagnosing the ordering stage independently of
-        the fit.
-    autoencoder_result : AutoencoderResult
-        The trained result: call it with a ``gamma`` value to interpolate
-        along the fitted track, or read ``.model`` for the network itself.
-    losses : Array
-        Training losses, for diagnosing convergence.
+        Steps of each stage, a `~phasecurvefit.nn.Plan`. ``None`` is ``Plan()``:
+        the orderer's own steps, then 800 encoder, 100 decoder and 200 joint
+        epochs.
 
     Examples
     --------
     >>> import jax
     >>> import jax.numpy as jnp
     >>> import phasecurvefit as pcf
+
     >>> ang = jnp.linspace(0.0, jnp.pi, 60)
-    >>> pos = {"x": 5.0 * jnp.cos(ang), "y": 5.0 * jnp.sin(ang)}
-    >>> vel = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
-    >>> plan = pcf.nn.Plan(encoder=5, decoder=5, joint=5)
-    >>> ordering, fitted, losses = pcf.fit_track(
-    ...     pos, vel, key=jax.random.key(0), n_prototypes=12, plan=plan
-    ... )
-    >>> int(ordering.n_visited)
-    60
-    >>> fitted.model.normalizer.n_spatial_dims
-    2
+    >>> q = {"x": 5.0 * jnp.cos(ang), "y": 5.0 * jnp.sin(ang)}
+    >>> p = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
+    >>> pipe = pcf.TrackPipeline(plan=pcf.Plan(encoder=5, decoder=5, joint=5))
+    >>> state, info = pipe.fit(jax.random.key(0), q, p)
+    >>> info.train.loss.shape
+    (15,)
+    >>> fit = pipe.result(state, q, p)
+    >>> fit(jnp.linspace(*fit.track_range, 3))["x"].shape
+    (3,)
+
+    Five more joint epochs, on the same data:
+
+    >>> state, more = pipe.run(state, q, p, num_epochs={"joint": 5})
+    >>> state.train.done.tolist()
+    [5, 5, 10]
 
     """
-    ordering_result = default_pipeline(
-        positions,
-        velocities,
-        metadata=metadata,
-        weights=weights,
-        position_errors=position_errors,
-        n_prototypes=n_prototypes,
-        outlier_mixture=outlier_mixture,
-    )
-    trainer = TrackTrainer() if trainer is None else trainer
-    plan = Plan() if plan is None else plan
-    state = trainer.init(
-        key, positions, velocities, ordering_result, plan=plan, decoder=decoder
-    )
-    data = trainer.prepare(positions, velocities, ordering_result)
-    # Explicit counts, not the eager-only `num_epochs=None`, so this traces.
-    counts = dict(zip(("encoder", "decoder", "joint"), plan.counts, strict=True))
-    state, info = trainer.run(state, data, num_epochs=counts)
-    autoencoder_result = trainer.result(
-        state, positions, velocities, ordering_result, track_ends=track_ends
-    )
-    return ordering_result, autoencoder_result, info.loss
+
+    orderer: AbstractOrderer
+    trainer: TrackTrainer
+    plan: Plan
+
+    def __init__(
+        self,
+        orderer: AbstractOrderer | None = None,
+        trainer: TrackTrainer | None = None,
+        plan: Plan | None = None,
+    ) -> None:
+        self.orderer = (
+            default_orderer(outlier_mixture=SOMMixture())
+            if orderer is None
+            else orderer
+        )
+        self.trainer = TrackTrainer() if trainer is None else trainer
+        self.plan = Plan() if plan is None else plan
+
+    def replace(self, **changes: Any) -> "TrackPipeline":
+        """Return a copy with some of ``orderer``, ``trainer`` and ``plan`` changed."""
+        return dataclasses.replace(self, **changes)
+
+    def _n_order(self, n_obs: int, plan: Plan, /) -> int:
+        n = plan.order
+        return self.orderer.num_steps(n_obs) if n is None else n
+
+    # --- fitting ----------------------------------------------------------------
+
+    def init(
+        self,
+        key: PRNGKeyArray,
+        q: VectorComponents,
+        p: VectorComponents,
+        /,
+        *,
+        decoder: Decoder = None,
+        from_params: FitParams | None = None,
+        normalizer: Literal["auto", "refit"] | AbstractNormalizer = "auto",
+        weights: Float[Array, " N"] | None = None,
+        position_errors: VectorComponents | None = None,
+        velocity_errors: VectorComponents | None = None,
+        metadata: StateMetadata | None = None,
+    ) -> FitState:
+        r"""Start a fit: the orderer's State and the networks', at step 0.
+
+        Parameters
+        ----------
+        key
+            Split once for the orderer and once for the networks (their initial
+            weights and every epoch's key). ``run`` takes no key.
+        q, p
+            Positions and velocities, dicts with matching keys, or Quantity
+            dicts with ``metadata``.
+        decoder
+            The track net: ``None`` (a q-only `~phasecurvefit.nn.TrackNet`), a
+            module such as a `~phasecurvefit.nn.PhaseSpaceTrackNet`, or a
+            callable from a key to one, for fresh weights per key.
+        from_params
+            `FitParams` of an earlier fit to start the networks from: their
+            weights and normalizer are copied, with fresh optimizer states and
+            counters. The orderer is fitted afresh. ``metadata`` defaults to
+            the unit system of the params.
+        normalizer
+            ``"auto"`` fits the normalizer to ``q`` and ``p``, or keeps the one
+            of ``from_params``; ``"refit"`` always fits it. Or a normalizer.
+        weights
+            Per-tracer weights, e.g. the density at each pixel of a density
+            field.
+        position_errors, velocity_errors
+            Per-tracer 1-sigma measurement errors, dicts with the positions'
+            and velocities' keys, in their units. Only the joint phase uses
+            them; see `~phasecurvefit.nn.TrackTrainer.prepare`.
+        metadata
+            A `~phasecurvefit.StateMetadata` with the unit system of Quantity
+            data.
+
+        Returns
+        -------
+        FitState
+            Pass the same data, weights and errors to every later call.
+
+        """
+        if metadata is None and from_params is not None and from_params.usys:
+            metadata = StateMetadata(usys=from_params.usys)
+        _, _, usys = strip_units(q, p, metadata)
+        key_order, key_train = jr.split(key)
+        okw: dict[str, Any] = {"weights": weights, "metadata": metadata}
+        ostate = self.orderer.init(key_order, q, p, **okw)
+        # Training needs an ordering only for its gamma range, which is static.
+        ordering = self.orderer.project(ostate, q, p, **okw)
+        train = self.trainer.init(
+            key_train,
+            q,
+            p,
+            ordering,
+            plan=self.plan,
+            decoder=decoder,
+            normalizer=normalizer,
+            from_params=None if from_params is None else from_params.nn,
+        )
+        return FitState(
+            order=ostate,
+            train=train,
+            order_done=jnp.zeros((), jnp.int32),
+            data_hash=_data_hash(
+                q, p, weights, position_errors, velocity_errors, metadata
+            ),
+            order_hash=jnp.zeros((), jnp.uint32),
+            usys=usys,
+        )
+
+    def fit(
+        self,
+        key: PRNGKeyArray,
+        q: VectorComponents,
+        p: VectorComponents,
+        /,
+        **init_kw: Any,
+    ) -> tuple[FitState, FitInfo]:
+        """`init`, then `run` the whole plan. It traces under ``jit`` and ``vmap``.
+
+        ``init_kw`` are the keywords of `init`; the weights and errors among
+        them go to `run` too.
+        """
+        state = self.init(key, q, p, **init_kw)
+        counts: dict[str, int] = dict(zip(_PHASES, self.plan.counts, strict=True))
+        counts["order"] = self._n_order(_n_obs(q), self.plan)
+        data_kw = {
+            k: init_kw.get(k) for k in ("weights", "position_errors", "velocity_errors")
+        }
+        # The state was just made from this data: no need to hash it again.
+        return self.run(state, q, p, num_epochs=counts, allow_new_data=True, **data_kw)
+
+    def run(
+        self,
+        state: FitState,
+        q: VectorComponents,
+        p: VectorComponents,
+        /,
+        *,
+        num_epochs: Mapping[str, int] | None = None,
+        weights: Float[Array, " N"] | None = None,
+        position_errors: VectorComponents | None = None,
+        velocity_errors: VectorComponents | None = None,
+        allow_new_data: bool = False,
+    ) -> tuple[FitState, FitInfo]:
+        """Advance the fit: finish the plan, or run some more steps of some stages.
+
+        Stages run in order: the orderer (``"order"``), then the encoder, decoder
+        and joint phases of the networks. The networks train on the orderer's
+        ordering as it stands when they start, so the orderer cannot step once
+        they have.
+
+        Parameters
+        ----------
+        state
+            From `init`, or an earlier `run`, `step` or `restart`.
+        q, p, weights, position_errors, velocity_errors
+            The data the state was started on. A different value, order or unit
+            raises: a ``ValueError`` on concrete data, an
+            ``EquinoxRuntimeError`` under ``jit``.
+        num_epochs
+            ``None`` (the default) runs what the plan has left. It reads the
+            state's counters, so it needs a concrete state (not under ``jit``),
+            and it raises `~phasecurvefit.nn.AlreadyDoneError` on a finished
+            fit. A mapping such as ``{"joint": 200}`` runs that many more steps
+            of each stage it names, past the plan if need be, with the
+            schedules held at their end values. Counts are static ints, so a
+            mapping works under ``jit``.
+        allow_new_data
+            Skip the data check, to train on purpose on other data.
+
+        Returns
+        -------
+        state : FitState
+        info : FitInfo
+
+        """
+        metadata = None if state.usys is None else StateMetadata(usys=state.usys)
+        if not allow_new_data:
+            h = _data_hash(q, p, weights, position_errors, velocity_errors, metadata)
+            state = _guard(state, h != state.data_hash, _NEW_DATA)
+
+        if num_epochs is None:
+            counts = self._left(state, _n_obs(q))
+        else:
+            counts = _check_counts(num_epochs)
+        order_info, train_info = _empty_info(state.train.log_bg_density.dtype)
+        okw: dict[str, Any] = {"weights": weights, "metadata": metadata}
+
+        ostate, order_done = state.order, state.order_done
+        if counts["order"]:
+            msg = (
+                "the orderer cannot step once the networks have begun training "
+                "on its ordering; restart(at='order') to order again."
+            )
+            ostate = _guard(ostate, jnp.sum(state.train.done) > 0, msg)
+            ostate, order_info = self.orderer.run(ostate, q, p, counts["order"], **okw)
+            order_done = order_done + counts["order"]
+
+        train, order_hash = state.train, state.order_hash
+        net: dict[str, int] = {ph: counts[ph] for ph in _PHASES}
+        if any(net.values()):
+            oh = tree_hash(ostate)
+            started = jnp.sum(train.done) > 0
+            msg = (
+                "the orderer's state differs from the one the networks were "
+                "trained on; restart(at='order') to order and train again."
+            )
+            train = _guard(train, started & (oh != order_hash), msg)
+            order_hash = jnp.where(started, order_hash, oh)
+            ordering = self.orderer.project(
+                ostate,
+                q,
+                p,
+                position_errors=position_errors,
+                velocity_errors=velocity_errors,
+                **okw,
+            )
+            data = self.trainer.prepare(q, p, ordering)
+            train, train_info = self.trainer.run(train, data, num_epochs=net)
+
+        new = FitState(
+            order=ostate,
+            train=train,
+            order_done=jnp.asarray(order_done, jnp.int32),
+            data_hash=state.data_hash,
+            order_hash=order_hash,
+            usys=state.usys,
+        )
+        return new, FitInfo(order=order_info, train=train_info)
+
+    def _left(self, state: FitState, n_obs: int, /) -> dict[str, int]:
+        """Return what the plan has left of each stage (concrete states only)."""
+        if not (_is_concrete(state.order_done) and _is_concrete(state.train.done)):
+            msg = (
+                "num_epochs=None reads the state's counters, so it runs only on a "
+                "concrete state; under jit pass num_epochs."
+            )
+            raise TypeError(msg)
+        # The state's plan: a restart can have given it another.
+        n_order = self._n_order(n_obs, state.train.plan)
+        left = {"order": max(n_order - int(state.order_done), 0)}
+        for ph, t, d in zip(
+            _PHASES, state.train.planned, state.train.done, strict=True
+        ):
+            left[ph] = max(int(t - d), 0)
+        if not any(left.values()):
+            msg = (
+                "the plan is finished; pass num_epochs to train past it, "
+                "e.g. num_epochs={'joint': 100}."
+            )
+            raise AlreadyDoneError(msg)
+        return left
+
+    def step(
+        self,
+        state: FitState,
+        q: VectorComponents,
+        p: VectorComponents,
+        /,
+        *,
+        weights: Float[Array, " N"] | None = None,
+        position_errors: VectorComponents | None = None,
+        velocity_errors: VectorComponents | None = None,
+    ) -> tuple[FitState, FitInfo]:
+        """Run one step of the first stage the plan has left; eager only.
+
+        It raises `~phasecurvefit.nn.AlreadyDoneError` on a finished fit.
+        """
+        left = self._left(state, _n_obs(q))
+        stage = next(s for s in _STAGES if left[s])
+        return self.run(
+            state,
+            q,
+            p,
+            num_epochs={stage: 1},
+            weights=weights,
+            position_errors=position_errors,
+            velocity_errors=velocity_errors,
+        )
+
+    def restart(
+        self,
+        state: FitState,
+        key: PRNGKeyArray,
+        /,
+        *,
+        at: Literal["order", "encoder", "decoder", "joint"],
+        plan: Plan | None = None,
+        q: VectorComponents | None = None,
+        p: VectorComponents | None = None,
+        weights: Float[Array, " N"] | None = None,
+        position_errors: VectorComponents | None = None,
+        velocity_errors: VectorComponents | None = None,
+    ) -> FitState:
+        """Start stage ``at``, and every stage after it, again.
+
+        A network phase starts from where the one before it ended (see
+        `~phasecurvefit.nn.TrackTrainer.restart`), so the earlier phases are not
+        trained again. ``at="order"`` orders again from the start, and so needs
+        the data ``q`` and ``p`` (with the weights and errors the state was
+        started on), and starts the networks again from a new encoder.
+        ``plan`` (``None``: the pipeline's) sets the restarted phases'
+        schedules; `run` with this pipeline then finishes it. ``key`` replaces
+        the state's key for the restarted stages.
+        """
+        if at not in _STAGES:
+            msg = f"at must be one of {_STAGES}, got {at!r}."
+            raise ValueError(msg)
+        plan = self.plan if plan is None else plan
+        if at != "order":
+            # The orderer is not restarted, so it keeps its step count.
+            plan = plan.replace(order=state.train.plan.order)
+            train = self.trainer.restart(state.train, key, at=at, plan=plan)
+            return dataclasses.replace(state, train=train)
+        if q is None or p is None:
+            msg = "restart(at='order') orders the data again, so it needs q and p."
+            raise ValueError(msg)
+        metadata = None if state.usys is None else StateMetadata(usys=state.usys)
+        h = _data_hash(q, p, weights, position_errors, velocity_errors, metadata)
+        state = _guard(state, h != state.data_hash, _NEW_DATA)
+        key_order, key_train = jr.split(key)
+        ostate = self.orderer.init(key_order, q, p, weights=weights, metadata=metadata)
+        train = self.trainer.restart(state.train, key_train, at="encoder", plan=plan)
+        return dataclasses.replace(
+            state,
+            order=ostate,
+            train=train,
+            order_done=jnp.zeros((), jnp.int32),
+            order_hash=jnp.zeros((), jnp.uint32),
+        )
+
+    # --- applying a fit -----------------------------------------------------------
+
+    def params(
+        self,
+        state: FitState,
+        /,
+        *,
+        parts: tuple[Literal["order", "nn"], ...] = ("order", "nn"),
+    ) -> FitParams:
+        """Return the part of ``state`` that applies to any data.
+
+        ``parts=("nn",)`` leaves the orderer out (``order=None``), so a fit
+        started from the params orders afresh and a projection needs no
+        orderer.
+        """
+        unknown = set(parts) - {"order", "nn"}
+        if unknown or "nn" not in parts:
+            msg = f"parts must hold 'nn' and may hold 'order', got {parts!r}."
+            raise ValueError(msg)
+        return FitParams(
+            order=self.orderer.params(state.order) if "order" in parts else None,
+            nn=self.trainer.params(state.train),
+            usys=state.usys,
+        )
+
+    def project(
+        self,
+        state: FitState | FitParams,
+        q: VectorComponents,
+        p: VectorComponents,
+        /,
+        *,
+        weights: Float[Array, " N"] | None = None,
+        position_errors: VectorComponents | None = None,
+        velocity_errors: VectorComponents | None = None,
+    ) -> OrderingResult:
+        """Order tracers with the orderer's part of ``state``, without training.
+
+        With a `FitState` they must be the tracers it was fitted on; with
+        `FitParams`, any tracers.
+        """
+        if state.order is None:
+            msg = (
+                "these params hold no orderer (made with parts=('nn',)); "
+                "make them with parts=('order', 'nn') to project."
+            )
+            raise ValueError(msg)
+        metadata = None if state.usys is None else StateMetadata(usys=state.usys)
+        return self.orderer.project(
+            state.order,
+            q,
+            p,
+            weights=weights,
+            position_errors=position_errors,
+            velocity_errors=velocity_errors,
+            metadata=metadata,
+        )
+
+    def encode(
+        self,
+        state: FitState | FitParams,
+        q: VectorComponents,
+        p: VectorComponents,
+        /,
+    ) -> Projection:
+        r"""Return the encoder's $\gamma$ and membership of every tracer."""
+        return self.trainer.encode(_nn(state), q, p)
+
+    def result(
+        self,
+        state: FitState | FitParams,
+        q: VectorComponents,
+        p: VectorComponents,
+        /,
+        *,
+        weights: Float[Array, " N"] | None = None,
+        position_errors: VectorComponents | None = None,  # noqa: ARG002
+        velocity_errors: VectorComponents | None = None,  # noqa: ARG002
+        track_ends: Literal["half_max", "mask"] = "half_max",
+    ) -> TrackResult:
+        r"""Return the fitted track and every tracer's $\gamma$ and membership.
+
+        It encodes ``q`` and ``p`` with the networks, from the state or from
+        params, so it works on any tracers, and traces under ``jit``. The
+        errors are accepted for a uniform signature and not used.
+        ``track_ends`` is as for `~phasecurvefit.nn.TrackTrainer.result`.
+        """
+        return self.trainer.result(
+            _nn(state), q, p, None, weights=weights, track_ends=track_ends
+        )
+
+
+def _nn(state: FitState | FitParams, /) -> TrainState | TrainParams:
+    return state.train if isinstance(state, FitState) else state.nn
+
+
+# --- ensembles --------------------------------------------------------------------
+
+
+def _take(tree: Any, idx: Array, /) -> Any:
+    """``tree[idx]`` leafwise; a Quantity is a pytree with its value as one leaf."""
+    return jax.tree.map(lambda v: jnp.asarray(v)[idx], tree)
+
+
+def _member(tree: Any, i: int, /) -> Any:
+    """Entry ``i`` of a stacked pytree; non-array leaves are shared."""
+    return jax.tree.map(lambda v: v[i] if eqx.is_array(v) else v, tree)
 
 
 class TrackEnsemble(ReprMixin, eqx.Module):
     r"""A fit to the data and fits to bootstrap resamples of it.
 
-    Made by :func:`bootstrap_track`. ``reference`` is the track fitted to all
-    the data, and ``members`` are the tracks fitted to resamples. The spread of
-    the members about the reference is the track's uncertainty.
+    Made by `bootstrap`, or from params by `TrackEnsemble.from_params`.
+    ``reference`` is the track fitted to all the data, and ``members`` are the
+    tracks fitted to resamples. The spread of the members about the reference
+    is the track's uncertainty.
 
     Each fit has its own $\gamma$, so members are compared with the reference
     in space: at a point on the reference, a member's offset is the vector
     from that point to the member's nearest point, minus its component along
     the reference's tangent.
 
-    Attributes
-    ----------
-    reference : AutoencoderResult
-        The track fitted to all the data.
-    members : tuple[AutoencoderResult, ...]
-        The tracks fitted to the resamples.
-
     :meth:`offsets` and :meth:`radius` only call each track on $\gamma$ and
     read its ``track_range``, so code that uses the band should not depend on
-    the members being :class:`~phasecurvefit.nn.AutoencoderResult`.
+    the members being :class:`~phasecurvefit.TrackResult`.
+
+    Attributes
+    ----------
+    reference : TrackResult
+        The track fitted to all the data.
+    members : tuple[TrackResult, ...]
+        The tracks fitted to the resamples.
 
     """
 
-    reference: AutoencoderResult
-    members: tuple[AutoencoderResult, ...]
+    reference: TrackResult
+    members: tuple[TrackResult, ...]
+
+    @classmethod
+    def from_params(
+        cls,
+        pipe: TrackPipeline,
+        member_params: FitParams,
+        q: VectorComponents,
+        p: VectorComponents,
+        /,
+        *,
+        reference: FitState | FitParams,
+        weights: Float[Array, " N"] | None = None,
+    ) -> "TrackEnsemble":
+        """Build an ensemble from members' params, stacked along a leading axis.
+
+        Each member, and ``reference``, is applied to ``q`` and ``p`` with
+        `TrackPipeline.result`. ``member_params`` is what an
+        ``eqx.filter_vmap`` of ``pipe.params(pipe.fit(...)[0])`` returns.
+        """
+        arrays = jax.tree.leaves(eqx.filter(member_params, eqx.is_array))
+        n = int(arrays[0].shape[0])
+        kw: dict[str, Any] = {"weights": weights}
+        return cls(
+            reference=pipe.result(reference, q, p, **kw),
+            members=tuple(
+                pipe.result(_member(member_params, i), q, p, **kw) for i in range(n)
+            ),
+        )
 
     def offsets(
         self, gamma: Float[Array, " G"], /, *, n_dense: int = 1000
@@ -247,7 +885,7 @@ class TrackEnsemble(ReprMixin, eqx.Module):
         dc = jax.vmap(jax.jacfwd(lambda g: stack(ref(g))))(gamma)
         t = dc / jnp.linalg.norm(dc, axis=-1, keepdims=True)
 
-        def one(member: AutoencoderResult, /) -> Float[Array, "G D"]:
+        def one(member: TrackResult, /) -> Float[Array, "G D"]:
             if member.track_range is None:  # pragma: no cover - training sets it
                 msg = "every member needs a track_range."
                 raise ValueError(msg)
@@ -286,59 +924,57 @@ class TrackEnsemble(ReprMixin, eqx.Module):
         return wrap(jnp.where(jnp.isinf(r), jnp.nan, r))
 
 
-def _take(tree: Any, idx: Array, /) -> Any:
-    """``tree[idx]`` leafwise; a Quantity is a pytree with its value as one leaf."""
-    return jax.tree.map(lambda v: jnp.asarray(v)[idx], tree)
-
-
-def bootstrap_track(
-    positions: VectorComponents,
-    velocities: VectorComponents,
-    *,
+def bootstrap(
+    pipe: TrackPipeline,
     key: PRNGKeyArray,
+    q: VectorComponents,
+    p: VectorComponents,
+    /,
+    *,
     n_samples: int = 20,
+    decoder: Decoder = None,
     weights: Float[Array, " N"] | None = None,
     position_errors: VectorComponents | None = None,
-    **fit_options: Any,
+    velocity_errors: VectorComponents | None = None,
+    metadata: StateMetadata | None = None,
 ) -> TrackEnsemble:
-    """Fit a track and its uncertainty, by refitting bootstrap resamples.
+    r"""Fit a track and its uncertainty, by refitting bootstrap resamples.
 
-    Runs :func:`fit_track` once on all the data, then ``n_samples`` more times,
-    each on ``N`` tracers drawn from the ``N`` with replacement and with its own
-    training key. Every stage is refitted, so the spread of the members covers
-    the ordering, the outlier clipping, the membership, the training and the
-    noise in the data.
+    Runs ``pipe.fit`` once on all the data, then on ``n_samples`` resamples,
+    each of ``N`` tracers drawn from the ``N`` with replacement and with its own
+    key. The members are fitted as one ``eqx.filter_vmap`` program. Every stage is
+    refitted, so the spread of the members covers the ordering, the outlier
+    clipping, the membership, the training and the noise in the data.
 
     A resample repeats some tracers and leaves out others. Repeats are passed as
-    repeated rows, so ``weights`` stay free for their own meaning.
+    repeated rows, so ``weights`` stay free for their own meaning. A resampled
+    tracer keeps its weight and its errors, and the positions are not
+    perturbed, since the resample already carries their noise. A bootstrap
+    treats each tracer as one independent draw, so it gives an honest
+    uncertainty only when the tracers are independent, for example stars, and
+    not the pixels of an image.
 
     Parameters
     ----------
-    positions, velocities
-        Phase-space tracers.
+    pipe
+        The pipeline to fit.
     key
         Split once for the reference fit and once for each member.
+    q, p
+        Phase-space tracers.
     n_samples
-        Number of resamples. Each costs one :func:`fit_track`.
-    weights
-        Per-tracer weights, as in :func:`fit_track`. A resampled tracer keeps
-        its weight. A bootstrap treats each tracer as one independent draw, so
-        it gives an honest uncertainty only when the tracers are independent,
-        for example stars, and not the pixels of an image.
-    position_errors
-        Per-tracer position errors, as in :func:`fit_track`. A resampled tracer
-        keeps its errors, and the positions are not perturbed, since the
-        resample already carries their noise. The band is still the spread from
-        resampling: it narrows where the tracers are precise, and does not add
-        the measurement error on top.
-    **fit_options
-        Any other option of :func:`fit_track`, such as ``trainer``, ``plan`` or
-        ``outlier_mixture``, passed to every call.
+        Number of resamples. Each costs one fit.
+    decoder
+        As for `TrackPipeline.init`. A callable gives each member fresh
+        weights.
+    weights, position_errors, velocity_errors, metadata
+        As for `TrackPipeline.init`; resampled with the tracers.
 
     Returns
     -------
     TrackEnsemble
-        The full-data fit and the fits to the resamples.
+        The full-data fit and the fits to the resamples, each applied to all
+        the data.
 
     Examples
     --------
@@ -346,12 +982,10 @@ def bootstrap_track(
     >>> import jax.numpy as jnp
     >>> import phasecurvefit as pcf
     >>> ang = jnp.linspace(0.0, jnp.pi, 60)
-    >>> pos = {"x": 5.0 * jnp.cos(ang), "y": 5.0 * jnp.sin(ang)}
-    >>> vel = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
-    >>> plan = pcf.nn.Plan(encoder=5, decoder=5, joint=5)
-    >>> ens = pcf.bootstrap_track(
-    ...     pos, vel, key=jax.random.key(0), n_samples=2, n_prototypes=12, plan=plan
-    ... )
+    >>> q = {"x": 5.0 * jnp.cos(ang), "y": 5.0 * jnp.sin(ang)}
+    >>> p = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
+    >>> pipe = pcf.TrackPipeline(plan=pcf.Plan(encoder=5, decoder=5, joint=5))
+    >>> ens = pcf.bootstrap(pipe, jax.random.key(0), q, p, n_samples=2)
     >>> len(ens.members)
     2
     >>> gamma = jnp.linspace(*ens.reference.track_range, 5)
@@ -362,29 +996,37 @@ def bootstrap_track(
     if n_samples < 1:
         msg = f"n_samples must be >= 1, got {n_samples}."
         raise ValueError(msg)
+    kw: dict[str, Any] = {"decoder": decoder, "metadata": metadata}
+    n = _n_obs(q)
+    key_ref, key_members = jr.split(key)
+    reference, _ = pipe.fit(
+        key_ref,
+        q,
+        p,
+        weights=weights,
+        position_errors=position_errors,
+        velocity_errors=velocity_errors,
+        **kw,
+    )
 
-    def fit(
-        pos: VectorComponents,
-        vel: VectorComponents,
-        w: Float[Array, " N"] | None,
-        err: VectorComponents | None,
-        k: PRNGKeyArray,
-        /,
-    ) -> AutoencoderResult:
-        return fit_track(
-            pos, vel, key=k, weights=w, position_errors=err, **fit_options
-        )[1]
-
-    n = jnp.shape(next(iter(positions.values())))[0]
-    key_ref, *keys = jr.split(key, n_samples + 1)
-    reference = fit(positions, velocities, weights, position_errors, key_ref)
-    members = []
-    # ponytail: a Python loop; each iteration is a whole fit_track.
-    for k in keys:
+    def member(k: PRNGKeyArray, /) -> FitParams:
         key_draw, key_fit = jr.split(k)
         idx = jr.randint(key_draw, (n,), 0, n)
-        pos, vel = _take((positions, velocities), idx)
-        w = None if weights is None else jnp.asarray(weights)[idx]
-        err = None if position_errors is None else _take(position_errors, idx)
-        members.append(fit(pos, vel, w, err, key_fit))
-    return TrackEnsemble(reference=reference, members=tuple(members))
+        state, _ = pipe.fit(
+            key_fit,
+            *_take((q, p), idx),
+            weights=None if weights is None else jnp.asarray(weights)[idx],
+            position_errors=None
+            if position_errors is None
+            else _take(position_errors, idx),
+            velocity_errors=None
+            if velocity_errors is None
+            else _take(velocity_errors, idx),
+            **kw,
+        )
+        return pipe.params(state)
+
+    members = eqx.filter_vmap(member)(jr.split(key_members, n_samples))
+    return TrackEnsemble.from_params(
+        pipe, members, q, p, reference=reference, weights=weights
+    )

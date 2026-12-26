@@ -74,6 +74,18 @@ class AbstractQueryStrategy(ReprMixin, ABC):
         """Return the constructor form, from the instance attributes."""
         return attrs_pdoc(self, vars(self).items(), **kw)
 
+    def __eq__(self, other: object) -> bool:
+        """Equal when of the same type with the same settings (not identity).
+
+        An orderer holds its strategy in its ``WalkConfig``, so identity
+        equality made two equal orderers differ, and hash differently.
+        """
+        return type(self) is type(other) and vars(self) == vars(other)
+
+    def __hash__(self) -> int:
+        """Hash the type and settings, consistent with ``__eq__``."""
+        return hash((type(self), tuple(sorted(vars(self).items()))))
+
     @abstractmethod
     def init(self, positions: VectorComponents, /, *, metadata: object) -> object:
         """Build and return strategy state from positions.

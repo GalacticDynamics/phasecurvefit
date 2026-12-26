@@ -151,7 +151,8 @@ def test_basic_ordering():
     position = {"x": jnp.array([0.0, 1.0, 2.0])}
     velocity = {"x": jnp.array([1.0, 1.0, 1.0])}
 
-    result = pcf.order(position, velocity)
+    orderer = pcf.orderers.MSTOrderer(orient_by_velocity=True)
+    result = pcf.order(position, velocity, orderer)
 
     assert jnp.array_equal(result.indices, jnp.array([0, 1, 2]))
 ```

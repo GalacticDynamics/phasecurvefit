@@ -3,7 +3,7 @@
 
 Each runs the same code as its tab of the example on the landing page
 (``docs/index.md``). ``hero.png``: a shuffled, noisy spiral is ordered and
-fitted with ``pcf.fit_track``; the left panel shows the tracers in their
+fitted with ``pcf.TrackPipeline``; the left panel shows the tracers in their
 shuffled input order, the right panel colours them by the fitted ordering
 coordinate gamma and draws the fitted mean track. ``hero-field.png``: the same
 spiral as an image; its pixels are fitted as samples weighted by the density,
@@ -41,7 +41,9 @@ vel = {"x": 0.6 * jnp.cos(t) - r * jnp.sin(t), "y": 0.6 * jnp.sin(t) + r * jnp.c
 shuffle = jax.random.permutation(kp, t.size)  # hide the true order
 pos, vel = jax.tree.map(lambda a: a[shuffle], (pos, vel))
 
-ordering, fitted, losses = pcf.fit_track(pos, vel, key=jax.random.key(1))
+pipe = pcf.TrackPipeline()
+state, info = pipe.fit(jax.random.key(1), pos, vel)
+fitted = pipe.result(state, pos, vel)
 track = fitted(jnp.linspace(*fitted.track_range, 300))
 # ------------------------------------------------------------------------------
 
@@ -59,9 +61,8 @@ fpos = {"x": X.ravel()[keep], "y": Y.ravel()[keep]}
 fvel = jax.tree.map(jnp.zeros_like, fpos)  # an image has no velocities
 weights = image.ravel()[keep]  # weighted by the density there
 
-fordering, ffitted, flosses = pcf.fit_track(
-    fpos, fvel, key=jax.random.key(1), weights=weights
-)
+fstate, finfo = pipe.fit(jax.random.key(1), fpos, fvel, weights=weights)
+ffitted = pipe.result(fstate, fpos, fvel, weights=weights)
 ftrack = ffitted(jnp.linspace(*ffitted.track_range, 300))
 # ------------------------------------------------------------------------------
 
@@ -98,13 +99,13 @@ def _finish(
     print(f"wrote {out}")
 
 
-fig, axs = _figure("Input: shuffled tracers", "pcf.fit_track: ordering and track")
+fig, axs = _figure("Input: shuffled tracers", "pcf.TrackPipeline: ordering and track")
 axs[0].plot(pos["x"], pos["y"], "-", c="0.6", lw=0.4)
 axs[0].scatter(pos["x"], pos["y"], c="0.45", s=6, zorder=2)
 im = axs[1].scatter(pos["x"], pos["y"], c=fitted.gamma, cmap="viridis", s=6)
 _finish(fig, axs, im, track, "hero.png")
 
-fig, axs = _figure("Input: a density image", "pcf.fit_track with weights")
+fig, axs = _figure("Input: a density image", "pcf.TrackPipeline with weights")
 extent = (grid[0], grid[-1], grid[0], grid[-1])
 axs[0].imshow(image, origin="lower", extent=extent, cmap="Greys")
 im = axs[1].scatter(

@@ -31,8 +31,13 @@ velocity = {
     "z": jnp.array([0.0, 0.0, 0.0]),
 }
 
-result = pcf.order(position, velocity)
+result = pcf.order(position, velocity, pcf.orderers.MSTOrderer())
 ```
+
+These examples have only a few samples, so they pass
+{class}`~phasecurvefit.orderers.MSTOrderer` as the orderer. With no orderer,
+`pcf.order` runs the default pipeline, whose self-organizing map needs at least 15
+samples, and raises a `ValueError` for fewer.
 
 The keys must match: `pcf.order` raises a `ValueError` naming the keys that are
 missing or extra. Dictionaries are JAX PyTrees, so `jax.tree.map` applies a function
@@ -52,7 +57,7 @@ vel_numpy = {"x": np.array([1.0, 1.1, 1.2, 1.3])}
 
 pos_jax = jax.tree.map(jnp.asarray, pos_numpy)
 vel_jax = jax.tree.map(jnp.asarray, vel_numpy)
-result = pcf.order(pos_jax, vel_jax)
+result = pcf.order(pos_jax, vel_jax, pcf.orderers.MSTOrderer())
 ```
 
 For a pandas DataFrame `df`, build each dictionary from its columns, for example
@@ -60,13 +65,15 @@ For a pandas DataFrame `df`, build each dictionary from its columns, for example
 
 ## Missing velocities
 
-The default pipeline accepts samples whose velocities are missing (NaN). Such a
+The default pipeline accepts samples whose velocities are missing (NaN), and so does
+an {class}`~phasecurvefit.orderers.MSTOrderer` with `nan_policy="omit"`. Such a
 sample joins the ordering by position alone, at its nearest neighbour, and is
 skipped when the ordering is oriented.
 
 ```{code-cell} python
 vel_missing = {k: v.at[1].set(jnp.nan) for k, v in velocity.items()}
-result = pcf.order(position, vel_missing)
+mst = pcf.orderers.MSTOrderer(nan_policy="omit")
+result = pcf.order(position, vel_missing, mst)
 print(int(result.n_visited))  # all 3 samples are ordered
 ```
 
@@ -78,11 +85,11 @@ and the autoencoder reads them from there:
 
 ```{code-cell} python
 w = jnp.array([1.0, 2.0, 1.0])
-result = pcf.order(position, velocity, weights=w)
+result = pcf.order(position, velocity, pcf.orderers.MSTOrderer(), weights=w)
 print(result.weights)  # [1. 2. 1.]
 ```
 
-`pcf.fit_track` and every orderer take `weights` too. A weight of 2 counts like
+{class}`~phasecurvefit.TrackPipeline` and every orderer take `weights` too. A weight of 2 counts like
 two copies of that sample:
 
 - The self-organizing map fits the weighted density. The MST and the local-flow

@@ -434,7 +434,7 @@ class TestOrderCarriesErrors:
         assert bool(jnp.all(res.velocity_errors["y"] == verr["y"]))
         assert res.position_errors is None
 
-    def test_default_pipeline_carries_errors(self, curve, verr):
+    def test_default_orderer_carries_errors(self, curve, verr):
         """The default pipeline (MST then SOM) carries them."""
         res = pcf.order(curve.positions, curve.velocities, velocity_errors=verr)
         assert bool(jnp.all(res.velocity_errors["x"] == verr["x"]))
@@ -457,23 +457,6 @@ class TestOrderCarriesErrors:
         bad = {"x": verr["x"].at[3].set(value), "y": verr["y"]}
         with pytest.raises(ValueError, match="velocity_errors must be finite"):
             pcf.order(curve.positions, curve.velocities, velocity_errors=bad)
-
-    def test_custom_orderer_without_the_keyword_still_works(self, curve):
-        """An orderer predating velocity_errors is not handed the keyword."""
-
-        class Old(pcf.orderers.AbstractOrderer):
-            def order(  # type: ignore[override]  # predates velocity_errors, on purpose
-                self,
-                positions,
-                velocities,
-                *,
-                metadata=None,  # noqa: ARG002
-                init=None,  # noqa: ARG002
-            ):
-                return pcf.orderers.MSTOrderer().order(positions, velocities)
-
-        res = pcf.order(curve.positions, curve.velocities, Old())
-        assert res.velocity_errors is None
 
     def test_shuffled_input_keeps_errors_in_input_order(self, arc):
         """Errors stay aligned with the input tracers, not the ordering."""

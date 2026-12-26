@@ -61,9 +61,10 @@ Querying it is cheaper and more accurate than grepping. The rules:
 ### Ordering (`phasecurvefit.order`, `phasecurvefit.orderers`)
 
 - `order(positions, velocities, orderer=None)`: Main entry point. Returns an
-  `OrderingResult`. With no `orderer` it runs `default_pipeline`: an MST
-  backbone refined by a SOM (`MSTOrderer() | SOMOrderer()`), falling back to the
-  MST alone when there are too few tracers for the SOM.
+  `OrderingResult`. With no `orderer` it runs the default orderer
+  (`_src/orderers/defaults.py`): an MST backbone refined by a 15-prototype SOM
+  (`MSTOrderer(...) | SOMOrderer(...)`). It raises a `ValueError` for fewer than
+  15 tracers; pass `MSTOrderer()` for small data.
 - Orderers (`phasecurvefit.orderers`), all subclasses of `AbstractOrderer`:
   - `LocalFlowOrderer`: the local-flow walk (Nibauer et al. 2022); takes a
     `WalkConfig`, `metric_scale`, `start_idx`, `direction`, `max_dist`, etc.
@@ -75,12 +76,19 @@ Querying it is cheaper and more accurate than grepping. The rules:
     (Gaussian KDE + shortest path between the dense-core ends, trimmed and
     smoothed); built for density fields, ignores velocities
   - `ChainOrderer`: runs stages in sequence, threading each result into the next
-    as `init`. Built with `|`, e.g. `MSTOrderer(k=10) | LocalFlowOrderer()`.
-- `fit_track(positions, velocities, key=...)`: end to end — runs the default
-  pipeline, then builds and trains a `PathAutoencoder`.
-- `bootstrap_track(...)` refits the track on resampled data and returns a
-  `TrackEnsemble` (per-bootstrap `offsets` and `radius`); `combine_results`
-  merges results.
+    as `prior`. Built with `|`, e.g. `MSTOrderer(k=10) | LocalFlowOrderer()`.
+- `TrackPipeline(orderer=None, trainer=None, plan=None)`: end to end — orders,
+  then builds and trains a `PathAutoencoder`, as one State-based fit:
+  `state, info = pipe.fit(key, q, p)`, then `pipe.result(state, q, p)` (a
+  `TrackResult`), `pipe.project`, `pipe.run` (more epochs; checks the data
+  hash), `pipe.restart`, `pipe.params` (`FitParams`, to save or start from). The
+  default orderer adds a `SOMMixture`. `Plan.order` sets the orderer's steps.
+- `bootstrap(pipe, key, q, p, n_samples=...)` refits the track on resampled data
+  (one `filter_vmap` program) and returns a `TrackEnsemble` whose members are
+  applied to all the data (`offsets`, `radius`); `combine_results` merges
+  results.
+- `fit_track`, `bootstrap_track` and `default_pipeline` were **removed** in
+  v0.5; `AutoencoderResult` is now `TrackResult`.
 - `walk_local_flow` was **removed** in v0.4; use `order()` with
   `LocalFlowOrderer`.
 - `WalkConfig(metric=..., strategy=...)` composes a distance metric and a query
@@ -134,10 +142,11 @@ modelling the track. Training is built on `jaxmore.nn`.
   `prepare(q, p, ordering)` (data padded to `jaxknn.bucket(N)` rows),
   `run(state, data)` / `step`, `result(..., track_ends=)`. `train_ordering_net`
   with `OrderingTrainingConfig` trains an encoder alone
-- Resumable training: `Plan` (epochs per phase, static), `TrainState` (model,
-  optimizer states, `done` / `planned`, `phase_ends`, `log_bg_density`, keys;
-  one pytree structure for its whole life), driven by `TrackTrainer.run`. A
-  phase run for n1 and then n2 epochs equals one run of n1 + n2: epoch keys are
+- Resumable training: `Plan` (`order` steps for the orderer, then epochs per
+  phase, static), `TrainState` (model, optimizer states, `done` / `planned`,
+  `phase_ends`, `log_bg_density`, keys; one pytree structure for its whole
+  life), driven by `TrackTrainer.run`. A phase run for n1 and then n2 epochs
+  equals one run of n1 + n2: epoch keys are
   `fold_in(fold_in(key, phase), epoch)` and every schedule is a clipped function
   of the global epoch and the planned length
 - `fill_ordering_gaps(result, autoencoder)`: Fill in skipped indices
@@ -161,15 +170,16 @@ result = pcf.order(pos, vel, orderer, metadata=meta)
 ```
 
 Quantity inputs require a unit system via `metadata=StateMetadata(usys=...)`;
-without it the orderers raise.
+without it the orderers raise. The orderers strip units at the API and put them
+back on the result (see "Units in the orderers" below).
 
 ## Folder Structure
 
 - `/src/phasecurvefit/`: Public API
-  - `__init__.py`: Main exports (`order`, `fit_track`, `bootstrap_track`,
-    `TrackEnsemble`, `combine_results`, `WalkConfig`, `StateMetadata`, result
-    types)
-  - `orderers.py`: Orderer classes, `default_pipeline`, and `OrderingResult`
+  - `__init__.py`: Main exports (`order`, `TrackPipeline`, `bootstrap`,
+    `TrackEnsemble`, `Plan`, `TrackResult`, `combine_results`, `WalkConfig`,
+    `StateMetadata`, result types)
+  - `orderers.py`: Orderer classes and `OrderingResult`
   - `som.py`: Self-Organizing Map
   - `neighbors.py`: Neighbor-search backends
   - `metrics.py`: Distance metric classes
@@ -178,15 +188,16 @@ without it the orderers raise.
   - `w.py`: Phase-space utilities (distances, directions, similarities)
 - `/src/phasecurvefit/_src/`: Private implementation
   - `orderers/`: `base.py` (`order()`, `AbstractOrderer`), `localflow.py`,
-    `mst.py`, `som.py`, `ridge.py`, `chain.py`, `default_pipeline.py`,
-    `result.py` (`OrderingResult`)
+    `mst.py`, `som.py`, `ridge.py`, `chain.py`, `defaults.py`, `result.py`
+    (`OrderingResult`)
   - `graph/`: Graph primitives for the MST orderer (Borůvka, edges, clipping,
     connection, pointer, tree)
   - `neighbors.py`: Neighbor-search backends
   - `algorithm.py`: Local-flow walk implementation, `StateMetadata`
   - `abstract_result.py`: Shared result base class
   - `som.py`: SOM implementation
-  - `pipeline.py`: `fit_track`, `bootstrap_track`, `TrackEnsemble`
+  - `pipeline.py`: `TrackPipeline`, `FitState`, `FitParams`, `FitInfo`,
+    `bootstrap`, `TrackEnsemble`
   - `nn/`: Neural networks, training, and membership (Equinox), including
     `track_net.py`, `phase_space_track_net.py`, and `coupling.py`
   - `metrics.py`: Metric base classes and implementations
@@ -194,7 +205,8 @@ without it the orderers raise.
   - `query_config.py`: `WalkConfig`
   - `phasespace.py`: Phase-space operations
 - `/src/phasecurvefit/_interop/`: Optional dependency integrations
-  - `interop_unxt.py`: `unxt` Quantity support via Quax dispatch
+  - `interop_unxt.py`: `unxt` Quantity support: the orderers' unit-stripping
+    dispatches, plus plum and Quax dispatches for the phase-space utilities
 - `/docs/`: Diátaxis layout. `start/` (what it does, is it right, install,
   quickstart), `tutorials/` (executed notebooks), `how-to/` (one task per page),
   `explanation/` ("How it works"), `reference/` (API, options, result, citation;
@@ -258,14 +270,30 @@ This package uses `plum-dispatch` for multiple dispatch:
 - Dispatches exist for plain arrays and `unxt.Quantity` types
 - When adding new dispatches, search for existing ones first
 
-### Quax Integration (Unit Support)
+### Units in the orderers
 
-The `_interop/interop_unxt.py` module registers Quax dispatches for JAX
-primitives when operating on `Quantity` values:
+Orderers strip units at the API, in one place, and work on bare arrays:
 
-- `scan_p` dispatches handle the bounded while loop with Quantities
-- **FIRM REQUIREMENT**: Quantities must flow through the algorithm — no
-  stripping at the API level
+- Every public orderer call that takes data (`pcf.order`, `init`, `step`, `run`,
+  `project`) passes it through `strip_units`. That converts Quantity positions
+  and velocities into `metadata`'s unit system. `_with_usys` converts Quantity
+  hyperparameters (`metric_scale`, `max_dist`, `bandwidth`) the same way, with
+  `ustrip_scalar`.
+- A State holds bare numbers in that unit system, never Quantities.
+- `project` puts the units back with `attach_units`: positions and velocities as
+  given, `backbone` per component, `chord` in the shared length unit.
+- The private hooks (`_init`, `_step`, `_run`, `_project`) only see bare arrays.
+  Do not strip or attach units inside them, and do not add a per-orderer
+  Quantity dispatch. A new orderer gets unit support from the base class.
+- Each of `strip_units`, `ustrip_scalar` and `attach_units` has a plain version
+  in `_src/orderers/base.py` and a Quantity version in
+  `_interop/interop_unxt.py`. A new result field that carries a unit needs a
+  line in the Quantity `attach_units`.
+
+Outside the orderers, Quantities still flow through: the phase-space utilities
+(`w.py`) and `StandardScalerNormalizer` have plum Quantity dispatches, and
+`interop_unxt.py` registers Quax rules for the JAX primitives they need (e.g.
+`scatter_p`). Do not strip units there.
 
 ## Tooling
 

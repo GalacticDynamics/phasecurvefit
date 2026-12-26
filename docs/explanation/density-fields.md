@@ -182,7 +182,7 @@ v0.4), where the cap reaches 0.7 past the curve. The image alone can't tell a sh
 from a longer, blurrier one, so the user has to say which it is.
 
 `track_ends="mask"`, passed to {meth}`~phasecurvefit.nn.TrackTrainer.result` or
-{func}`~phasecurvefit.fit_track`, says the image is a mask. A curve thickened to
+{meth}`~phasecurvefit.TrackPipeline.result`, says the image is a mask. A curve thickened to
 half-width $w$ has a cap that reaches $w$ past its end, so each end is placed $w$ in
 from the farthest sample along the track. $w$ is the widest any sample reaches across
 the track near that end. This rule uses the samples' positions and ignores their

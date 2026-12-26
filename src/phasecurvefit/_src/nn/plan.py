@@ -11,6 +11,10 @@ import equinox as eqx
 _MAX_EPOCHS = 2**31 - 1
 
 
+def _optional_index(n: Any, /) -> int | None:
+    return None if n is None else operator.index(n)
+
+
 class Plan(eqx.Module):
     r"""Epochs scheduled for each phase of autoencoder training.
 
@@ -20,6 +24,12 @@ class Plan(eqx.Module):
 
     Parameters
     ----------
+    order
+        Steps of the orderer of a `~phasecurvefit.TrackPipeline`, whichever
+        orderer it is. ``None`` (the default) runs the orderer's own count,
+        ``orderer.num_steps(n_obs)``: ``n_epochs`` (10 by default) for a SOM,
+        0 for an MST, which does its work in ``init``. `TrackTrainer` ignores
+        it.
     encoder, decoder, joint
         Epochs of phase 1 (the `OrderingNet`), phase 2 (the track net, with the
         encoder frozen) and phase 3 (encoder and decoder together).
@@ -31,17 +41,20 @@ class Plan(eqx.Module):
     >>> from phasecurvefit.nn import Plan
     >>> plan = Plan(encoder=800, decoder=100, joint=200)
     >>> plan.replace(joint=400)
-    Plan(encoder=800, decoder=100, joint=400)
+    Plan(order=None, encoder=800, decoder=100, joint=400)
 
     """
 
+    order: int | None = eqx.field(static=True, default=None, converter=_optional_index)
     encoder: int = eqx.field(static=True, default=800, converter=operator.index)
     decoder: int = eqx.field(static=True, default=100, converter=operator.index)
     joint: int = eqx.field(static=True, default=200, converter=operator.index)
 
     def __check_init__(self) -> None:
-        for name in ("encoder", "decoder", "joint"):
+        for name in ("order", "encoder", "decoder", "joint"):
             n = getattr(self, name)
+            if n is None:
+                continue
             if not 0 <= n <= _MAX_EPOCHS:
                 msg = (
                     f"Plan.{name} must be a non-negative int of at most "
@@ -51,7 +64,8 @@ class Plan(eqx.Module):
 
     def __repr__(self) -> str:
         return (
-            f"Plan(encoder={self.encoder}, decoder={self.decoder}, joint={self.joint})"
+            f"Plan(order={self.order}, encoder={self.encoder}, "
+            f"decoder={self.decoder}, joint={self.joint})"
         )
 
     def replace(self, **changes: Any) -> "Plan":
@@ -60,5 +74,5 @@ class Plan(eqx.Module):
 
     @property
     def counts(self) -> tuple[int, int, int]:
-        """Return the counts as ``(encoder, decoder, joint)``."""
+        """Return the network counts as ``(encoder, decoder, joint)``."""
         return (self.encoder, self.decoder, self.joint)

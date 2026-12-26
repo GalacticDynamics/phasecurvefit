@@ -27,7 +27,7 @@ pos = {"x": u.Q([0.0, 1.0, 2.0], "kpc"), "y": u.Q([0.0, 0.5, 1.0], "kpc")}
 vel = {"x": u.Q([1.0, 1.0, 1.0], "km/s"), "y": u.Q([0.5, 0.5, 0.5], "km/s")}
 meta = pcf.StateMetadata(usys=u.unitsystems.galactic)
 
-result = pcf.order(pos, vel, metadata=meta)
+result = pcf.order(pos, vel, pcf.orderers.MSTOrderer(), metadata=meta)
 ```
 
 Without the unit system, `pcf.order` raises a `TypeError` asking for one.
