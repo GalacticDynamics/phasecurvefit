@@ -12,7 +12,12 @@ on:
       - main
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Each push to main gets its own group, so merges never cancel each other
+  # and main keeps a complete CI record. All other events keep the per-ref
+  # group and still supersede older runs.
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha ||
+    github.ref }}
   cancel-in-progress: true
 
 env:
@@ -28,7 +33,7 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v5.5.0
 
       - name: Install uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: Install
         run: uv sync --no-default-groups --group nox --group lint --locked
@@ -36,39 +41,11 @@ jobs:
       - name: Run pre-commit
         run: uv run --frozen nox -s precommit
 
-  tests:
-    name: Python ${{ matrix.python-version }} on ${{ matrix.runs-on }}
-    runs-on: ${{ matrix.runs-on }}
-    needs: [pre-commit]
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.12", "3.13"]
-        runs-on: [ubuntu-latest, macos-latest, windows-latest]
+      - name: Run mypy
+        run: uv run --frozen nox -s mypy
 
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v5.5.0
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
-        with:
-          python-version: ${{ matrix.python-version }}
-
-      - name: Install
-        run: |
-          uv sync --no-default-groups --group nox --group test --locked
-
-      - name: Test package
-        run: |
-          uv run --frozen nox -s pytest -- --cov --cov-report=xml --cov-report=term --durations=20
-
-      - name: Upload coverage report
-        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-
-  test_oldest:
-    name: Check Oldest Dependencies
+  smoke:
+    name: Smoke Test (core dependencies only)
     runs-on: ubuntu-latest
     needs: [pre-commit]
 
@@ -76,18 +53,154 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v5.5.0
 
       - name: Install uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.12"
 
+      # Install the package with no extras or dependency groups (just pytest
+      # to run the tests), so imports that are only satisfied transitively,
+      # e.g. via unxt in the interop extra, fail here. `--noconftest` because
+      # the shared conftests need test-group packages; `-o addopts=` drops
+      # options that need test-group pytest plugins.
+      - name: Run smoke tests
+        env:
+          PHASECURVEFIT_SMOKE_TESTS: "1"
+        run: |
+          uv run --isolated --no-project --with . --with pytest --with pytest-env \
+            pytest tests/smoke --noconftest -o addopts= -p no:cacheprovider
+
+  docs:
+    # The docs build executes every tutorial and guide (docs/conf.py) and fails
+    # on any cell error or Sphinx warning, so this job checks that every notebook
+    # still runs with the current code.
+    name: Docs build (executes notebooks)
+    runs-on: ubuntu-latest
+    needs: [pre-commit]
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v5.5.0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: uv sync --no-default-groups --group nox --locked
+
+      - name: Build the docs
+        run: uv run --frozen nox -s docs
+
+      # A preview of the built site: download it from the run's summary page.
+      - name: Upload the built docs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-html
+          path: docs/_build/html
+          retention-days: 14
+
+  tests:
+    name: Python ${{ matrix.python-version }} on ${{ matrix.runs-on }}
+    runs-on: ${{ matrix.runs-on }}
+    needs: [pre-commit, smoke]
+    permissions:
+      contents: read
+      packages: read
+      id-token: write # Codecov OIDC upload; main is protected, so tokenless fails
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every Python runs on ubuntu; macOS and Windows run only 3.13.
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
+        runs-on: [ubuntu-latest]
+        include:
+          - python-version: "3.13"
+            runs-on: macos-latest
+          - python-version: "3.13"
+            runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v5.5.0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install
+        run: |
+          uv sync --no-default-groups --group nox --group test --locked
+
+      # Most test time is JAX/XLA compilation, not computation. Persist the
+      # compilation cache across runs (keyed on the lockfile, since a JAX or
+      # jaxlib bump invalidates it) so warm runs skip most of it.
+      - name: Cache JAX compilations
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/jax-cache
+          key:
+            jax-${{ runner.os }}-py${{ matrix.python-version }}-${{
+            hashFiles('uv.lock') }}
+          restore-keys: |
+            jax-${{ runner.os }}-py${{ matrix.python-version }}-
+
+      # `heavy` tests and network training are slow, compile-bound checks of
+      # platform-independent numerics, so only the reference cell (ubuntu,
+      # 3.13) runs them. Every other cell deselects `heavy` and skips any test
+      # at the point it starts training a network (conftest.py), except the
+      # `trains_everywhere` checks, one per training entry point.
       - name: Test package
+        env:
+          JAX_COMPILATION_CACHE_DIR: ${{ runner.temp }}/jax-cache
+          PYTEST_ADDOPTS: >-
+            ${{ !(matrix.runs-on == 'ubuntu-latest' && matrix.python-version ==
+            '3.13') && '-m "not heavy"' || '' }}
+          PHASECURVEFIT_SKIP_TRAINING: >-
+            ${{ !(matrix.runs-on == 'ubuntu-latest' && matrix.python-version ==
+            '3.13') && '1' || '' }}
+        # --no-sync: the Install step synced the nox group already. A bare
+        # `uv run` also syncs the default `dev` group (docs tooling), which the
+        # tests do not need and which does not install on 3.15 (rpds-py 0.30
+        # has no cp315 wheel).
+        run: |
+          uv run --frozen --no-sync nox -s pytest -- --cov --cov-report=xml --cov-report=term --durations=20
+
+      - name: Upload coverage report
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+
+  test_oldest:
+    name: Check Oldest Dependencies
+    runs-on: ubuntu-latest
+    needs: [pre-commit]
+    permissions:
+      contents: read
+      packages: read
+      id-token: write # Codecov OIDC upload; main is protected, so tokenless fails
+
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v5.5.0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+
+      # Checks that the oldest versions import and run; the reference cell
+      # checks the numbers, so training is skipped here as on the other cells.
+      - name: Test package
+        env:
+          PHASECURVEFIT_SKIP_TRAINING: "1"
+          PYTEST_ADDOPTS: -m "not heavy"
         run: |
           uv run --frozen --group test --resolution lowest-direct pytest --cov --cov-report=xml --cov-report=term --durations=20
 
       - name: Upload coverage report
-        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
+          use_oidc: true
 
   benchmark_smoke:
     name: Benchmark Smoke Test
@@ -98,7 +211,7 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v5.5.0
 
       - name: Install uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.12"
 
@@ -106,12 +219,13 @@ jobs:
         run: |
           uv sync --no-default-groups --group test --locked
 
-      # Correctness only: --benchmark-disable runs each benchmark body exactly
-      # once, so breakage surfaces without timing noise or meaningful CI time.
+      # Correctness only: without --codspeed, pytest-codspeed's `benchmark`
+      # fixture runs each benchmark body exactly once, so breakage surfaces
+      # without timing noise or meaningful CI time.
       # (Timing lives in the CodSpeed `benchmark` job below.)
       - name: Run benchmarks once
         run: |
-          uv run --frozen --no-default-groups --group test pytest tests/benchmarks/ --benchmark-disable
+          uv run --frozen --no-default-groups --group test pytest tests/benchmarks/
 
   benchmark:
     name: Run Benchmarks
@@ -126,10 +240,10 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v5.5.0
 
       - name: Install uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: Run benchmarks
-        uses: CodSpeedHQ/action@373d6868929f444bc08d901fd0eb0ad52a8875ea # v5.2.1
+        uses: CodSpeedHQ/action@b1f28b5eccf7cb5bfe6a2a89cb3053eb67f1150c # v5.8.0
         with:
           token: ${{ secrets.CODSPEED_TOKEN }}
           mode: simulation
@@ -138,7 +252,7 @@ jobs:
   status:
     name: CI Pass
     runs-on: ubuntu-latest
-    needs: [pre-commit, tests, test_oldest, benchmark_smoke]
+    needs: [pre-commit, tests, test_oldest, benchmark_smoke, docs]
     if: always()
     steps:
       - name: All required jobs passed

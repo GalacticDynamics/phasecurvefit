@@ -9,13 +9,15 @@ Each fixture is a *factory*: it returns a callable, so a test asks for the
 curve it needs rather than accepting one module's defaults.
 """
 
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import jax.numpy as jnp
 import numpy as np
 import pytest
 from jaxtyping import Array
 from scipy.stats import spearmanr
+
+import phasecurvefit as pcf
 
 
 class Curve(NamedTuple):
@@ -94,7 +96,9 @@ def straight():
 def arc():
     """Build a half-circle: open, monotone along its own principal axis."""
 
-    def make(n=200, radius=5.0, scatter=0.0, seed=0, *, shuffle=True):
+    def make(
+        n=200, radius=5.0, scatter=0.0, seed=0, *, shuffle=True, unit_velocity=False
+    ):
         rng = np.random.default_rng(seed)
         t = np.linspace(0.0, 1.0, n)
         ang = np.pi * t
@@ -102,11 +106,35 @@ def arc():
             "x": jnp.asarray(radius * np.cos(ang) + rng.normal(0, scatter, n)),
             "y": jnp.asarray(radius * np.sin(ang) + rng.normal(0, scatter, n)),
         }
-        dtheta = np.pi  # d(ang)/dt
+        # d(pos)/dt, or just the unit tangent when only the direction matters.
+        speed = 1.0 if unit_velocity else radius * np.pi
         vel = {
-            "x": jnp.asarray(-radius * dtheta * np.sin(ang)),
-            "y": jnp.asarray(radius * dtheta * np.cos(ang)),
+            "x": jnp.asarray(-speed * np.sin(ang)),
+            "y": jnp.asarray(speed * np.cos(ang)),
         }
+        return _shuffle(pos, vel, t, rng) if shuffle else Curve(pos, vel, t)
+
+    return make
+
+
+@pytest.fixture
+def sine_arc():
+    """Build an open arc ``x = 10 t``, ``y = amp * sin(3 t)`` with its true velocity.
+
+    Sampled evenly in ``t``, so the kNN graph stays connected (random-uniform
+    sampling can leave gaps wider than ``k`` can bridge). ``scatter`` is the
+    per-axis Gaussian noise on the positions.
+    """
+
+    def make(n=200, amp=1.0, scatter=0.0, seed=0, *, shuffle=True):
+        rng = np.random.default_rng(seed)
+        t = np.linspace(0.0, 1.0, n)
+        noise = rng.normal(0.0, scatter, size=(n, 2))
+        pos = {
+            "x": jnp.asarray(10.0 * t + noise[:, 0]),
+            "y": jnp.asarray(amp * np.sin(3.0 * t) + noise[:, 1]),
+        }
+        vel = {"x": jnp.ones(n), "y": jnp.asarray(3.0 * amp * np.cos(3.0 * t))}
         return _shuffle(pos, vel, t, rng) if shuffle else Curve(pos, vel, t)
 
     return make
@@ -175,6 +203,24 @@ def epitrochoid():
         }
         vel = {"x": jnp.asarray(dx), "y": jnp.asarray(dy)}
         return _shuffle(pos, vel, t, rng) if shuffle else Curve(pos, vel, t)
+
+    return make
+
+
+@pytest.fixture(scope="session")
+def fast_training():
+    """Build a ``(TrackTrainer, Plan)`` pair small enough to run in a unit test.
+
+    Keyword overrides replace any field: ``encoder``, ``decoder`` and ``joint``
+    go to the `Plan`, everything else to the `TrackTrainer`.
+    """
+
+    def make(**overrides):
+        plan_kw: dict[str, Any] = {"encoder": 3, "decoder": 2, "joint": 2}
+        trainer_kw: dict[str, Any] = {"batch_size": 10}
+        for k, v in overrides.items():
+            (plan_kw if k in plan_kw else trainer_kw)[k] = v
+        return pcf.nn.TrackTrainer(**trainer_kw), pcf.nn.Plan(**plan_kw)
 
     return make
 

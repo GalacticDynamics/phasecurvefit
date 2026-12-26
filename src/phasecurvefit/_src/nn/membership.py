@@ -15,7 +15,7 @@ phase-space bounding box. Two things go wrong.
    spot.
 
 2. **The reconstruction residual is never used.** The quantity that actually
-   *defines* an outlier -- the distance $r_n = \lVert q_n - x_\theta(\gamma_n)
+   *defines* an outlier -- the distance $r_n = \lVert q_n - x_{\theta}(\gamma_n)
    \rVert$ from the fitted track -- is computed by the decoder and then
    discarded as far as $p$ is concerned. No gradient flows from "this star is
    far from the track" to "lower its membership probability".
@@ -28,11 +28,11 @@ The model
 ---------
 This module replaces the classifier with a **generative mixture model**, in the
 sense of Hogg, Bovy & Lang (2010), §3 ("Pruning outliers"). Each star is drawn
-either from the stream or from a smooth background:
+either from the track or from a smooth background:
 
 .. math::
 
-    \mathcal{L}_n = \pi_n \, \mathcal{N}\!\left(q_n \,;\, x_\theta(\gamma_n),\,
+    \mathcal{L}_n = \pi_n \, \mathcal{N}\!\left(q_n \,;\, x_{\theta}(\gamma_n),\,
                      \sigma^2(\gamma_n) \mathbb{I}\right)
                   + (1 - \pi_n) \, \rho_{\mathrm{bg}}
 
@@ -42,7 +42,7 @@ and we minimise the negative log-likelihood $-\sum_n \log \mathcal{L}_n$.
   in Hogg et al., except that instead of a single global bad-data fraction it is
   **amortised**: a neural network predicts a per-star mixture weight from the
   star's own phase-space coordinates.
-- $\mathcal{N}(\cdot)$ is the foreground (stream) density: a Gaussian of width
+- $\mathcal{N}(\cdot)$ is the foreground density: a Gaussian of width
   $\sigma(\gamma)$ about the decoded track.
 - $\rho_{\mathrm{bg}}$ is the background density -- a flat density over the
   field (Hogg et al. use a broad Gaussian $(Y_b, V_b)$; a uniform density is the
@@ -62,11 +62,11 @@ procedure and not the outcome of justifiable modeling".
 Why $\sigma$ varies with $\gamma$
 ---------------------------------
 A single global $\sigma$ has a breakdown point. If a handful of outliers sit
-only a few stream-widths off the track, the likelihood is happier inflating
+only a few track-widths off the track, the likelihood is happier inflating
 $\sigma$ to swallow them than lowering their $\pi_n$ -- and you detect nothing.
 Two defences, both implemented here:
 
-- **$\sigma$ is a function of $\gamma$** (`WidthNet`), so a stream that
+- **$\sigma$ is a function of $\gamma$** (`WidthNet`), so a track that
   fans out towards its ends does not force a single compromise width that is too
   wide everywhere else.
 - **$\sigma$ is annealed from above** (`sigma_ceiling`). Training starts with a
@@ -96,15 +96,16 @@ __all__: tuple[str, ...] = (
     "uniform_background_density",
 )
 
-import functools as ft
 from dataclasses import KW_ONLY, dataclass
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jaxtyping import Array, Bool, Float, Int, PRNGKeyArray, Real
 
+from phasecurvefit._src._repr import ReprMixin
 from phasecurvefit._src.custom_types import FSz0, FSzN
 
 # Membership is clamped into [_EPS, 1 - _EPS] before any log is taken.
@@ -125,7 +126,7 @@ _LOG_SIGMA_MAX: float = 20.0
 _LOG_SIGMA_MIN: float = -20.0
 
 
-class WidthNet(eqx.Module):
+class WidthNet(ReprMixin, eqx.Module):
     r"""Width $\sigma$ of the foreground component along the ordering parameter.
 
     The foreground density need not have a uniform width. A stream, for example,
@@ -133,7 +134,7 @@ class WidthNet(eqx.Module):
     tails; the same is true of many curved distributions. A single scalar $\sigma$
     forces one compromise, which is both a worse fit and -- more importantly --
     a worse *outlier detector*, because the compromise width is too generous
-    wherever the stream is genuinely thin.
+    wherever the track is genuinely thin.
 
     This is a small MLP $\gamma \mapsto \log \sigma_{\mathrm{raw}}(\gamma)$,
     exponentiated to guarantee positivity and then capped from above by an
@@ -157,12 +158,17 @@ class WidthNet(eqx.Module):
         Hidden-layer size and number of hidden layers of the MLP.
     sigma_init : float
         Width the network is initialised to predict, everywhere. Choose
-        something comparable to the expected stream width; it only sets the
+        something comparable to the expected track width; it only sets the
         starting point.
     sigma_min : float
         Hard floor on the returned width. Guards the collapse-onto-a-star
-        degeneracy. Should be well below the true stream width (e.g. the
+        degeneracy. Should be well below the true track width (e.g. the
         typical positional uncertainty).
+    sigma_max : float | None
+        Cap on the returned width when the call gives no ``ceiling``. Training
+        sets it to the last `sigma_ceiling` it used, so that a trained model
+        reports the width training ended with. It is stored as a 0-d array, an
+        ordinary leaf of the pytree. ``None`` (default) means no cap.
     key : PRNGKeyArray
         JAX random key for initialisation.
 
@@ -197,6 +203,7 @@ class WidthNet(eqx.Module):
     mlp: eqx.nn.MLP
 
     sigma_min: float = eqx.field(static=True)
+    sigma_max: FSz0 | None
     width_size: int = eqx.field(static=True)
     depth: int = eqx.field(static=True)
 
@@ -209,6 +216,7 @@ class WidthNet(eqx.Module):
         *,
         sigma_init: float = 0.1,
         sigma_min: float = 1e-3,
+        sigma_max: float | None = None,
         key: PRNGKeyArray,
     ) -> None:
         if sigma_init <= 0:
@@ -217,8 +225,14 @@ class WidthNet(eqx.Module):
         if sigma_min <= 0:
             msg = f"sigma_min must be positive, got {sigma_min}."
             raise ValueError(msg)
+        if sigma_max is not None and sigma_max <= 0:
+            msg = f"sigma_max must be positive, got {sigma_max}."
+            raise ValueError(msg)
 
         self.sigma_min = sigma_min
+        # An array leaf, so that a training state keeps one pytree structure
+        # while the cap moves with the ceiling schedule.
+        self.sigma_max = None if sigma_max is None else jnp.asarray(sigma_max)
         self.width_size = width_size
         self.depth = depth
 
@@ -240,14 +254,22 @@ class WidthNet(eqx.Module):
             mlp,
             (
                 jnp.zeros_like(final.weight),
-                jnp.full_like(final.bias, jnp.log(sigma_init)),
+                # eqx.nn.Linear.bias is Optional; MLP layers always have one.
+                jnp.full_like(final.bias, jnp.log(sigma_init)),  # type: ignore[arg-type]
             ),
         )
         self.mlp = mlp
 
-    @ft.partial(eqx.filter_jit)
-    def __call__(self, gamma: FSz0, /, key: PRNGKeyArray | None = None) -> FSz0:
-        """Return the stream half-width at ordering parameter ``gamma``.
+    @eqx.filter_jit
+    def __call__(
+        self,
+        gamma: FSz0,
+        /,
+        key: PRNGKeyArray | None = None,
+        *,
+        ceiling: FSz0 | float | None = None,
+    ) -> FSz0:
+        """Return the track half-width at ordering parameter ``gamma``.
 
         Parameters
         ----------
@@ -255,11 +277,14 @@ class WidthNet(eqx.Module):
             Ordering parameter.
         key : PRNGKeyArray | None
             Unused; accepted for signature consistency with the other networks.
+        ceiling : Array, shape () | float | None
+            Cap on the width. Training passes this epoch's `sigma_ceiling`.
+            ``None`` (default) caps at ``sigma_max``, if set.
 
         Returns
         -------
         sigma : Array, shape ()
-            Stream half-width, strictly positive and at least ``sigma_min``.
+            Track half-width, strictly positive and at least ``sigma_min``.
 
         """
         del key
@@ -267,27 +292,58 @@ class WidthNet(eqx.Module):
         # log-widths above ~88 in float32, and an infinite width turns every
         # residual downstream into NaN.
         log_sigma = jnp.clip(self.mlp(gamma), _LOG_SIGMA_MIN, _LOG_SIGMA_MAX)
-        return self.sigma_min + jnp.exp(log_sigma)
+        sigma = self.sigma_min + jnp.exp(log_sigma)
+        cap = self.sigma_max if ceiling is None else ceiling
+        return sigma if cap is None else jnp.minimum(sigma, cap)
+
+
+def _is_static(n: Any, /) -> bool:
+    """Whether `n` is a plain Python or numpy integer, not an array or tracer."""
+    return isinstance(n, int | np.integer)
+
+
+def _schedule_fraction(
+    epoch_idx: Int[Array, ""] | int, num_epochs: Int[Array, ""] | int, /
+) -> FSz0 | float:
+    """Position of `epoch_idx` in a schedule of `num_epochs`, clipped to [0, 1].
+
+    A pure function of ``(epoch_idx, num_epochs)``, so a training run in pieces
+    reads the same value as one run. ``num_epochs <= 1`` is 0: the start value.
+    A length given as a Python int takes a path with the same arithmetic as v0.4
+    (a division by a constant, which XLA folds), so that the one-shot trainers
+    keep their bits. On that path the clip is on the epoch, not on the fraction:
+    clipping the fraction moves the last bit of ``lambda_p`` once XLA fuses it. A
+    length given as an array (as `run_phase` always does) clips the fraction.
+    """
+    if _is_static(num_epochs):
+        if num_epochs <= 1:
+            # a Python float, as in v0.4: an array here compiles differently
+            return 0.0
+        e = jnp.clip(jnp.asarray(epoch_idx), 0, num_epochs - 1)
+        return e.astype(float) / (num_epochs - 1)
+    n = jnp.asarray(num_epochs)
+    frac = jnp.asarray(epoch_idx, dtype=float) / jnp.maximum(n - 1, 1)
+    return jnp.where(n <= 1, 0.0, jnp.clip(frac, 0.0, 1.0))
 
 
 def sigma_ceiling(
     epoch_idx: Int[Array, ""] | int,
-    num_epochs: int,
+    num_epochs: Int[Array, ""] | int,
     /,
     *,
     start: float,
     stop: float,
 ) -> FSz0:
-    r"""Annealing ceiling on the stream width, geometric from `start` to `stop`.
+    r"""Annealing ceiling on the track width, geometric from `start` to `stop`.
 
     The mixture likelihood has a well-known failure mode: rather than lowering
-    the membership of a few nearby outliers, it can simply *widen* the stream
+    the membership of a few nearby outliers, it can simply *widen* the track
     component until they are explained. The likelihood genuinely prefers this,
     so no amount of training fixes it -- it is not a convergence problem.
 
     Annealing removes the option. Early on the ceiling is generous, which is
     what we want: the decoded track is still garbage, so every star is far from
-    it, and an aggressive width would reject the entire stream. As the track
+    it, and an aggressive width would reject the entire track. As the track
     sharpens, the ceiling is squeezed and stars that *stay* far from the track
     are progressively forced to explain themselves as background.
 
@@ -297,13 +353,15 @@ def sigma_ceiling(
     Parameters
     ----------
     epoch_idx : Array, shape () | int
-        Current epoch, in ``[0, num_epochs)``. May be a tracer.
-    num_epochs : int
-        Total number of epochs. Must be static.
+        Current epoch. May be a tracer. Past the ends of ``[0, num_epochs)`` the
+        ceiling stays at its end value.
+    num_epochs : Array, shape () | int
+        Total number of epochs the schedule spans, not the length of one call
+        of a training that runs in pieces. May be a tracer.
     start, stop : float
         Ceiling at the first and last epoch. ``start`` should be comfortably
-        larger than the expected stream width (a few times is fine); ``stop``
-        should be of order the stream width.
+        larger than the expected track width (a few times is fine); ``stop``
+        should be of order the track width.
 
     Returns
     -------
@@ -337,17 +395,18 @@ def sigma_ceiling(
         msg = f"start and stop must be positive, got start={start}, stop={stop}."
         raise ValueError(msg)
 
-    if num_epochs <= 1:
-        return jnp.asarray(start, dtype=float)
-
-    frac = jnp.asarray(epoch_idx, dtype=float) / (num_epochs - 1)
+    # One epoch just uses `start`, exactly.
+    frac = _schedule_fraction(epoch_idx, num_epochs)
     log_start, log_stop = jnp.log(start), jnp.log(stop)
-    return jnp.exp(log_start + (log_stop - log_start) * frac)
+    annealed = jnp.exp(log_start + (log_stop - log_start) * frac)
+    if _is_static(num_epochs):
+        return annealed if num_epochs > 1 else jnp.asarray(start, dtype=float)
+    return jnp.where(jnp.asarray(num_epochs) <= 1, jnp.asarray(start), annealed)
 
 
 def membership_rampup(
     epoch_idx: Int[Array, ""] | int,
-    num_epochs: int,
+    num_epochs: Int[Array, ""] | int,
     /,
     *,
     warmup_frac: float,
@@ -362,11 +421,11 @@ def membership_rampup(
     At initialisation the decoded track is meaningless, so **every** star has a
     huge residual. The likelihood's cheapest move is to declare the whole
     dataset background: push $\pi_n \to 0$ for all $n$. But once $\pi_n = 0$ the
-    stream component carries no weight, so *no gradient reaches the decoder* --
+    foreground component carries no weight, so *no gradient reaches the decoder* --
     the track is free to drift anywhere, residuals grow further, and $\pi$ is
-    pinned at zero forever. Training collapses to "there is no stream". We have
-    measured this: with outliers at 20 stream-widths, an un-ramped mixture drove
-    the median inlier residual to ~8 (stream width 0.15) and rejected all 400
+    pinned at zero forever. Training collapses to "there is no track". We have
+    measured this: with outliers at 20 track-widths, an un-ramped mixture drove
+    the median inlier residual to ~8 (track width 0.15) and rejected all 400
     genuine members.
 
     The cure is the standard EM initialisation: fit the track *first*, with
@@ -389,9 +448,11 @@ def membership_rampup(
     Parameters
     ----------
     epoch_idx : Array, shape () | int
-        Current epoch, in ``[0, num_epochs)``. May be a tracer.
-    num_epochs : int
-        Total number of epochs. Must be static.
+        Current epoch. May be a tracer. Past the end of ``[0, num_epochs)`` the
+        ramp stays at 1.
+    num_epochs : Array, shape () | int
+        Total number of epochs the schedule spans, not the length of one call
+        of a training that runs in pieces. May be a tracer.
     warmup_frac : float
         Fraction of training spent ramping, in ``[0, 1)``. ``w`` rises linearly
         from 0 to 1 across the first ``warmup_frac * (num_epochs - 1)`` epochs
@@ -431,12 +492,19 @@ def membership_rampup(
         msg = f"warmup_frac must be in [0, 1), got {warmup_frac}."
         raise ValueError(msg)
 
-    if warmup_frac == 0.0 or num_epochs <= 1:
+    if warmup_frac == 0.0:
         return jnp.asarray(1.0, dtype=float)
 
-    n_warm = warmup_frac * (num_epochs - 1)
-    frac = jnp.asarray(epoch_idx, dtype=float) / n_warm
-    return jnp.clip(frac, 0.0, 1.0)
+    if _is_static(num_epochs):
+        if num_epochs <= 1:
+            return jnp.asarray(1.0, dtype=float)
+        n_warm = warmup_frac * (num_epochs - 1)  # a Python double, rounded once
+        return jnp.clip(jnp.asarray(epoch_idx, dtype=float) / n_warm, 0.0, 1.0)
+
+    n = jnp.asarray(num_epochs)
+    n_warm = warmup_frac * jnp.maximum(n - 1, 1)
+    frac = jnp.clip(jnp.asarray(epoch_idx, dtype=float) / n_warm, 0.0, 1.0)
+    return jnp.where(n <= 1, 1.0, frac)
 
 
 def uniform_background_density(
@@ -444,7 +512,7 @@ def uniform_background_density(
 ) -> FSz0:
     r"""Flat background density $\rho_{\mathrm{bg}}$ from the field's extent.
 
-    The mixture model needs a density for the "not a stream member" component.
+    The mixture model needs a density for the "not a track member" component.
     Hogg, Bovy & Lang (2010) §3 use a broad Gaussian $(Y_b, V_b)$ and marginalise
     over it; when the field is a bounded footprint -- as it is here -- the natural
     analogue is a uniform density over that footprint,
@@ -456,7 +524,7 @@ def uniform_background_density(
     This is *not* a free knob to tune: it is the reciprocal of the field volume,
     and it is what makes membership a calibrated posterior rather than an
     arbitrary cut. It is, however, the quantity that sets where the
-    stream/background crossover sits, so it is worth being deliberate about the
+    foreground/background crossover sits, so it is worth being deliberate about the
     footprint you hand it.
 
     Parameters
@@ -505,13 +573,27 @@ def uniform_background_density(
     return 1.0 / jnp.prod(extent)
 
 
-def _log_foreground_density(r2: FSzN, sigma: FSzN, n_dims: int) -> FSzN:
-    r"""Log isotropic Gaussian stream density, $\log \mathcal{N}(r; 0, \sigma^2 I)$."""
+def _log_foreground_density(r2: FSzN, sigma: FSzN, n_dims: int, /) -> FSzN:
+    r"""Log isotropic Gaussian density, $\log \mathcal{N}(r; 0, \sigma^2 I)$."""
     return (
         -0.5 * r2 / jnp.square(sigma)
         - n_dims * jnp.log(sigma)
         - 0.5 * n_dims * jnp.log(2 * jnp.pi)
     )
+
+
+def _log_foreground_density_obs(
+    resid: Float[Array, "N D"], sigma: FSzN, position_errors: Float[Array, "N D"], /
+) -> FSzN:
+    r"""Log foreground density with per-axis measurement errors folded in.
+
+    Each axis has variance $\sigma^2 + \sigma_{\mathrm{obs},n,d}^2$: the intrinsic
+    foreground width plus that tracer's own measurement error, so $\sigma$ stays the
+    intrinsic width. With ``position_errors == 0`` this is `_log_foreground_density`.
+    """
+    var = jnp.square(sigma)[:, None] + jnp.square(position_errors)
+    norm = 0.5 * resid.shape[1] * jnp.log(2 * jnp.pi)
+    return -0.5 * jnp.sum(jnp.square(resid) / var + jnp.log(var), axis=1) - norm
 
 
 def membership_responsibility(
@@ -523,7 +605,7 @@ def membership_responsibility(
     log_bg_density: FSz0 | float,
     n_dims: int,
 ) -> FSzN:
-    r"""Posterior probability that each star is a stream member.
+    r"""Posterior probability that each star is a track member.
 
     This is the E-step of the mixture model: given the current track, width, and
     prior membership $\pi_n$, the *posterior* membership of star $n$ is
@@ -548,11 +630,11 @@ def membership_responsibility(
     prob : Array, shape (N,)
         Encoder membership output $\pi_n$, in [0, 1].
     r2 : Array, shape (N,)
-        Squared residual $\lVert q_n - x_\theta(\gamma_n) \rVert^2$.
+        Squared residual $\lVert q_n - x_{\theta}(\gamma_n) \rVert^2$.
     sigma : Array, shape (N,)
-        Stream half-width at each star's $\gamma$.
-    log_bg_density : float
-        $\log \rho_{\mathrm{bg}}$.
+        Track half-width at each star's $\gamma$.
+    log_bg_density : Array, shape () | float
+        $\log \rho_{\mathrm{bg}}$. A 0-d array (possibly traced) or a float.
     n_dims : int
         Spatial dimensionality $D$.
 
@@ -596,23 +678,28 @@ def mixture_membership_loss(
     mask: Bool[Array, " N"],
     /,
     *,
-    log_bg_density: float,
+    log_bg_density: FSz0 | float,
     rampup: FSz0 | float = 1.0,
+    weights: FSzN | None = None,
+    position_errors: Float[Array, "N D"] | None = None,
 ) -> tuple[FSz0, FSzN]:
-    r"""Negative log-likelihood of the stream/background mixture.
+    r"""Negative log-likelihood of the foreground/background mixture.
 
     Implements the "mixture" model of Hogg, Bovy & Lang (2010), §3, with the
     bad-data fraction amortised into a per-star, network-predicted $\pi_n$:
 
     .. math::
 
-        -\log \mathcal{L} = -\frac{1}{N} \sum_n \log\!\left[
-            \pi_n \, \mathcal{N}\!\left(q_n; x_\theta(\gamma_n),
+        -\log \mathcal{L} = -\frac{1}{N} \sum_n \omega_n \log\!\left[
+            \pi_n \, \mathcal{N}\!\left(q_n; x_{\theta}(\gamma_n),
                                         \sigma_n^2 \mathbb{I}\right)
             + (1 - \pi_n) \, \rho_{\mathrm{bg}}
         \right]
 
-    Minimising this simultaneously fits the track ($x_\theta$), the width
+    With ``position_errors`` the covariance $\sigma_n^2 \mathbb{I}$ becomes the
+    diagonal $\mathrm{diag}(\sigma_n^2 + \sigma_{\mathrm{obs},n,d}^2)$.
+
+    Minimising this simultaneously fits the track ($x_{\theta}$), the width
     ($\sigma$), and the membership ($\pi$) -- and the last of these is now driven
     by the residual, which is the entire point.
 
@@ -625,22 +712,36 @@ def mixture_membership_loss(
     qs_meas : Array, shape (N, D)
         Observed positions.
     qs_pred : Array, shape (N, D)
-        Decoded track positions, $x_\theta(\gamma_n)$.
+        Decoded track positions, $x_{\theta}(\gamma_n)$.
     prob : Array, shape (N,)
         Encoder membership output $\pi_n$, in [0, 1].
     sigma : Array, shape (N,)
-        Stream half-width at each star's $\gamma$. Must be positive.
+        Track half-width at each star's $\gamma$. Must be positive.
     mask : Array, shape (N,)
         True for real, usable stars; False for padding or ignorable rows. Only
         masked-in stars contribute.
-    log_bg_density : float
-        $\log \rho_{\mathrm{bg}}$; see `uniform_background_density`.
+    log_bg_density : Array, shape () | float
+        $\log \rho_{\mathrm{bg}}$, a float or a 0-d (possibly traced) array; see
+        `uniform_background_density`.
     rampup : Array, shape () | float, optional
         Membership ramp $w \in [0, 1]$ from `membership_rampup`. The effective
         membership is $\pi^{\mathrm{eff}} = 1 - w (1 - \pi)$, so ``w=0`` gives a
         pure reconstruction NLL and ``w=1`` the full mixture. Defaults to 1
         (no warm-up); see `membership_rampup` for why you almost certainly want
         to ramp.
+    weights : Array, shape (N,), optional
+        Per-star weights $\omega_n$, normalized to mean 1 over the training
+        set. A star of weight $\omega_n$ counts like $\omega_n$ coincident
+        stars, so it scales that star's term in the loss. It does not change the
+        star's responsibility, which depends only on where the star is. ``None``
+        (default) weighs every star equally.
+    position_errors : Array, shape (N, D), optional
+        1-sigma measurement error of each star's position, per axis, in the same
+        (normalised) frame as ``qs_meas``. Each axis then has variance
+        $\sigma_n^2 + \sigma_{\mathrm{obs},n,d}^2$, so ``sigma`` is the foreground's
+        intrinsic width and a poorly measured star is neither pulled hard onto
+        the track nor mistaken for background. ``None`` (default) means no
+        measurement error.
 
     Returns
     -------
@@ -682,14 +783,20 @@ def mixture_membership_loss(
     """
     n_dims = qs_meas.shape[1]
 
-    r2 = jnp.sum(jnp.square(qs_meas - qs_pred), axis=-1)
+    resid = qs_meas - qs_pred
+    r2 = jnp.sum(jnp.square(resid), axis=-1)
 
     # Warm-up: pull the membership towards 1 early on, so the track can fit
     # before the model is allowed to disown anything. See `membership_rampup`.
     prob_eff = 1.0 - jnp.asarray(rampup) * (1.0 - prob)
     prob_eff = jnp.clip(prob_eff, _EPS, 1.0 - _EPS)
 
-    log_fg = jnp.log(prob_eff) + _log_foreground_density(r2, sigma, n_dims)
+    log_density = (
+        _log_foreground_density(r2, sigma, n_dims)
+        if position_errors is None
+        else _log_foreground_density_obs(resid, sigma, position_errors)
+    )
+    log_fg = jnp.log(prob_eff) + log_density
     log_bg = jnp.log1p(-prob_eff) + log_bg_density
 
     log_like = jnp.logaddexp(log_fg, log_bg)
@@ -705,7 +812,8 @@ def mixture_membership_loss(
     # *log-likelihood* rather than to a residual, and a NaN-safe denominator.
     count = jnp.sum(mask)
     safe_count = jnp.where(count > 0, count, 1)
-    loss = -jnp.where(count > 0, jnp.sum(log_like * mask) / safe_count, 0.0)
+    w = 1.0 if weights is None else weights
+    loss = -jnp.where(count > 0, jnp.sum(w * log_like * mask) / safe_count, 0.0)
 
     return loss, responsibility
 
@@ -714,19 +822,18 @@ def mixture_membership_loss(
 class MixtureMembershipConfig:
     r"""Configuration for mixture-model membership (outlier rejection).
 
-    Pass an instance of this to
-    `phasecurvefit.nn.EncoderDecoderTrainingConfig.membership` (or
-    `TrainingConfig.membership`) to swap the classifier-style membership loss for
-    the generative mixture model of Hogg, Bovy & Lang (2010), §3.
+    Pass an instance of this to `phasecurvefit.nn.TrackTrainer` as ``membership`` to
+    swap the classifier-style membership loss for the generative mixture model
+    of Hogg, Bovy & Lang (2010), §3.
 
-    Leaving ``membership=None`` (the default) preserves the existing behaviour
-    exactly.
+    Leaving ``membership=None`` (the default) keeps the classifier-style loss, whose
+    velocity term changed in v0.5.
 
     Attributes
     ----------
     sigma_init : float
-        Stream half-width the `WidthNet` is initialised to predict. Set it
-        to your best guess at the stream width, in the *normalised* coordinates
+        Track half-width the `WidthNet` is initialised to predict. Set it
+        to your best guess at the track width, in the *normalised* coordinates
         the networks see (`StandardScalerNormalizer` makes this roughly "in units
         of the field's standard deviation").
     sigma_min : float
@@ -761,18 +868,18 @@ class MixtureMembershipConfig:
     --------
     >>> import phasecurvefit as pcf
 
-    Enable outlier rejection with a stream you expect to be ~0.1 wide:
+    Enable outlier rejection with a track you expect to be ~0.1 wide:
 
     >>> membership = pcf.nn.MixtureMembershipConfig(
     ...     sigma_init=0.1, sigma_ceiling=(0.5, 0.1)
     ... )
-    >>> cfg = pcf.nn.TrainingConfig(membership=membership, show_pbar=False)
-    >>> cfg.membership.sigma_init
+    >>> trainer = pcf.nn.TrackTrainer(membership=membership)
+    >>> trainer.membership.sigma_init
     0.1
 
     The default is None, i.e. the legacy classifier membership:
 
-    >>> pcf.nn.TrainingConfig().membership is None
+    >>> pcf.nn.TrackTrainer().membership is None
     True
 
     """
@@ -805,7 +912,7 @@ class MixtureMembershipConfig:
             msg = (
                 "sigma_ceiling must anneal downward (start >= stop), got "
                 f"{self.sigma_ceiling}. A ceiling that *grows* would let the "
-                "stream width inflate to absorb outliers, which is the failure "
+                "track width inflate to absorb outliers, which is the failure "
                 "mode this schedule exists to prevent."
             )
             raise ValueError(msg)

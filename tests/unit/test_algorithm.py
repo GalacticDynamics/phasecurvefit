@@ -1,8 +1,9 @@
 """Tests for the phase flow walking algorithm."""
 
-import equinox as eqx
+import jax
 import jax.numpy as jnp
 import jax.random as jr
+import numpy as np
 import pytest
 
 import phasecurvefit as pcf
@@ -52,7 +53,7 @@ class TestNearestNeighborsWithMomentum:
         q = {"x": jnp.array([0.0, 1.0, 2.0, 3.0, 4.0])}
         p = {"x": jnp.array([1.0, 1.0, 1.0, 1.0, 1.0])}
 
-        result = pcf.order(q, p)
+        result = pcf.order(q, p, pcf.orderers.LocalFlowOrderer())
 
         # Should follow the line in order
         assert jnp.array_equal(result.indices, jnp.array([0, 1, 2, 3, 4]))
@@ -76,7 +77,7 @@ class TestNearestNeighborsWithMomentum:
         p = {"x": jnp.array([1.0, 1.0, 1.0, 1.0, 1.0])}
 
         # Forward walk from leftmost point should go toward higher indices
-        result_forward = pcf.order(q, p)
+        result_forward = pcf.order(q, p, pcf.orderers.LocalFlowOrderer())
         # First step should be to index 1
         assert result_forward.indices[1] == 1
 
@@ -120,19 +121,6 @@ class TestNearestNeighborsWithMomentum:
 
         assert result.all_visited
         assert set(result.indices.tolist()) == {0, 1, 2, 3, 4}
-
-    def test_direction_both_visits_all(self):
-        """Test that direction='both' visits all reachable points."""
-        q = {"x": jnp.array([0.0, 1.0, 2.0, 3.0, 4.0, 5.0])}
-        p = {"x": jnp.array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0])}
-
-        # Start from near one end
-        result = pcf.order(
-            q, p, pcf.orderers.LocalFlowOrderer(start_idx=1, direction="both")
-        )
-
-        # Should visit all points
-        assert result.all_visited
 
     def test_direction_both_with_max_dist(self):
         """Test direction='both' respects max_dist in both directions."""
@@ -198,19 +186,6 @@ class TestNearestNeighborsWithMomentum:
         visited_combined = set(result_combined.ordering.tolist())
         assert visited_both == visited_combined
 
-    def test_direction_both_ordering(self):
-        """Test that direction='both' orders points sensibly."""
-        q = {"x": jnp.array([0.0, 1.0, 2.0, 3.0, 4.0])}
-        p = {"x": jnp.array([1.0, 1.0, 1.0, 1.0, 1.0])}
-
-        result = pcf.order(
-            q, p, pcf.orderers.LocalFlowOrderer(start_idx=2, direction="both")
-        )
-
-        # Should contain all indices exactly once
-        assert result.all_visited
-        assert len(set(result.indices.tolist())) == 5
-
     def test_direction_both_endpoint_start(self):
         """Test direction='both' when starting from endpoint."""
         q = {"x": jnp.array([0.0, 1.0, 2.0, 3.0, 4.0])}
@@ -226,13 +201,47 @@ class TestNearestNeighborsWithMomentum:
         )
         assert result_right.all_visited  # Should still visit all points
 
+    @pytest.mark.parametrize("start", [0, 1, 5, 9, 10])
+    def test_direction_both_orders_a_line_end_to_end(self, start):
+        """Each half stops at the start instead of doubling back over the other.
+
+        Left to run out, each walk reached its end and turned back, and the
+        combined ordering of this line from 5 was [10 9 8 7 6 0 1 2 3 4 5].
+        From an end, the half with nothing on its side stops at once.
+        """
+        q = {"x": jnp.linspace(0.0, 10.0, 11)}
+        p = {"x": jnp.ones(11)}
+        result = pcf.orderers.LocalFlowOrderer(start_idx=start, direction="both").order(
+            q, p
+        )
+        assert jnp.array_equal(result.indices, jnp.arange(11))
+
+    def test_direction_both_orders_a_shuffled_arc(self, arc):
+        """Shuffled, and curved: storage order and a straight axis cannot help."""
+        pos, vel, t = arc()
+        start = int(np.argsort(t)[len(t) // 2])
+        result = pcf.orderers.LocalFlowOrderer(start_idx=start, direction="both").order(
+            pos, vel
+        )
+        t_along = np.asarray(t)[np.asarray(result.ordering)]
+        assert len(t_along) == len(t)
+        assert np.all(np.diff(t_along) > 0)
+
+    def test_direction_both_stops_at_start_under_jit(self):
+        """The stop is branchless, so it traces."""
+        q = {"x": jnp.linspace(0.0, 10.0, 11)}
+        p = {"x": jnp.ones(11)}
+        orderer = pcf.orderers.LocalFlowOrderer(start_idx=5, direction="both")
+        idx = jax.jit(lambda a, b: orderer.order(a, b).indices)(q, p)
+        assert jnp.array_equal(idx, jnp.arange(11))
+
     def test_2d_stream(self):
         """Test with a 2D stream of points."""
         # Points along a diagonal with matching velocities
         q = {"x": jnp.array([0.0, 1.0, 2.0, 3.0]), "y": jnp.array([0.0, 1.0, 2.0, 3.0])}
         p = {"x": jnp.array([1.0, 1.0, 1.0, 1.0]), "y": jnp.array([1.0, 1.0, 1.0, 1.0])}
 
-        result = pcf.order(q, p)
+        result = pcf.order(q, p, pcf.orderers.LocalFlowOrderer())
 
         assert jnp.array_equal(result.indices, jnp.array([0, 1, 2, 3]))
 
@@ -323,7 +332,11 @@ class TestNearestNeighborsWithMomentum:
         p = {"x": jnp.array([1.0, 1.0, 1.0, 1.0, 1.0])}
 
         result = pcf.order(
-            q, p, pcf.orderers.LocalFlowOrderer(metric_scale=0.0, terminate_indices={2})
+            q,
+            p,
+            pcf.orderers.LocalFlowOrderer(
+                metric_scale=0.0, terminate_indices=frozenset({2})
+            ),
         )
 
         # Should visit indices 0, 1, 2 and then stop
@@ -350,7 +363,7 @@ class TestNearestNeighborsWithMomentum:
         q = {"x": jnp.array([1.0])}
         p = {"x": jnp.array([1.0])}
 
-        result = pcf.order(q, p)
+        result = pcf.order(q, p, pcf.orderers.LocalFlowOrderer())
 
         assert jnp.array_equal(result.indices, jnp.array([0]))
 
@@ -361,7 +374,7 @@ class TestNearestNeighborsWithMomentum:
         # Tangent velocity
         p = {"x": -jnp.sin(t), "y": jnp.cos(t), "z": jnp.ones_like(t) / (4 * jnp.pi)}
 
-        result = pcf.order(q, p)
+        result = pcf.order(q, p, pcf.orderers.LocalFlowOrderer())
 
         # Should roughly follow the helix order
         # Check that we visit all points
@@ -410,7 +423,7 @@ class TestAlgorithmIntegration:
         q = {"x": base_x + noise_x, "y": base_y + noise_y}
         p = {"x": jnp.ones(n_points), "y": jnp.zeros(n_points)}
 
-        result = pcf.order(q, p)
+        result = pcf.order(q, p, pcf.orderers.LocalFlowOrderer())
 
         # Should visit all points
         assert result.all_visited
@@ -458,7 +471,7 @@ class TestAlgorithmIntegration:
             "z": jnp.array([1.0, 1.0, 1.0]),
         }
 
-        result = pcf.order(pos, vel)
+        result = pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer())
 
         assert result.all_visited
         assert jnp.array_equal(result.indices, jnp.array([0, 1, 2]))
@@ -529,7 +542,7 @@ class TestCombineFlowWalks:
         q = {"x": jnp.array([0.0, 1.0, 2.0]), "y": jnp.array([0.0, 0.5, 1.0])}
         p = {"x": jnp.array([1.0, 1.0, 1.0]), "y": jnp.array([0.1, 0.1, 0.1])}
 
-        res_fwd = pcf.order(q, p)
+        res_fwd = pcf.order(q, p, pcf.orderers.LocalFlowOrderer())
         res_bwd = pcf.order(q, p, pcf.orderers.LocalFlowOrderer(direction="backward"))
         res = pcf.combine_results(res_fwd, res_bwd)
 
@@ -591,7 +604,7 @@ class TestCombineFlowWalks:
         p = {"x": jnp.array([1.0, 1.0, 1.0, 1.0, 1.0])}
 
         # Combine from index 0
-        res_fwd_0 = pcf.order(q, p)
+        res_fwd_0 = pcf.order(q, p, pcf.orderers.LocalFlowOrderer())
         res_bwd_0 = pcf.order(q, p, pcf.orderers.LocalFlowOrderer(direction="backward"))
         res_0 = pcf.combine_results(res_fwd_0, res_bwd_0)
 
@@ -665,11 +678,11 @@ class TestCombineFlowWalks:
         p2 = {"x": jnp.array([1.0, 1.0, 1.0])}
 
         # Create results with different positions
-        res1 = pcf.order(q1, p1)
+        res1 = pcf.order(q1, p1, pcf.orderers.LocalFlowOrderer())
         res2 = pcf.order(q2, p2, pcf.orderers.LocalFlowOrderer(direction="backward"))
 
         # Should raise an error when combining
-        with pytest.raises((eqx.EquinoxRuntimeError, ValueError)):
+        with pytest.raises(ValueError, match="same positions and velocities"):
             pcf.combine_results(res1, res2)
 
 

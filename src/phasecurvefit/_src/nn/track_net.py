@@ -4,30 +4,33 @@ __all__: tuple[str, ...] = (
     "AbstractTrackNet",
     "TrackNet",
     "FourierTrackNet",
-    "TrackNetTrainer",
-    "decoder_loss",
 )
 
 import abc
-import functools as ft
-from dataclasses import KW_ONLY, dataclass
-from typing import Any, cast
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
-import jax.random as jr
 import optax
 from jaxtyping import Array, Bool, Float, PRNGKeyArray, Real
 
 from jaxmore.nn import masked_mean
 
-from .order_net import default_optimizer
-from .trainer import AbstractEqxScanTrainer, EqxTrainCarry
-from phasecurvefit._src.custom_types import FSz0, RSz0, RSzN
+from .order_net import _mean_one
+from .trainer import EqxScanTrainer, PhaseConfig, eqx_step
+from phasecurvefit._src._repr import ReprMixin
+from phasecurvefit._src.checks import check_weights
+from phasecurvefit._src.custom_types import FLikeSz0, FSz0, RSz0, RSzN
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from .phase_space_track_net import AbstractPhaseSpaceTrackNet
 
 
-class AbstractTrackNet(eqx.Module):
+class AbstractTrackNet(ReprMixin, eqx.Module):
     r"""Interface for a trainable decoder mapping $\gamma \to$ position.
 
     A track net is the second half of the autoencoder: it reconstructs the
@@ -60,7 +63,7 @@ class AbstractTrackNet(eqx.Module):
 class TrackNet(AbstractTrackNet):
     r"""Param-Net (decoder): maps $\gamma \to$ position (x, y, z).
 
-    This network reconstructs the stream track position from the ordering
+    This network reconstructs the track position from the ordering
     parameter $\gamma$. It serves as the second half of the autoencoder.
 
     The architecture follows Appendix B.1 of Nibauer et al. (2022).
@@ -111,10 +114,10 @@ class TrackNet(AbstractTrackNet):
             key=key,
         )
 
-    @ft.partial(eqx.filter_jit)
+    @eqx.filter_jit
     def __call__(
         self, gamma: RSz0, /, key: PRNGKeyArray | None = None
-    ) -> tuple[Float[Array, " {self.out_size}"], FSz0]:
+    ) -> Float[Array, " {self.out_size}"]:
         """Forward pass through Param-Net.
 
         Parameters
@@ -248,9 +251,9 @@ class FourierTrackNet(AbstractTrackNet):
         gamma = jnp.asarray(gamma)
         ks = jnp.arange(1, self.n_frequencies + 1, dtype=gamma.dtype)
         ang = jnp.pi * ks * gamma
-        return jnp.concatenate([jnp.atleast_1d(gamma), jnp.sin(ang), jnp.cos(ang)])
+        return jnp.concat([jnp.atleast_1d(gamma), jnp.sin(ang), jnp.cos(ang)])
 
-    @ft.partial(eqx.filter_jit)
+    @eqx.filter_jit
     def __call__(
         self, gamma: RSz0, /, key: PRNGKeyArray | None = None
     ) -> Float[Array, " {self.out_size}"]:
@@ -270,13 +273,14 @@ def decoder_loss(
     p_hat: RSzN,
     mask: Bool[Array, " N"],
     *,
-    lambda_q: float = 100,
-    lambda_p: float = 100,
+    lambda_q: FLikeSz0 = 100,
+    lambda_p: FLikeSz0 = 100,
+    position_errors: Real[Array, "N D"] | None = None,
 ) -> RSz0:
     r"""Loss for Param-Net decoder: position + momentum direction matching.
 
     Computes the reconstruction loss as defined in Appendix A.3 of Nibauer
-    et al. (2022). The decoder reconstructs the stream track position and
+    et al. (2022). The decoder reconstructs the track position and
     momentum direction (tangent vectors) from the ordering parameter $gamma$.
 
     The loss has two components:
@@ -308,6 +312,11 @@ def decoder_loss(
         Weight for position reconstruction loss. Default: 1.0.
     lambda_p : float, optional
         Weight for momentum direction loss. Default: 100.0.
+    position_errors : Array, shape (N, D), optional
+        Per-axis position errors. Each axis of the position residual is divided
+        by its error, so a poorly measured tracer pulls on the track less. The
+        caller rescales them so the mean inverse variance is 1 and the loss
+        scale does not change. ``None`` (default) leaves the residual as it is.
 
     Returns
     -------
@@ -318,25 +327,28 @@ def decoder_loss(
     -----
     The mathematical form is:
 
-    $$ \\ell_\\theta(\\theta) = \\sum_{n=1}^N w_n \\left[
-        \\lambda_q \\|x_n - x_\\theta(\\gamma_\\theta(x_n, v_n))\\|^2
-        + \\lambda_p \\|T_n - T_\\theta(\\gamma_\\theta(x_n, v_n))\\|^2
+    $$ \\ell_{\\theta}(\\theta) = \\sum_{n=1}^N w_n \\left[
+        \\lambda_q \\|x_n - x_{\\theta}(\\gamma_{\\theta}(x_n, v_n))\\|^2
+        + \\lambda_p \\|T_n - T_{\\theta}(\\gamma_{\\theta}(x_n, v_n))\\|^2
     \\right] $$
 
     where:
     - $w_n$ are the sample weights
-    - $x_n$ are true coordinates, $x_\\theta$ are predicted
-    - $T_n$ are true tangent vectors, $T_\\theta$ are predicted
+    - $x_n$ are true coordinates, $x_{\\theta}$ are predicted
+    - $T_n$ are true tangent vectors, $T_{\\theta}$ are predicted
     - $\\lambda_q$ and $\\lambda_p$ control relative importance
 
     References
     ----------
     Nibauer et al. (2022), Appendix A.3: Decoder loss formulation for
-    reconstructing stream track position and momentum direction.
+    reconstructing track position and momentum direction.
 
     """
     # Spatial component
-    sq_spatial_dist = jnp.sum(jnp.square(qs_meas - qs_pred), axis=1)
+    resid = qs_meas - qs_pred
+    if position_errors is not None:
+        resid = resid / position_errors
+    sq_spatial_dist = jnp.sum(jnp.square(resid), axis=1)
     spatial_l2 = masked_mean(weights * sq_spatial_dist, mask)
 
     # Velocity Alignment
@@ -346,25 +358,30 @@ def decoder_loss(
 
     # Full loss
     prefactor = 1 / (lambda_q + lambda_p)
-    return prefactor * (lambda_q * spatial_l2 + lambda_p * tangent_l2)
+    # lambda_* are ArrayLike, so numpy stubs widen the result; it is a JAX Array.
+    return prefactor * (lambda_q * spatial_l2 + lambda_p * tangent_l2)  # type: ignore[return-value]
 
 
-@eqx.filter_value_and_grad
 def compute_loss(
     model: TrackNet,
     gamma: Float[Array, " B"],
     qs_mean: Real[Array, " B D"],
+    weights: RSzN,
     mask: Bool[Array, " B"],
     *,
     key: PRNGKeyArray | None = None,
 ) -> FSz0:
-    """Compute loss and gradients for a batch of data."""
+    """Compute the loss for a batch of data.
+
+    ``weights`` are per-tracer weights, normalized to mean 1 over the training
+    set (all ones for an unweighted fit).
+    """
     # Predict positions from model
     qs_pred = jax.vmap(model, (0, None))(gamma, key)
 
     return decoder_loss(
         qs_meas=qs_mean,
-        weights=jnp.ones_like(gamma),
+        weights=weights,
         qs_pred=qs_pred,
         t_hat=jnp.zeros_like(qs_pred),  # Not used in current loss
         p_hat=jnp.zeros_like(qs_pred),  # Not used in current loss
@@ -374,122 +391,82 @@ def compute_loss(
     )
 
 
-@eqx.filter_jit
-def make_step(
-    model_dynamic: TrackNet,
-    model_static: TrackNet,
+def compute_phase_space_loss(
+    model: "AbstractPhaseSpaceTrackNet",
     gamma: Float[Array, " B"],
     qs_mean: Real[Array, " B D"],
+    ps_mean: Real[Array, " B D"],
+    weights: RSzN,
     mask: Bool[Array, " B"],
-    opt_state: optax.OptState,
-    optimizer: optax.GradientTransformation,
     *,
-    key: PRNGKeyArray,
-) -> tuple[FSz0, TrackNet, optax.OptState]:
-    """Make a single optimization step for the decoder."""
-    # Reconstruct full model from dynamic and static parts
-    model = eqx.combine(model_dynamic, model_static)
+    lambda_v: float = 1.0,
+    key: PRNGKeyArray | None = None,
+) -> FSz0:
+    r"""Phase-2 loss of a phase-space decoder: $L_q + \lambda_v L_v$.
 
-    # Compute loss and gradients
-    loss, grads = compute_loss(model, gamma, qs_mean, mask, key=key)
+    $L_q$ is the position loss of `compute_loss`, which carries that loss's
+    $1/(\lambda_q + \lambda_p)$ prefactor (about 0.91), so in this warm-up phase
+    the velocity term weighs about 1.1 times ``lambda_v`` against it. $L_v$ is the
+    weighted mean squared error between the decoded velocity and ``ps_mean`` in
+    normalized units, summed over components and masked like $L_q$.
+    """
+    qs_pred, ps_pred = jax.vmap(model.phase_space, (0, None))(gamma, key)
 
-    # Update the dynamic components of the model
-    updates, opt_state = optimizer.update(grads, opt_state, model_dynamic)
-    model_dynamic = cast("TrackNet", optax.apply_updates(model_dynamic, updates))
-    return loss, model_dynamic, opt_state
+    loss_q = decoder_loss(
+        qs_meas=qs_mean,
+        weights=weights,
+        qs_pred=qs_pred,
+        t_hat=jnp.zeros_like(qs_pred),  # Not used in current loss
+        p_hat=jnp.zeros_like(qs_pred),  # Not used in current loss
+        mask=mask,
+        lambda_q=1,
+        lambda_p=0.1,  # set to small value in loss
+    )
+    sq_vel = jnp.sum(jnp.square(ps_mean - ps_pred), axis=1)
+    loss_v = masked_mean(weights * sq_vel, mask)
+    return loss_q + lambda_v * loss_v
 
 
-@dataclass
-class TrackTrainingConfig:
+@dataclass(kw_only=True)
+class TrackTrainingConfig(PhaseConfig):
     """Configuration for training the TrackNet decoder."""
-
-    _: KW_ONLY
-
-    optimizer: optax.GradientTransformation = default_optimizer
-    """Optax optimizer for training. Default: AdamW with lr=1e-3, weight_decay=1e-7."""
 
     n_epochs: int = 100
     """Number of epochs for training."""
 
-    batch_size: int = 100
-    """Batch size for training."""
-
-    show_pbar: bool = True
-    """Whether to show an epoch progress bar via tqdm."""
-
-
-def _track_step(
-    carry: EqxTrainCarry,
-    batch_inputs: tuple[Bool[Array, " B"], tuple[Array, ...]],
-    *,
-    optimizer: optax.GradientTransformation,
-    filter_spec: Any,
-) -> tuple[FSz0, EqxTrainCarry]:
-    """Run one batch of TrackNet training.
-
-    `batch_inputs` is ``(mask, (gamma, qs_mean))``.
-
-    `filter_spec` must be the same spec the trainer used to build `opt_state`
-    (see `TrackNetTrainer.init`), so that the step, the carry packing in
-    `AbstractEqxScanTrainer.pack_carry_state`, and the optimizer state all
-    agree on which leaves are trainable.
-    """
-    model, opt_state, key = carry
-    mask, (gamma, qs_mean) = batch_inputs
-
-    model_dynamic, model_static = eqx.partition(model, filter_spec)
-
-    key, subkey = jr.split(key)
-    loss, model_dynamic, opt_state = make_step(
-        model_dynamic,
-        model_static,
-        gamma=gamma,
-        qs_mean=qs_mean,
-        mask=mask,
-        opt_state=opt_state,
-        optimizer=optimizer,
-        key=subkey,
-    )
-
-    model = eqx.combine(model_dynamic, model_static)
-    return loss, (model, opt_state, key)
-
-
-@dataclass(frozen=True)
-class TrackNetTrainer(AbstractEqxScanTrainer):
-    """Scan trainer for `TrackNet`."""
-
-    def init(  # type: ignore[override]
-        self,
-        model: TrackNet,
-        /,
-        *,
-        gamma: Float[Array, " N"],
-        qs_mean: Real[Array, " N D"],
-        mask: Bool[Array, " N"],
-        optimizer: optax.GradientTransformation,
-        key: PRNGKeyArray,
-    ) -> tuple[EqxTrainCarry, tuple[Bool[Array, " N"], tuple[Array, ...]]]:
-        """Build the initial carry and the epoch data."""
-        model_dynamic, _ = eqx.partition(model, self.filter_spec)
-        opt_state = optimizer.init(model_dynamic)
-        return (model, opt_state, key), (mask, (gamma, qs_mean))
+    lambda_v: float = 1.0
+    """Weight of the velocity loss; only used by phase-space decoders."""
 
 
 def train_track_net(
-    model: TrackNet,
+    model: "TrackNet | AbstractPhaseSpaceTrackNet",
     gamma: Float[Array, " N"],
     qs_mean: Real[Array, " N D"],
     mask: Bool[Array, " N"],
     *,
     config: TrackTrainingConfig | None = None,
+    weights: Float[Array, " N"] | None = None,
+    ps_mean: Real[Array, " N D"] | None = None,
     key: PRNGKeyArray,
-) -> tuple[TrackNet, optax.OptState, Float[Array, " n_epochs"]]:
+) -> tuple[
+    "TrackNet | AbstractPhaseSpaceTrackNet",
+    optax.OptState,
+    Float[Array, " n_epochs"],
+]:
     """Train the TrackNet decoder using the provided data.
+
+    ``weights`` are optional per-tracer weights, in the same order as
+    ``gamma``. They are scaled to mean 1 over the masked tracers and weight
+    each tracer's term in the loss. ``None`` (default) weighs them equally.
+
+    ``ps_mean`` holds the running-mean velocity targets (normalized). A
+    phase-space decoder (`AbstractPhaseSpaceTrackNet`) requires it and
+    minimizes ``L_q + config.lambda_v * L_v``; for any other decoder it is
+    ignored and the position-only loss runs.
 
     Notes
     -----
-    `mask` is typically sparse here -- only ordered stream members train the
+    `mask` is typically sparse here -- only ordered track members train the
     decoder. Because `shuffle_and_batch` sorts usable samples first, the
     ignorable ones cluster into whole batches that contain no usable data at
     all. Those batches are skipped, and (via `masked_mean`) excluded from the
@@ -498,28 +475,49 @@ def train_track_net(
     """
     if config is None:
         config = TrackTrainingConfig()
+    trainer, data = _track_problem(
+        model, gamma, qs_mean, mask, config, weights=weights, ps_mean=ps_mean
+    )
+    return trainer.fit(model, data, mask, config, key=key)
 
+
+def _track_problem(
+    model: "TrackNet | AbstractPhaseSpaceTrackNet",
+    gamma: Float[Array, " N"],
+    qs_mean: Real[Array, " N D"],
+    mask: Bool[Array, " N"],
+    config: TrackTrainingConfig,
+    /,
+    *,
+    weights: Float[Array, " N"] | None,
+    ps_mean: Real[Array, " N D"] | None,
+) -> tuple[EqxScanTrainer, tuple[Array, ...]]:
+    """Build the decoder phase: its trainer and epoch data (the mask is given)."""
     optimizer = config.optimizer
 
-    # Single source of truth for what is trainable: the step, the carry packing,
-    # and `optimizer.init` must all partition the model the same way.
-    filter_spec: Any = eqx.is_array
+    if weights is None:
+        w = jnp.ones_like(gamma)
+    else:
+        # Mean 1 over the tracers that train, so the loss keeps its scale.
+        w = _mean_one(check_weights(weights, gamma.shape[0], qs_mean.dtype), mask)
 
-    trainer = TrackNetTrainer(
-        make_step=ft.partial(_track_step, optimizer=optimizer, filter_spec=filter_spec),
+    # Imported here: phase_space_track_net imports this module.
+    from .phase_space_track_net import AbstractPhaseSpaceTrackNet  # noqa: PLC0415
+
+    loss_fn: Callable[..., Array]
+    data: tuple[Array, ...]
+    if isinstance(model, AbstractPhaseSpaceTrackNet):
+        if ps_mean is None:
+            msg = "A phase-space decoder needs the velocity targets `ps_mean`."
+            raise ValueError(msg)
+        loss_fn = eqx.Partial(compute_phase_space_loss, lambda_v=config.lambda_v)
+        data = (gamma, qs_mean, ps_mean, w)
+    else:
+        loss_fn = compute_loss
+        data = (gamma, qs_mean, w)
+
+    trainer = EqxScanTrainer(
+        make_step=eqx.Partial(eqx_step, loss_fn=loss_fn, optimizer=optimizer),
         loss_agg_fn=masked_mean,
-        filter_spec=filter_spec,
     )
-    initial_carry, epoch_data = trainer.init(
-        model, gamma=gamma, qs_mean=qs_mean, mask=mask, optimizer=optimizer, key=key
-    )
-    (model, opt_state, _), epoch_losses = trainer.run(
-        initial_carry,
-        epoch_data,
-        num_epochs=config.n_epochs,
-        batch_size=config.batch_size,
-        key=key,
-        show_pbar=config.show_pbar,
-    )
-
-    return cast("TrackNet", model), opt_state, epoch_losses
+    return trainer, data

@@ -13,3 +13,11 @@ docs/superpowers/
 .coverage
 .coverage.*
 htmlcov/
+coverage.xml
+
+# graphify: track the graph itself; everything else here is rebuilt locally
+graphify-out/*
+!graphify-out/graph.json
+
+# Personal prototypes stay local, never in the public repo.
+prototypes/

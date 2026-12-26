@@ -24,13 +24,11 @@ Array([0, 1, 2, 3], dtype=int32)
 __all__: tuple[str, ...] = (
     "WalkLocalFlowResult",
     "StateMetadata",
-    "walk_local_flow",
     "combine_results",
 )
 
-import warnings
 from collections.abc import Iterator, KeysView, Set
-from typing import Literal, TypeAlias
+from typing import Literal, TypeAlias, TypedDict
 
 import equinox as eqx
 import jax
@@ -38,21 +36,27 @@ import jax.numpy as jnp
 import jax.tree as jtu
 import plum
 import quax
+import wadler_lindig as wl
 from jaxtyping import Array, Bool, Int
 
 from jaxmore import bounded_while_loop
 from zeroth import zeroth
 
-from .custom_types import ISz0, RLikeSz0, VectorComponents
+from .custom_types import ArrayComponents, ISz0, RLikeSz0, VectorComponents
 from .orderers.result import OrderingResult
-from .phasespace import euclidean_distance, get_w_at
+from .phasespace import euclidean_distance
 from .query_config import WalkConfig
+from phasecurvefit._src._repr import ReprMixin, attrs_pdoc
+from phasecurvefit._src.checks import (
+    check_velocities as _check_velocities,
+    value_error_if,
+)
 
 vec_euclidean_distance = jax.jit(jax.vmap(euclidean_distance, in_axes=(None, 0)))
 
 
-class StateMetadata(quax.Value):
-    """Metadata container for walk_local_flow state.
+class StateMetadata(ReprMixin, quax.Value):
+    """Metadata container for the local-flow walk's state.
 
     This holds optional context like unit systems that need to be passed
     through the algorithm state without participating in computation.
@@ -95,9 +99,9 @@ class StateMetadata(quax.Value):
         """Get with default value."""
         return self._data.get(key, default)  # pylint: disable=no-member
 
-    def __repr__(self) -> str:
-        """Return string representation."""
-        return f"StateMetadata({self._data!r})"
+    def __pdoc__(self, **kw: object) -> wl.AbstractDoc:
+        """Return the constructor form, ``StateMetadata(key=value, ...)``."""
+        return attrs_pdoc(self, self._data.items(), **kw)
 
     def __iter__(self) -> Iterator:
         return iter(self._data)
@@ -125,150 +129,71 @@ class StateMetadata(quax.Value):
 
 
 class WalkLocalFlowResult(OrderingResult):
-    r"""Result of the local flow walk algorithm.
+    r"""Result of the local-flow walk (`LocalFlowOrderer`).
 
-    This class represents the complete output of the phase-flow walk algorithm.
-    It contains the walk ordering, original phase-space data, and provides methods
-    for examining and interpolating along the discovered stream.
+    An `OrderingResult` with no extra fields; see it for the attributes, the
+    layout of ``indices``, the accessors and interpolation. The subclass exists
+    as a type marker, so code can tell a walk's result from other orderers':
 
-    Attributes
-    ----------
-    positions : dict[str, Array]
-        Position dictionary with keys (e.g., "x", "y", "z") and values as
-        1D arrays of shape (n_obs,). These are the original positions from
-        the input, not reordered.
-    velocities : dict[str, Array]
-        Velocity dictionary with same keys and shape as ``positions``.
-        These are the original velocities from the input, not reordered.
-    indices : Int[Array, " n_obs"]
-        Ordered indices of visited observations. Shape (n_obs,).
-        Unvisited observations are marked with -1.
+    - `combine_results` dispatches on it: only two walk results (a forward and
+      a backward walk, as ``direction="both"`` produces) can be merged.
+    - ``isinstance(result, WalkLocalFlowResult)`` distinguishes a walk from,
+      e.g., the default MST | SOM pipeline, which returns a plain
+      `OrderingResult`.
 
-        The walk order can be extracted by filtering: `indices[indices >= 0]`.
-        See :attr:`ordering` property for a convenience accessor.
-    gamma_range : tuple[float, float]
-        Valid range of the ordering parameter in `__call__`. Default is (0.0, 1.0).
-        This is a static field and cannot be changed after construction.
+    What is specific to the walk:
 
-    Notes
-    -----
-    The walk algorithm discovers a path through phase-space by following the
-    local flow defined by the velocity field. The ordering encodes which
-    observations form a coherent sequence along this path.
-
-    **Key distinction**: ``indices`` is an array of length ``n_obs`` where the
-    *position* in the array indicates the *order* in the walk, and the *value*
-    at that position is the original observation index. For example::
-
-        indices = [3, 7, 1, -1, 5, ...]
-        #          ^ 1st visited observation is index 3
-        #             ^ 2nd visited observation is index 7
-        #                ^ 3rd visited observation is index 1
-        #                   ^ 4th observation was not visited
-        #                      ^ 5th visited observation is index 5
-
-    Properties provide convenient access to:
-    - :attr:`visited`: Boolean mask of visited observations
-    - :attr:`ordering`: Indices in walk order (filtered non-negative)
-    - :attr:`ordered`: Positions/velocities reordered by walk
-    - :attr:`skipped_indices`: Indices of unvisited observations
-
-    The interpolation method (:meth:`__call__`) enables smooth spatial
-    interpolation along the discovered path using a continuous ordering
-    parameter $\gamma \in [0, 1]$.
+    - It follows the local flow of the velocity field from a start tracer, one
+      step at a time, and can stop before visiting every tracer (e.g. when no
+      unvisited tracer is within ``max_dist``). Skipped tracers leave ``-1``
+      slots at the end of ``indices``; see `skipped_indices` and `n_skipped`.
+    - It has no ``backbone``, so ``result(gamma)`` interpolates linearly
+      between the visited tracers in walk order, over
+      ``gamma_range == (0.0, 1.0)``.
 
     Examples
     --------
-    **Basic Usage: Extract Ordering and Properties**
-
     >>> import jax.numpy as jnp
     >>> import phasecurvefit as pcf
-    >>> pos = {
-    ...     "x": jnp.linspace(0, 10, 20),
-    ...     "y": jnp.sin(jnp.linspace(0, 2 * 3.14159, 20)),
-    ... }
-    >>> vel = {"x": jnp.ones(20), "y": jnp.cos(jnp.linspace(0, 2 * 3.14159, 20))}
-    >>> result = pcf.order(pos, vel)
-    >>> result.indices
-    Array([ 0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15, 16,
-           17, 18, 19], dtype=int32)
-    >>> result.n_visited
-    Array(20, dtype=int32)
-    >>> result.n_skipped
-    Array(0, dtype=int32)
+    >>> t = jnp.linspace(0, 2 * jnp.pi, 20)
+    >>> pos = {"x": jnp.linspace(0, 10, 20), "y": jnp.sin(t)}
+    >>> vel = {"x": jnp.ones(20), "y": jnp.cos(t)}
 
-    **Accessing Ordered Data**
-
-    >>> qs_ordered, vs_ordered = result.ordered
-    >>> qs_ordered["x"].shape
-    (20,)
-
-    **Spatial Interpolation with Gamma Parameter**
-
-    The walk result can be called as a function to interpolate spatial positions
-    from an ordering parameter $\gamma \in [0, 1]$:
-
-    >>> gamma = jnp.array([0.0, 0.5, 1.0])
-    >>> positions_interp = result(gamma)
-    >>> positions_interp["x"]
-    Array([ 0.,  5., 10.], dtype=float32)
-
-    **Scalar Interpolation**
-
-    >>> pos_at_midpoint = result(0.5)
-    >>> pos_at_midpoint["x"]
+    >>> walk = pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer())
+    >>> isinstance(walk, pcf.WalkLocalFlowResult)
+    True
+    >>> walk.gamma_range
+    (0.0, 1.0)
+    >>> walk.n_visited, walk.n_skipped
+    (Array(20, dtype=int32), Array(0, dtype=int32))
+    >>> walk(0.5)["x"]
     Array(5., dtype=float32)
 
-    **JAX Transformations: JIT Compilation**
+    The default pipeline is not a walk:
 
-    The interpolator is JIT-compatible for efficient compilation:
-
-    >>> import jax
-    >>> @jax.jit
-    ... def get_position(gamma):
-    ...     return result(gamma)
-    >>> get_position(0.25)
-    {'x': Array(2.5, dtype=float32), 'y': Array(0.9897884, dtype=float32)}
-
-    **JAX Transformations: Vectorization with vmap**
-
-    Interpolate multiple gamma values efficiently:
-
-    >>> gamma_batch = jnp.linspace(0, 1, 100)
-    >>> @jax.jit
-    ... def interpolate_many(gammas):
-    ...     return jax.vmap(result)(gammas)
-    >>> positions_batch = interpolate_many(gamma_batch)
-    >>> positions_batch["x"].shape
-    (100,)
-
-    **JAX Transformations: Automatic Differentiation**
-
-    Compute gradients of positions with respect to the ordering parameter:
-
-    >>> def loss(gamma):
-    ...     pos = result(gamma)
-    ...     return jnp.sum(pos["x"] ** 2 + pos["y"] ** 2)
-    >>> grad_fn = jax.grad(loss)
-    >>> grad_at_half = grad_fn(0.5)
-
-    **Composition: JIT + vmap + grad**
-
-    Combine transformations for maximum efficiency:
-
-    >>> @jax.jit
-    ... def compute_gradients(gammas):
-    ...     return jax.vmap(jax.grad(loss))(gammas)
-    >>> compute_gradients(jnp.linspace(0, 1, 50))
-    Array([  0. , 5.6351056, 11.270211 , ...],  dtype=float32)
-
-    >>> result.visited.shape
-    (20,)
+    >>> isinstance(pcf.order(pos, vel), pcf.WalkLocalFlowResult)
+    False
 
     """
 
 
 Direction: TypeAlias = Literal["forward", "backward", "both"]  # noqa: UP040
+NanPolicy: TypeAlias = Literal["raise", "omit"]  # noqa: UP040
+
+
+class _HalfWalkKwargs(TypedDict):
+    """Keywords both halves of a ``direction="both"`` walk share."""
+
+    start_idx: int | ISz0
+    metric_scale: RLikeSz0
+    max_dist: float
+    terminate_indices: Set[int] | None
+    n_max: int | None
+    config: WalkConfig
+    metadata: StateMetadata
+    nan_policy: NanPolicy
+
+
 State: TypeAlias = tuple[  # noqa: UP040
     Int[Array, " n_obs"],  # indices in walk order (-1 for skipped)
     Array,  # visited_mask: float array of shape (n_obs,)
@@ -279,13 +204,53 @@ State: TypeAlias = tuple[  # noqa: UP040
 ]
 
 
+def check_velocities(vs: VectorComponents, nan_policy: str, /) -> VectorComponents:
+    """`checks.check_velocities` for the walk; only when the metric reads them.
+
+    A NaN velocity is not just noise to the walk: ``argmin`` returns the first
+    NaN -- the lowest-index unvisited tracer, wherever it is. One NaN on a
+    shuffled line sent the walk back and forth 4 times (103 times under
+    ``FullPhaseSpaceDistanceMetric``).
+    """
+    return _check_velocities(
+        vs,
+        nan_policy,
+        name="LocalFlowOrderer",
+        nan_msg="LocalFlowOrderer's metric reads velocities and found a NaN. To "
+        "treat NaN as a missing velocity pass nan_policy='omit'; or drop those "
+        "tracers; or walk on position alone "
+        "(WalkConfig(metric=SpatialDistanceMetric())).",
+    )
+
+
+def _turned_back(
+    start_x: VectorComponents,
+    start_v: VectorComponents,
+    next_x: VectorComponents,
+    step_length: Array,
+    /,
+    *,
+    at_start: Array,
+) -> Array:
+    """Whether a step heads back toward where the walk began.
+
+    On the first step (``at_start``), a step against the walk's own direction
+    at the start: nothing lies on this side, e.g. starting at an end. After
+    that, a next tracer nearer the start than to the current one. Strict, so
+    the first step -- from the start itself -- is never "nearer".
+    """
+    heading = sum((next_x[k] - start_x[k]) * start_v[k] for k in start_x)  # type: ignore[operator, misc]  # ArrayLike arithmetic
+    nearer_start = euclidean_distance(start_x, next_x) < step_length
+    return jnp.where(at_start, heading < 0, nearer_start)
+
+
 @plum.dispatch
 def _local_flow_walk(
     xs: VectorComponents,
     vs: VectorComponents,
     /,
     *,
-    start_idx: int = 0,
+    start_idx: int | ISz0 = 0,
     metric_scale: RLikeSz0 = 1.0,
     max_dist: float = jnp.inf,
     terminate_indices: Set[int] | None = None,
@@ -293,11 +258,13 @@ def _local_flow_walk(
     config: WalkConfig = WalkConfig(),  # noqa: B008
     metadata: StateMetadata | None = None,
     direction: Direction = "forward",
+    nan_policy: NanPolicy = "raise",
+    _stop_at_start: bool = False,
 ) -> WalkLocalFlowResult:
     r"""Find an ordered path through phase-space using the local flow.
 
-    The implementation behind `LocalFlowOrderer` and the (deprecated) public
-    `walk_local_flow`. Prefer ``pcf.order(positions, velocities)`` at call sites.
+    The implementation behind `LocalFlowOrderer`. Call sites should use
+    ``pcf.order(positions, velocities, pcf.orderers.LocalFlowOrderer())``.
 
     Parameters
     ----------
@@ -327,7 +294,7 @@ def _local_flow_walk(
         Configuration for neighbor queries, containing both the distance metric
         and the query strategy. Use ``WalkConfig(metric=..., strategy=...)`` to
         customize. Defaults to ``WalkConfig()`` which uses
-        ``FullPhaseSpaceDistanceMetric`` with ``BruteForce``.
+        ``AlignedMomentumDistanceMetric`` with ``BruteForce``.
 
     metadata
         Optional metadata to pass through the algorithm state without
@@ -335,7 +302,12 @@ def _local_flow_walk(
     direction
         Direction to walk the local flow. 'forward' walks along the velocity
         field, 'backward' walks against the velocity field, and 'both' walks in
-        both directions.  Default is 'forward'.
+        both directions.  Default is 'forward'. Under 'both', each half stops
+        where it would turn back toward ``start_idx`` (on its first step, a
+        step against its own direction; after that, a tracer nearer the start
+        than the current one), so it covers only its own side.
+    nan_policy
+        See :class:`~phasecurvefit.orderers.LocalFlowOrderer`.
 
     Returns
     -------
@@ -390,7 +362,7 @@ def _local_flow_walk(
     metadata = StateMetadata() if metadata is None else metadata
 
     if direction == "both":
-        kwargs = {
+        kwargs: _HalfWalkKwargs = {
             "start_idx": start_idx,
             "metric_scale": metric_scale,
             "max_dist": max_dist,
@@ -398,9 +370,18 @@ def _local_flow_walk(
             "n_max": n_max,
             "config": config,
             "metadata": metadata,
+            "nan_policy": nan_policy,
         }
-        result_forward = _local_flow_walk(xs, vs, **kwargs, direction="forward")
-        result_backward = _local_flow_walk(xs, vs, **kwargs, direction="backward")
+        # Each half stops where it would turn back toward the start, so it
+        # covers only its own side. Left to run out, each walk reaches its end
+        # and doubles back over the other's half: on a line 0..10 started at
+        # 5, the combined ordering came out [10 9 8 7 6 0 1 2 3 4 5].
+        result_forward = _local_flow_walk(
+            xs, vs, **kwargs, direction="forward", _stop_at_start=True
+        )
+        result_backward = _local_flow_walk(
+            xs, vs, **kwargs, direction="backward", _stop_at_start=True
+        )
         return combine_results(result_forward, result_backward)
 
     # ---------------------------------------------------------------
@@ -426,11 +407,19 @@ def _local_flow_walk(
     # Initialize terminate_indices as empty set if None
     terminate_indices = set() if terminate_indices is None else terminate_indices
 
+    if config.metric.uses_velocity:
+        vs = check_velocities(vs, nan_policy)
+
     # Store original velocities for the result and optionally negate velocities
     # for backward walk (internal use only).
     vs_original = vs
     if direction == "backward":
         vs = jtu.map(jnp.negative, vs)
+
+    # Where the walk began, and which way it set off (``vs`` is already negated
+    # for a backward walk), for ``_stop_at_start``.
+    start_x = jtu.map(lambda x: x[start_idx], xs)
+    start_v = jtu.map(lambda v: v[start_idx], vs)
 
     # Extract metric and strategy from config
     query_state = config.strategy.init(xs, metadata=metadata)
@@ -451,9 +440,9 @@ def _local_flow_walk(
     )
 
     # Pack the state tuple
-    state: State = (ordered_arr, unvisited, start_idx, 1, False, metadata)
+    state: State = (ordered_arr, unvisited, start_idx, 1, False, metadata)  # type: ignore[assignment]  # Python scalars; the loop carries them as arrays
 
-    def cond_fn(state: State, /) -> bool:
+    def cond_fn(state: State, /) -> Bool[Array, ""]:
         """Continue looping if there are remaining points and iterations left."""
         # Partially unpack state for info related to stopping
         _, _, cur_idx, step, stop, *_ = state
@@ -469,7 +458,7 @@ def _local_flow_walk(
             jnp.logical_and(step < n_max, jnp.logical_not(stop)), should_not_terminate
         )
 
-    # NOTE: body_fn stays un-jitted; when walk_local_flow is wrapped in jax.jit,
+    # NOTE: body_fn stays un-jitted; when the walk is wrapped in jax.jit,
     # equinox.internal.while_loop traces this body once per iteration, so a
     # local jit would be redundant. The bounded while_loop is scan-based and
     # more efficient.
@@ -478,48 +467,71 @@ def _local_flow_walk(
         # Unpack carry: path indices
         path, unvisited, cur_idx, step, _, metadata = state
 
-        # Get current xs and velocity (scalar dicts)
-        cur_x, cur_v = get_w_at(xs, vs, cur_idx)
-
-        # Query strategy for candidate neighbors and compute distance
-        query_result = config.strategy.query(
-            query_state, cur_x, cur_v, xs, vs, config.metric, metric_scale
+        # Query the strategy at the current point. With candidate indices
+        # (e.g. KDTree), every quantity below is computed over the candidates
+        # only, so a step costs O(k) rather than O(n).
+        query_result = config.strategy.query_at(
+            query_state, cur_idx, xs, vs, config.metric, metric_scale
         )
         ds = query_result.distances
         candidate_idxs = query_result.indices
-
-        if candidate_idxs is not None:
-            ds_candidates = jnp.full_like(ds, jnp.inf)
-            ds_candidates = ds_candidates.at[candidate_idxs].set(ds[candidate_idxs])
+        if candidate_idxs is None:
+            cand_unvisited, cand_xs = unvisited, xs
         else:
-            ds_candidates = ds
+            if ds.shape != candidate_idxs.shape:
+                msg = (
+                    "QueryResult.distances must be aligned with "
+                    f"QueryResult.indices; got shapes {ds.shape} and "
+                    f"{candidate_idxs.shape}."
+                )
+                raise ValueError(msg)
+            cand_unvisited = unvisited[candidate_idxs]
+            cand_xs = jtu.map(lambda x: x[candidate_idxs], xs)
 
-        # Mask visited points (where mask is 0) by setting inf
-        inf_mask = jnp.full_like(ds, jnp.inf) * max_dist
-        ds_masked = jnp.where(unvisited, ds_candidates, inf_mask)
+        # A candidate whose metric distance is not finite -- a missing (NaN)
+        # velocity under ``nan_policy="omit"``, at either end -- is scored by
+        # position alone. Left NaN, ``argmin`` would return the first NaN.
+        cur_x = jtu.map(lambda x: x[cur_idx], xs)
+        spatial_ds = vec_euclidean_distance(cur_x, cand_xs)
+        ds = jnp.where(jnp.isfinite(ds), ds, spatial_ds)
 
-        # Find nearest neighbor (within candidates if provided)
-        best_idx = jnp.argmin(ds_masked)
-        best_dist = jnp.min(ds_masked)
+        # Nearest unvisited candidate under the metric.
+        ds_masked = jnp.where(cand_unvisited, ds, jnp.inf)
+        best = jnp.argmin(ds_masked)
+        best_dist = ds_masked[best]
+        best_idx = best if candidate_idxs is None else candidate_idxs[best]
 
-        # Check termination BEFORE adding the point
-        # Stop if:
+        # Check termination BEFORE adding the point. Stop if:
         # 1. All unvisited points exceed max distance (min_dist > max_dist), OR
         # 2. No unvisited candidates remain (isinf best_dist), OR
         # 3. Selected point itself exceeds max spatial distance (forced to
         #    backtrack)
-        spatial_ds = vec_euclidean_distance(cur_x, xs)
-        spatial_ds_masked = jnp.where(unvisited, spatial_ds, inf_mask)
-        min_dist = jnp.min(spatial_ds_masked)
+        # For KDTree, (1) is computed over the candidates only. Whenever some
+        # candidate is unvisited this equals (1) over all points: the
+        # candidates are the nearest points in space, so the nearest unvisited
+        # point is among them. When every candidate is visited, min_dist is
+        # inf rather than the global value, but (2) stops the walk regardless.
+        min_dist = jnp.min(jnp.where(cand_unvisited, spatial_ds, jnp.inf))
         new_stop = jnp.logical_or(
             jnp.logical_or(min_dist > max_dist, jnp.isinf(best_dist)),
-            spatial_ds[best_idx] > max_dist,
+            spatial_ds[best] > max_dist,
         )
+        # One half of ``direction="both"`` also stops where it turns back.
+        # Always evaluated (a few scalar ops) and masked, rather than branched.
+        turned_back = _turned_back(
+            start_x,
+            start_v,
+            jtu.map(lambda x: x[best], cand_xs),
+            spatial_ds[best],
+            at_start=cur_idx == start_idx,
+        )
+        new_stop = jnp.logical_or(new_stop, _stop_at_start & turned_back)
 
-        # Conditional update: only add if not terminating
-        new_path = jnp.where(new_stop, path, path.at[step].set(best_idx))
-        new_unvisited = jnp.where(
-            new_stop, unvisited, unvisited.at[best_idx].set(False)
+        # Conditional update: only add if not terminating. Written as
+        # single-element updates so a step doesn't touch all n entries.
+        new_path = path.at[step].set(jnp.where(new_stop, path[step], best_idx))
+        new_unvisited = unvisited.at[best_idx].set(
+            jnp.logical_and(new_stop, unvisited[best_idx])
         )
         new_step = jnp.where(new_stop, step, step + 1)
         new_cur_idx = jnp.where(new_stop, cur_idx, best_idx)
@@ -527,7 +539,7 @@ def _local_flow_walk(
         return (new_path, new_unvisited, new_cur_idx, new_step, new_stop, metadata)
 
     # Use custom bounded_while_loop for efficient scan-based implementation that
-    # skips iterations once condition is met.  The parent walk_local_flow
+    # skips iterations once condition is met.  The parent walk
     # wrapper handles quaxification, so we don't quaxify here.
     final_state = bounded_while_loop(cond_fn, body_fn, state, max_steps=n_max)
 
@@ -542,8 +554,7 @@ def _local_flow_walk(
     # Velocity-awareness is a property of the metric, not of ``metric_scale``: a
     # zero scale makes a phase-space metric numerically position-only, but the
     # walk is still configured to follow the flow. Set here rather than in
-    # `LocalFlowOrderer.order` so direct callers -- including the deprecated
-    # `walk_local_flow` -- report it too.
+    # `LocalFlowOrderer.order` so direct callers report it too.
     return WalkLocalFlowResult(
         positions=dict(xs),
         velocities=dict(vs_original),
@@ -553,32 +564,7 @@ def _local_flow_walk(
     )
 
 
-def walk_local_flow(*args: object, **kwargs: object) -> WalkLocalFlowResult:
-    """Order tracers with the local-flow walk (deprecated; use `order`).
-
-    .. deprecated:: 0.3
-        ``walk_local_flow`` will be removed in v0.4. Use
-        ``pcf.order(positions, velocities)`` -- or
-        ``pcf.orderers.LocalFlowOrderer(...).order(...)`` for non-default walk
-        parameters -- which routes through the same implementation without a
-        warning.
-
-    Thin wrapper that emits a `DeprecationWarning` and forwards to the private
-    implementation (plain and Quantity dispatch), returning an unchanged
-    `WalkLocalFlowResult`.
-    """
-    warnings.warn(
-        "`walk_local_flow` is deprecated and will be removed in v0.4; use "
-        "`pcf.order(positions, velocities)` (or "
-        "`pcf.orderers.LocalFlowOrderer(...).order(...)` for non-default walk "
-        "parameters) instead.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    return _local_flow_walk(*args, **kwargs)
-
-
-def order_w(res: WalkLocalFlowResult, /) -> tuple[VectorComponents, VectorComponents]:
+def order_w(res: WalkLocalFlowResult, /) -> tuple[ArrayComponents, ArrayComponents]:
     """Get xs and vs in the ordered sequence from a WalkLocalFlowResult.
 
     Filters out unvisited indices (marked as -1) and returns only the visited
@@ -587,7 +573,7 @@ def order_w(res: WalkLocalFlowResult, /) -> tuple[VectorComponents, VectorCompon
     Parameters
     ----------
     res
-        The result from walk_local_flow.
+        The result from the local-flow walk.
 
     Returns
     -------
@@ -618,55 +604,13 @@ def order_w(res: WalkLocalFlowResult, /) -> tuple[VectorComponents, VectorCompon
 # ===================================================================
 
 
-DedupCarry: TypeAlias = tuple[  # noqa: UP040
-    Bool[Array, " n_obs"],  # seen_arr: tracking which indices have been seen
-    Int[Array, " n_obs"],  # out_arr: accumulating deduplicated indices
-    ISz0,  # count: current position in output array
-]
-
-
-def _dedup_step(carry: DedupCarry, idx: Array) -> tuple[DedupCarry, None]:
-    """Remove duplicate indices while preserving order (scan step function).
-
-    Used by {func}`combine_results` to deduplicate the concatenated
-    forward/backward walk results. Skips invalid indices (-1) and previously
-    seen indices, building an output array of unique valid indices in their
-    original order.
-
-    This is a scan step function designed to be called via {func}`jax.lax.scan`.
-    It maintains a running state of which indices have been seen and accumulates
-    unique indices into an output array.
-
-    The function handles edge cases:
-
-    - Invalid indices (-1) are skipped and never added to the output
-    - Repeated valid indices are only added on first occurrence
-    - Safe indexing prevents out-of-bounds access when idx=-1
-
-    """
-    seen_arr, out_arr, count = carry
-    # Use safe indexing: map -1 (skipped) to 0 to avoid out-of-bounds access
-    safe_idx = jnp.where(idx >= 0, idx, 0)
-    # Check if this index was already seen
-    prev_seen = seen_arr[safe_idx]
-    # Only count as new if idx is valid (>= 0) and hasn't been seen
-    is_new = jnp.logical_and(idx >= 0, jnp.logical_not(prev_seen))
-    # Mark idx as seen (only if idx is valid, else preserve previous state)
-    new_seen = seen_arr.at[safe_idx].set(jnp.where(idx >= 0, True, prev_seen))
-    # Add idx to output if new, otherwise preserve current output position
-    new_out = out_arr.at[count].set(jnp.where(is_new, idx, out_arr[count]))
-    # Increment count only if we added a new element
-    new_count = count + is_new.astype(count.dtype)
-    return (new_seen, new_out, new_count), None
-
-
 @plum.dispatch
 def combine_results(
     result_fwd: WalkLocalFlowResult, result_bwd: WalkLocalFlowResult, /
 ) -> WalkLocalFlowResult:
     r"""Combine forward and reverse flow walk results into a single result.
 
-    Takes the results from two separate walk_local_flow calls (one forward, one
+    Takes the results from two separate local-flow walks (one forward, one
     reverse) and combines them into a single coherent ordering. This is useful
     for tracing complete stellar streams that extend in both directions from a
     starting point.
@@ -747,15 +691,17 @@ def combine_results(
     # Full equality check using efficient tree operations
     # Use tuples to combine positions and velocities for one map/reduce pass
     # (tuples compile more efficiently than dicts)
+    # ``equal_nan``: a missing (NaN) velocity, allowed under
+    # ``nan_policy="omit"``, is still the same data in both walks.
     matches = jtu.map(
-        jnp.array_equal,
+        lambda a, b: jnp.array_equal(a, b, equal_nan=True),
         (result_fwd.positions, result_fwd.velocities),
         (result_bwd.positions, result_bwd.velocities),
     )
     all_match = jtu.reduce(jnp.logical_and, matches)
 
     # Error if they don't match
-    _ = eqx.error_if(
+    _ = value_error_if(
         all_match,
         jnp.logical_not(all_match),
         "result_fwd and result_bwd must have the same positions and velocities",
@@ -771,18 +717,19 @@ def combine_results(
     # Concatenate: backward_tail + start_idx + forward_tail
     combined_raw = jnp.concat([backward_tail, jnp.array([start_idx]), forward_tail])
 
-    # Deduplicate while preserving order (ignore -1 and repeats)
+    # Deduplicate while preserving order (ignore -1 and repeats): keep each
+    # index's first occurrence, then move the kept entries to the front.
     n_obs = len(result_fwd.indices)
-    seen = jnp.zeros(n_obs, dtype=bool)
-    dedup_init = jnp.full_like(combined_raw, -1)
-
-    (_, deduplicated, _), _ = jax.lax.scan(
-        _dedup_step, (seen, dedup_init, jnp.array(0, dtype=int)), combined_raw
+    pos = jnp.arange(combined_raw.size)
+    valid = combined_raw >= 0
+    first = (
+        jnp.full(n_obs, combined_raw.size)
+        .at[jnp.where(valid, combined_raw, n_obs)]
+        .min(pos, mode="drop")
     )
-
-    # Pad to original size with -1
-    indices = jnp.full(n_obs, -1, dtype=int)
-    indices = indices.at[:n_obs].set(deduplicated[:n_obs])
+    is_new = valid & (first[jnp.where(valid, combined_raw, 0)] == pos)
+    order = jnp.argsort(~is_new, stable=True)
+    indices = jnp.where(is_new[order], combined_raw[order], -1)[:n_obs].astype(int)
 
     # Combine gamma ranges: backward [-1, 0] + forward [0, 1] → [-1, 1]
     min_gamma_bwd, _ = result_bwd.gamma_range

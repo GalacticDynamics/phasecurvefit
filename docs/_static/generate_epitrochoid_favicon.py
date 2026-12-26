@@ -150,10 +150,19 @@ def main(
 
     # Train autoencoder
     print("Training autoencoder...")
-    key, model_key, train_key = jr.split(key, 3)
-    normalizer = pcf.nn.StandardScalerNormalizer(qs, ps)
-    model = pcf.nn.PathAutoencoder.make(normalizer, track_depth=4, key=model_key)
-    model, _, losses = pcf.nn.train_autoencoder(model, walkresult, key=train_key)
+    key, train_key = jr.split(key)
+    trainer = pcf.nn.TrackTrainer()
+    state = trainer.init(
+        train_key,
+        qs,
+        ps,
+        walkresult,
+        plan=pcf.nn.Plan(),
+        decoder=lambda k: pcf.nn.TrackNet(out_size=2, width_size=128, depth=4, key=k),
+    )
+    state, info = trainer.run(state, trainer.prepare(qs, ps, walkresult))
+    losses = info.loss
+    model = state.model
     print(f"Final training loss: {losses[-1]:.6f}")
 
     # Encode all points and get mean path

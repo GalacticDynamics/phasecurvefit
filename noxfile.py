@@ -6,16 +6,12 @@
 
 import argparse
 import os
-import shutil
-from pathlib import Path
 
 import nox
 from nox_uv import session
 
 nox.needs_version = ">=2024.3.2"
 nox.options.default_venv_backend = "uv"
-
-DIR = Path(__file__).parent.resolve()
 
 
 # =============================================================================
@@ -42,22 +38,30 @@ def all(s: nox.Session, /) -> None:
 def lint(s: nox.Session, /) -> None:
     """Run all linting checks."""
     s.notify("precommit")
-    s.notify("pylint")
+    s.notify("mypy")
 
 
 @session(uv_groups=["lint"], reuse_venv=True)
 def precommit(s: nox.Session, /) -> None:
     """Run the pre-commit hooks (via prek)."""
     # Not a real commit -- no-commit-to-branch would always fail here.
+    # graphify-update: this rebuilds the committed code graph, which is not
+    # byte-reproducible across platforms, so a run here would rewrite it.
     # Merge into any SKIP already set, rather than clobber it.
-    skip = ",".join(filter(None, [os.environ.get("SKIP"), "no-commit-to-branch"]))
+    skip = ",".join(
+        filter(None, [os.environ.get("SKIP"), "no-commit-to-branch,graphify-update"])
+    )
     s.run("prek", "run", "--all-files", *s.posargs, env={"SKIP": skip})
 
 
-@session(uv_groups=["lint"], reuse_venv=True)
-def pylint(s: nox.Session, /) -> None:
-    """Run PyLint."""
-    s.run("pylint", "src/phasecurvefit", *s.posargs)
+@session(uv_groups=["lint", "test"], reuse_venv=True)
+def mypy(s: nox.Session, /) -> None:
+    """Type-check `src/` and `tests/` (config in `[tool.mypy]`, pyproject.toml).
+
+    Needs the test group as well as lint: the tests import pytest, hypothesis
+    and unxt, which mypy must resolve.
+    """
+    s.run("mypy", *s.posargs)
 
 
 # =============================================================================
@@ -73,25 +77,7 @@ def test(s: nox.Session, /) -> None:
 @session(uv_groups=["test"], reuse_venv=True)
 def pytest(s: nox.Session, /) -> None:
     """Run pytest with common options."""
-    package_paths = [
-        "README.md",
-        "docs",
-        "src/",
-        "tests/",
-    ]
-    s.run("pytest", *package_paths, *s.posargs)
-
-
-@session(uv_groups=["test"], reuse_venv=True)
-def pytest_benchmark(s: nox.Session, /) -> None:
-    """Run benchmark tests with pytest-benchmark."""
-    s.run("pytest", "tests/benchmarks/", "--benchmark-only", "-v", *s.posargs)
-
-
-@session(uv_groups=["test"])
-def codspeed(s: nox.Session, /) -> None:
-    """Run CodSpeed benchmarks for CI."""
-    s.run("pytest", "tests/benchmarks/", "--codspeed", *s.posargs)
+    s.run("pytest", *s.posargs)  # paths: `testpaths` in pyproject.toml
 
 
 # =============================================================================
@@ -123,8 +109,6 @@ def docs(s: nox.Session, /) -> None:
         "-T",  # full tracebacks
         f"-b={args.builder}",
         f"-d={args.output_dir}/doctrees",
-        "-D",
-        "language=en",
         ".",
         f"{args.output_dir}/{args.builder}",
         *posargs,
@@ -133,24 +117,9 @@ def docs(s: nox.Session, /) -> None:
     if args.serve:
         s.run("sphinx-autobuild", *shared_args)
     else:
-        s.run("sphinx-build", "--keep-going", *shared_args)
+        # -W: fail on warnings (reported in full, thanks to --keep-going)
+        s.run("sphinx-build", "-W", "--keep-going", *shared_args)
 
-
-# =============================================================================
-# Packaging
-
-
-@session(uv_groups=["dev"])
-def build(s: nox.Session, /) -> None:
-    """Build an SDist and wheel."""
-    build_path = DIR.joinpath("build")
-    if build_path.exists():
-        shutil.rmtree(build_path)
-
-    s.run("python", "-m", "build")
-
-
-# =============================================================================
 
 if __name__ == "__main__":
     nox.main()

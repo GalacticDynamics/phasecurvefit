@@ -1,0 +1,280 @@
+---
+file_format: mystnb
+kernelspec:
+  name: python3
+  display_name: Python 3
+  language: python
+---
+
+# Fill gaps and fit a track with the autoencoder
+
+This guide shows how to give every sample a value of $\gamma$, including samples an
+orderer left out, and fit a smooth mean track through them.
+[](../explanation/autoencoder.md) explains how the network is trained.
+
+## In one call
+
+{func}`~phasecurvefit.fit_track` runs the default pipeline, builds an autoencoder,
+and trains it:
+
+```{code-cell} python
+import jax
+import jax.numpy as jnp
+
+import phasecurvefit as pcf
+
+pos = {"x": jnp.linspace(0, 5, 50), "y": jnp.sin(jnp.linspace(0, jnp.pi, 50))}
+vel = {"x": jnp.ones(50), "y": jnp.cos(jnp.linspace(0, jnp.pi, 50))}
+
+ordering, result, losses = pcf.fit_track(pos, vel, key=jax.random.key(0))
+```
+
+`ordering` is the default pipeline's result, `result` the trained
+{class}`~phasecurvefit.nn.AutoencoderResult`, and `losses` the training loss per
+epoch.
+
+By default `fit_track` leaves out of the ordering the samples its outlier mixture
+calls background, so the track does not bend out to interlopers at its ends
+([](../explanation/autoencoder.md) explains how). Left-out samples have `-1` in
+`ordering.indices`. The fitted `result.indices` lists the members (probability at or
+above the threshold) in order of $\gamma$, padded with `-1` to one entry per sample.
+Pass `outlier_mixture=None` to keep every sample in the ordering:
+
+```{code-cell} python
+ordering, result, losses = pcf.fit_track(
+    pos, vel, key=jax.random.key(0), outlier_mixture=None
+)
+```
+
+## Step by step
+
+Build the pieces yourself to use a different orderer or another decoder. A
+{class}`~phasecurvefit.nn.TrackTrainer` holds the loss weights, and a
+{class}`~phasecurvefit.nn.Plan` holds the number of epochs of each phase. The trainer
+accepts any orderer's result. `init` builds the autoencoder, `prepare` packs the data,
+`run` trains, and `result` reads the fit:
+
+```{code-cell} python
+ordering = pcf.order(pos, vel)
+
+trainer = pcf.nn.TrackTrainer()
+plan = pcf.nn.Plan()  # 800 encoder, 100 decoder and 200 joint epochs
+state = trainer.init(jax.random.key(0), pos, vel, ordering, plan=plan)
+data = trainer.prepare(pos, vel, ordering)
+state, info = trainer.run(state, data)
+result = trainer.result(state, pos, vel, ordering)
+losses = info.loss
+```
+
+`state.model` is the trained {class}`~phasecurvefit.nn.PathAutoencoder`. The state
+remembers how many epochs each phase has run, so you can call `run` again with
+`num_epochs={"joint": 100}` to train the joint phase for longer.
+
+## Read the result
+
+`result.gamma` holds $\gamma$ for every sample, and `result.membership_prob` the
+encoder's membership probability. Calling the result with values of $\gamma$
+evaluates the track. Draw it over `result.track_range`, which stops where the
+samples thin out at each end:
+
+```{code-cell} python
+import matplotlib.pyplot as plt
+
+track = result(jnp.linspace(*result.track_range, 200))
+
+fig, ax = plt.subplots(figsize=(6, 3))
+im = ax.scatter(pos["x"], pos["y"], c=result.gamma, s=15)
+ax.plot(track["x"], track["y"], c="k", lw=1, label="track")
+fig.colorbar(im, ax=ax, label=r"$\gamma$")
+ax.legend();
+```
+
+Training runs in three phases with different objectives, so compare `losses` only
+within a phase. The
+[stream autoencoder tutorial](../tutorials/stream_autoencoder.md) shows how to
+read the loss curve and check the final model.
+
+## Change the training settings
+
+The {class}`~phasecurvefit.nn.Plan` sets the epochs of each phase, and the
+{class}`~phasecurvefit.nn.TrackTrainer` sets the loss weights:
+
+```{code-cell} python
+plan = pcf.nn.Plan(
+    encoder=800,  # encoder only
+    decoder=100,  # decoder only
+    joint=200,  # both networks together
+)
+trainer = pcf.nn.TrackTrainer(
+    batch_size=100,
+    lambda_prob=1.0,  # membership loss weight
+    lambda_q=1.0,  # spatial reconstruction loss weight
+    lambda_p=(0.1, 0.5),  # velocity alignment weight, ramped over phase 3
+)
+state = trainer.init(jax.random.key(0), pos, vel, ordering, plan=plan)
+state, info = trainer.run(state, trainer.prepare(pos, vel, ordering))
+result = trainer.result(state, pos, vel, ordering)
+```
+
+`fit_track` takes the same two objects as `trainer=` and `plan=`.
+
+- `lambda_p` is the `(start, stop)` of the velocity-alignment ramp in the joint
+  phase. Larger values weight the velocity term more. On the mock stream of the
+  [migration guide](../reference/migration/v0.4-to-v0.5.md), the ramps `(0.3, 1.5)`
+  and `(1.0, 5.0)` also moved the track away from the samples. The defaults are `(0.1, 0.5)`.
+- `Plan.encoder` defaults to 800. A few hundred gives a quicker, rougher fit.
+- `batch_size`: larger batches are more stable but use more memory.
+
+[](../reference/options.md) lists every setting with its default.
+
+### Train on an image or a wide curve
+
+When the samples spread wide across the track, as the pixels of an image do, freeze
+the encoder in the joint phase and use large batches ([](../explanation/density-fields.md)
+explains why):
+
+```{code-cell} python
+trainer = pcf.nn.TrackTrainer(freeze_encoder=True, batch_size=1000)
+```
+
+If the image is a mask, such as a segmentation map, also pass `track_ends="mask"` when
+you read the result, so the track ends where the curve inside the mask ends, rather
+than partway into the mask's rounded ends. `trainer.result` and `fit_track` both take
+it:
+
+```python
+result = trainer.result(state, pos, vel, ordering, track_ends="mask")
+```
+
+## Track the velocity as well
+
+The default decoder returns a position for each $\gamma$. A phase-space decoder returns
+a velocity too, so `result.phase_space` gives the track in position and velocity, and
+`result.misalignment` gives the angle between the track's velocity and its tangent.
+The position-only decoder stays the default, and code that does not ask for a
+phase-space decoder runs as before. For a worked example, see the
+[phase-space track tutorial](../tutorials/phase_space_track.md).
+
+A {class}`~phasecurvefit.nn.PhaseSpaceTrackNet` joins two track networks, one for the
+position and one for the velocity, and takes an optional coupling that ties the
+velocity direction to the tangent of the position track. This example uses the
+{class}`~phasecurvefit.nn.LearnedTangentCoupling`. It trains for a few epochs only, so
+the fitted strength has not moved far from its starting value:
+
+```{code-cell} python
+def make_decoder(key):
+    kq, kv, kc = jax.random.split(key, 3)
+    return pcf.nn.PhaseSpaceTrackNet(
+        q=pcf.nn.TrackNet(out_size=2, key=kq),
+        v=pcf.nn.TrackNet(out_size=2, key=kv),
+        coupling=pcf.nn.LearnedTangentCoupling(key=kc),
+    )
+
+
+trainer = pcf.nn.TrackTrainer(
+    lambda_q=100.0,  # see the note on weights below
+    lambda_v=100.0,
+)
+plan = pcf.nn.Plan(encoder=100, decoder=50, joint=100)
+state = trainer.init(
+    jax.random.key(1), pos, vel, ordering, plan=plan, decoder=make_decoder
+)
+state, info = trainer.run(state, trainer.prepare(pos, vel, ordering))
+result = trainer.result(state, pos, vel, ordering)
+
+gamma = jnp.linspace(*result.track_range, 5)
+track_pos, track_vel = result.phase_space(gamma)
+theta = result.misalignment(gamma)  # radians, in [0, pi]
+kappa = result.coupling_kappa(gamma)  # fitted strength along the track
+```
+
+`decoder=` takes the decoder itself or, as here, a function from a key to a decoder,
+which gives fresh weights for each key.
+
+`track_pos` and `track_vel` are dicts of components in physical units, with the keys of
+the data you trained on. `track_pos` equals `result(gamma)`.
+
+The velocity components must be Cartesian, and all the position components must share
+one unit. They must follow the position components in
+order, so the first velocity component is the rate of change of the first position
+component. When the velocity keys are the position keys, or the position keys with a
+leading `v`, in a different order, training and `result.misalignment` raise an error.
+The coupling works for two or three components.
+
+### Choose a coupling
+
+| Coupling | Build it with | Pick it when |
+|---|---|---|
+| none | `PhaseSpaceTrackNet(q, v)` | you want the velocity track and no assumption about how it relates to the position track |
+| fixed | `coupling=SoftTangentCoupling(kappa)` | the velocity should follow the track about equally everywhere, and you know how closely |
+| learned | `coupling=LearnedTangentCoupling(key=key)` | you want to see where along the track the velocity follows the track and where it does not |
+
+Without a coupling, `result.coupling_kappa` raises, and `result.misalignment` still
+works. An autoencoder with an `EncoderExternalDecoder` decodes a velocity with
+`decode_phase_space`, and a `RunningMeanDecoder` has `phase_space`. Neither has a
+coupling or a `misalignment`.
+[](../explanation/autoencoder.md) explains the three couplings.
+
+### Set the loss weights
+
+In a phase-space fit the phase 3 loss is `lambda_q * L_q + lambda_v * L_v +
+ramp * L_couple`, plus the membership term. The position term is `lambda_q * L_q`
+(with `membership=`, it is the mixture likelihood and `lambda_q` does not apply).
+`lambda_p` and the tangent term it weights are not used, and
+`MixtureMembershipConfig.lambda_velocity` does not switch the velocity and coupling
+terms on or off. `lambda_v` is the weight of the velocity
+error, and it is ignored by position-only decoders.
+
+The coupling term is a log prior, in nats. `lambda_q` and `lambda_v` weight mean squared
+errors in normalized coordinates, so the three terms share a scale only if you set the
+two weights as inverse variances, `lambda_q = lambda_v = 1 / (2 sigma**2)`, with
+`sigma` the expected scatter of the samples about the track in normalized units. A
+`sigma` of 0.07 gives about 100, the value used above and in the validation tests. With
+the default weight of 1 the coupling can outweigh the data. A fixed coupling then bends
+the position track to hide a real misalignment, and a learned strength rises
+everywhere. `TrackTrainer.init` warns when a decoder has a coupling and both weights
+are left at 1. A planned fitted velocity dispersion $\sigma_v(\gamma)$ will set the
+velocity weight automatically.
+
+The learned strength also needs a long phase 3 to show contrast along the track. The
+validation stream has a stretch where the velocity is tilted off the track. There the
+strength stayed near its starting value, `kappa_init` (10 by default), and over the
+aligned stretches it rose. The ratio of the mean strength off the tilted stretch to the
+mean strength on it was close to 1 after 300 epochs with a batch size of 100, and
+above 10 after 1000 epochs (about 84 with a batch size of 32; the integration test
+checks it is above 10). A few epochs, as in the example above, leave the strength
+within a factor of two of its starting value everywhere.
+
+### Weight by the velocity errors
+
+If you know each tracer's velocity error, pass it as `velocity_errors`, a dict with the
+velocity keys holding the 1σ error of each tracer in the units of the velocities (for
+Quantities, any unit that converts to them). `lambda_v` stands for an intrinsic
+velocity width, $\sigma_v^2 = 1 / (2 \lambda_v)$, and the errors add to it in
+quadrature: each squared velocity residual is divided by $1 + 2 \lambda_v e^2$, with
+$e$ in normalized units. So a zero error changes nothing, and a poorly measured
+velocity pulls less on the velocity track, with or without `membership=`. They combine
+with `position_errors`. `pcf.order` takes `velocity_errors` too and puts them on its
+result, so {meth}`~phasecurvefit.nn.TrackTrainer.prepare` finds them there, or you
+can pass them to `prepare` yourself. A decoder without a velocity raises an error if
+given them.
+
+```{code-cell} python
+vel_err = {k: jnp.full_like(v, 0.1) for k, v in vel.items()}
+ordering_err = pcf.order(pos, vel, velocity_errors=vel_err)
+state_err = trainer.init(
+    jax.random.key(1), pos, vel, ordering_err, plan=plan, decoder=make_decoder
+)
+state_err, _ = trainer.run(state_err, trainer.prepare(pos, vel, ordering_err))
+result_err = trainer.result(state_err, pos, vel, ordering_err)
+```
+
+## Use a faster, training-free track
+
+If speed matters more than accuracy, for example inside a likelihood evaluated at
+every step of an MCMC, a {class}`~phasecurvefit.nn.RunningMeanDecoder` can replace
+the trained decoder. The
+[stream running-mean tutorial](../tutorials/stream_runningmean.md) shows how, and
+when it is accurate enough.
+
+To reject interlopers while training, see [](outliers.md).

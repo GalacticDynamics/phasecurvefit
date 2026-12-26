@@ -9,63 +9,39 @@ class TestAutoencoderTrainingBenchmarks:
     """Benchmarks for autoencoder training."""
 
     def test_full_autoencoder_training_simple(
-        self, benchmark, simple_autoencoder, simple_wlf_result, rng_key
+        self, benchmark, train_track, simple_wlf_result, rng_key
     ):
         """Benchmark full autoencoder training on 50-point stream.
 
         Trains both ordering net (encoder) and track net (decoder).
         """
-        config = pcf.nn.TrainingConfig(
-            n_epochs_encoder=10, n_epochs_both=10, show_pbar=False
-        )
-        result, _, losses = benchmark(
-            pcf.nn.train_autoencoder,
-            simple_autoencoder,
-            simple_wlf_result,
-            config=config,
-            key=rng_key,
-        )
+        plan = pcf.nn.Plan(encoder=10, joint=10)
+        result, losses = benchmark(train_track, simple_wlf_result, plan, rng_key)
 
         assert result is not None
-        # Losses from: encoder (10) + decoder (100 default) + both (10) = 120
+        # Expect 120 loss entries for this training configuration.
         assert len(losses) == 120
 
     def test_full_autoencoder_training_medium(
-        self, benchmark, medium_autoencoder, medium_wlf_result, rng_key
+        self, benchmark, train_track, medium_wlf_result, rng_key
     ):
         """Benchmark full autoencoder training on 100-point stream."""
-        config = pcf.nn.TrainingConfig(
-            n_epochs_encoder=20, n_epochs_both=20, show_pbar=False
-        )
-        result, _, losses = benchmark(
-            pcf.nn.train_autoencoder,
-            medium_autoencoder,
-            medium_wlf_result,
-            config=config,
-            key=rng_key,
-        )
+        plan = pcf.nn.Plan(encoder=20, decoder=100, joint=20)
+        result, losses = benchmark(train_track, medium_wlf_result, plan, rng_key)
 
         assert result is not None
-        # Losses from: encoder (20) + decoder (100 default) + both (20) = 140
+        # Losses from: encoder (20) + decoder (100) + both (20) = 140
         assert len(losses) == 140
 
     def test_full_autoencoder_training_high_epochs(
-        self, benchmark, simple_autoencoder, simple_wlf_result, rng_key
+        self, benchmark, train_track, simple_wlf_result, rng_key
     ):
         """Benchmark full autoencoder training with many epochs."""
-        config = pcf.nn.TrainingConfig(
-            n_epochs_encoder=50, n_epochs_both=50, show_pbar=False
-        )
-        result, _, losses = benchmark(
-            pcf.nn.train_autoencoder,
-            simple_autoencoder,
-            simple_wlf_result,
-            config=config,
-            key=rng_key,
-        )
+        plan = pcf.nn.Plan(encoder=50, joint=50)
+        result, losses = benchmark(train_track, simple_wlf_result, plan, rng_key)
 
         assert result is not None
-        # Losses from: encoder (50) + decoder (100 default) + both (50) = 200
+        # Expected losses: encoder (50) + decoder (100, default) + both (50) = 200
         assert len(losses) == 200
 
     def test_encoder_only_training_simple(
@@ -97,7 +73,7 @@ class TestAutoencoderTrainingBenchmarks:
         )
 
         # Concatenate into feature vectors
-        x_feat = jnp.concatenate([ordered_pos_norm, ordered_vel_norm], axis=1)
+        x_feat = jnp.concat([ordered_pos_norm, ordered_vel_norm], axis=1)
 
         result, _, losses = benchmark(
             pcf.nn.train_ordering_net,
@@ -112,24 +88,16 @@ class TestAutoencoderTrainingBenchmarks:
         assert losses is not None
 
     def test_decoder_training_simple(
-        self, benchmark, simple_autoencoder, simple_wlf_result, rng_key
+        self, benchmark, train_track, simple_wlf_result, rng_key
     ):
         """Benchmark decoder (TrackNet) training.
 
         The decoder is trained as part of the full training pipeline.
         """
-        config = pcf.nn.TrainingConfig(
-            n_epochs_encoder=5, n_epochs_both=5, show_pbar=False
-        )
+        plan = pcf.nn.Plan(encoder=5, joint=5)
 
         # Train full autoencoder to get decoder training
-        result, _, losses = benchmark(
-            pcf.nn.train_autoencoder,
-            simple_autoencoder,
-            simple_wlf_result,
-            config=config,
-            key=rng_key,
-        )
+        result, losses = benchmark(train_track, simple_wlf_result, plan, rng_key)
 
         # Verify training completed successfully
         assert result is not None
@@ -138,5 +106,5 @@ class TestAutoencoderTrainingBenchmarks:
         model = result.model
         if isinstance(model, pcf.nn.PathAutoencoder):
             assert getattr(model, "decoder", None) is not None
-        # encoder (5) + decoder (100 default) + both (5) = 110 total loss values
+        # encoder (5) + decoder (default epochs) + both (5) = 110 total loss values
         assert len(losses) == 110

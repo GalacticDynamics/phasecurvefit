@@ -9,6 +9,35 @@ import pytest
 import phasecurvefit as pcf
 
 
+def _ordering_config(n_epochs, batch_size=16):
+    return pcf.nn.OrderingTrainingConfig(
+        n_epochs=n_epochs, batch_size=batch_size, show_pbar=False
+    )
+
+
+def _train(model, all_ws, indices, config, /, *, chord=None, key):
+    """Train the encoder, then refit the running-mean decoder to it.
+
+    The recipe of the `RunningMeanDecoder` docstring: `train_ordering_net` on
+    the encoder, then ``decoder.update`` with the trained encoder.
+    """
+    encoder, _, losses = pcf.nn.train_ordering_net(
+        model.encoder, all_ws, indices, config, chord=chord, key=key
+    )
+    model = eqx.tree_at(lambda m: m.encoder, model, encoder)
+    model = eqx.tree_at(lambda m: m.decoder, model, model.decoder.update(model, all_ws))
+    return model, losses
+
+
+def _train_on(model, ordering, config, /, *, key):
+    """`_train` on an `OrderingResult`."""
+    qs, ps = model.normalizer.transform(ordering.positions, ordering.velocities)
+    all_ws = jnp.concat([qs, ps], axis=1)
+    return _train(
+        model, all_ws, ordering.indices, config, chord=ordering.chord, key=key
+    )
+
+
 class TestEncoderExternalDecoder:
     """Tests for EncoderExternalDecoder class."""
 
@@ -170,6 +199,7 @@ class TestRunningMeanDecoder:
         )
 
         # Test single gamma value within the decoder's valid range
+        assert decoder.gamma_train is not None
         gamma = jnp.mean(decoder.gamma_train)
         result = decoder(gamma)
 
@@ -186,6 +216,7 @@ class TestRunningMeanDecoder:
         )
 
         # Test multiple gamma values within the decoder's valid range
+        assert decoder.gamma_train is not None
         gamma_min = jnp.min(decoder.gamma_train)
         gamma_max = jnp.max(decoder.gamma_train)
         gammas = jnp.linspace(gamma_min, gamma_max, 3)
@@ -205,6 +236,7 @@ class TestRunningMeanDecoder:
 
         # JIT the vmapped decoder instead of the decoder itself
         jitted_decoder = jax.jit(jax.vmap(decoder))
+        assert decoder.gamma_train is not None
         gamma_min = jnp.min(decoder.gamma_train)
         gamma_max = jnp.max(decoder.gamma_train)
         gammas = jnp.linspace(gamma_min, gamma_max, 3)
@@ -229,6 +261,7 @@ class TestRunningMeanDecoder:
             window_size=0.1,
         )
 
+        assert decoder.gamma_train is not None
         gamma = jnp.mean(decoder.gamma_train)
         result = decoder(gamma)
 
@@ -254,6 +287,7 @@ class TestRunningMeanDecoder:
         )
 
         # Use a gamma value within both decoders' valid ranges
+        assert decoder_small.gamma_train is not None
         gamma = jnp.mean(decoder_small.gamma_train)
 
         # Both should produce valid outputs
@@ -265,7 +299,7 @@ class TestRunningMeanDecoder:
 
 
 class TestTrainEncoderExternalDecoder:
-    """Tests for train_autoencoder function."""
+    """Tests for training the encoder and refitting the running-mean decoder."""
 
     @pytest.fixture
     def sample_data(self):
@@ -298,26 +332,24 @@ class TestTrainEncoderExternalDecoder:
         )
         ws_norm = jnp.concat([qs_norm, ps_norm], axis=1)
 
-        config = pcf.nn.OrderingTrainingConfig(
-            n_epochs=5, batch_size=16, show_pbar=False
+        config = _ordering_config(5)
+
+        trained, losses = _train(
+            model, ws_norm, sample_data["ordering"], config, key=jr.key(1)
         )
 
-        result, opt_state, losses = pcf.nn.train_autoencoder(
-            model, ws_norm, sample_data["ordering"], config=config, key=jr.key(1)
-        )
-
-        assert isinstance(result, pcf.nn.AutoencoderResult)
-        assert isinstance(result.model, pcf.nn.EncoderExternalDecoder)
+        assert isinstance(trained, pcf.nn.EncoderExternalDecoder)
         assert losses.shape == (5,)
         assert jnp.all(jnp.isfinite(losses))
 
+    @pytest.mark.trains_everywhere
     def test_train_with_walk_result(self, sample_data):
         """Test training with WalkLocalFlowResult input."""
         # Create a walk result
         positions = sample_data["positions"]
         velocities = sample_data["velocities"]
 
-        result = pcf.order(positions, velocities)
+        result = pcf.order(positions, velocities, pcf.orderers.LocalFlowOrderer())
 
         # Create model
         normalizer = pcf.nn.StandardScalerNormalizer(positions, velocities)
@@ -330,15 +362,10 @@ class TestTrainEncoderExternalDecoder:
         )
 
         # Train
-        config = pcf.nn.OrderingTrainingConfig(
-            n_epochs=5, batch_size=16, show_pbar=False
-        )
-        result, opt_state, losses = pcf.nn.train_autoencoder(
-            model, result, config=config, key=jr.key(1)
-        )
+        config = _ordering_config(5)
+        trained, losses = _train_on(model, result, config, key=jr.key(1))
 
-        assert isinstance(result, pcf.nn.AutoencoderResult)
-        assert isinstance(result.model, pcf.nn.EncoderExternalDecoder)
+        assert isinstance(trained, pcf.nn.EncoderExternalDecoder)
         assert losses.shape == (5,)
 
     def test_training_reduces_loss(self, model, sample_data):
@@ -348,12 +375,10 @@ class TestTrainEncoderExternalDecoder:
         )
         ws_norm = jnp.concat([qs_norm, ps_norm], axis=1)
 
-        config = pcf.nn.OrderingTrainingConfig(
-            n_epochs=20, batch_size=16, show_pbar=False
-        )
+        config = _ordering_config(20)
 
-        _, _, losses = pcf.nn.train_autoencoder(
-            model, ws_norm, sample_data["ordering"], config=config, key=jr.key(1)
+        _, losses = _train(
+            model, ws_norm, sample_data["ordering"], config, key=jr.key(1)
         )
 
         # Loss should generally decrease
@@ -366,16 +391,14 @@ class TestTrainEncoderExternalDecoder:
         )
         ws_norm = jnp.concat([qs_norm, ps_norm], axis=1)
 
-        config = pcf.nn.OrderingTrainingConfig(
-            n_epochs=10, batch_size=16, show_pbar=False
-        )
+        config = _ordering_config(10)
 
-        trained_model, _, _ = pcf.nn.train_autoencoder(
-            model, ws_norm, sample_data["ordering"], config=config, key=jr.key(1)
+        trained_model, _ = _train(
+            model, ws_norm, sample_data["ordering"], config, key=jr.key(1)
         )
 
         # Predict gamma for training data using the trained model
-        gamma, prob = trained_model.model.encode(
+        gamma, prob = trained_model.encode(
             sample_data["positions"], sample_data["velocities"]
         )
 
@@ -423,22 +446,18 @@ class TestIntegration:
         )
 
         # Train
-        config = pcf.nn.OrderingTrainingConfig(
-            n_epochs=10, batch_size=20, show_pbar=False
-        )
-        result, _, losses = pcf.nn.train_autoencoder(
-            model, result, config=config, key=jr.key(1)
-        )
+        config = _ordering_config(10, batch_size=20)
+        trained, losses = _train_on(model, result, config, key=jr.key(1))
 
         # Check training worked
         assert jnp.all(jnp.isfinite(losses))
         assert losses[-1] < losses[0]
 
         # Predict for all points
-        gamma, prob = result.model.encode(positions, velocities)
+        gamma, prob = trained.encode(positions, velocities)
 
         # Decode back to positions
-        reconstructed = jax.vmap(result.model.decode)(gamma)
+        reconstructed = jax.vmap(trained.decode)(gamma)
 
         # Check outputs
         assert gamma.shape == (N,)
@@ -474,15 +493,11 @@ class TestIntegration:
         )
 
         # Train
-        config = pcf.nn.OrderingTrainingConfig(
-            n_epochs=10, batch_size=16, show_pbar=False
-        )
-        result, _, _ = pcf.nn.train_autoencoder(
-            simple_model, result, config=config, key=jr.key(1)
-        )
+        config = _ordering_config(10)
+        trained, _ = _train_on(simple_model, result, config, key=jr.key(1))
 
         # Get predictions
-        gamma_simple, prob_simple = result.model.encode(positions, velocities)
+        gamma_simple, prob_simple = trained.encode(positions, velocities)
 
         # Both should produce valid outputs
         assert jnp.all((gamma_simple >= -1) & (gamma_simple <= 1))
@@ -549,3 +564,19 @@ class TestRunningMeanDecoderEmptyWindow:
             empty_window="nearest",
         )
         assert jnp.all(jnp.isnan(decoder(jnp.array(0.5))))
+
+
+def test_gamma_bound_has_a_few_ulps_of_slack():
+    """A gamma one rounding step past the training range is accepted."""
+    gamma = jnp.linspace(0.0, 1.0, 11)
+    q = jnp.stack([gamma, gamma**2], axis=1)
+    dec = pcf.nn.RunningMeanDecoder(
+        window_size=0.3,
+        gamma_train=gamma,
+        positions_train=q,
+        member_train=jnp.ones(11, dtype=bool),
+    )
+    edge = jnp.nextafter(jnp.float32(1.0), jnp.float32(2.0))
+    assert jnp.all(jnp.isfinite(dec(edge)))
+    with pytest.raises(Exception, match="above maximum"):
+        dec(jnp.float32(1.01))

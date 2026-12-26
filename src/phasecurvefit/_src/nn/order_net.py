@@ -5,38 +5,37 @@ __all__: tuple[str, ...] = (
     "OrderingNet",
     # Training functions
     "train_ordering_net",
-    "make_step",
-    "OrderingNetTrainer",
     "OrderingTrainingConfig",
     # Loss functions
     "encoder_loss",
-    "compute_loss",
 )
 
-import functools as ft
-from dataclasses import KW_ONLY, dataclass
-from typing import Any, ClassVar, cast
+from dataclasses import dataclass
+from typing import Any, ClassVar
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
 import optax
-from jaxtyping import Array, Bool, Float, Int, PRNGKeyArray
+import plum
+from jaxtyping import Array, ArrayLike, Bool, Float, Int, PRNGKeyArray
 
 from jaxmore.nn import masked_mean
 
-from .trainer import AbstractEqxScanTrainer, EqxTrainCarry
+from .trainer import EqxScanTrainer, EqxTrainCarry, PhaseConfig, eqx_step
+from phasecurvefit._src._repr import ReprMixin
+from phasecurvefit._src.checks import check_weights, value_error_if
 from phasecurvefit._src.custom_types import FSz0, FSzN
 
 
-class OrderingNet(eqx.Module):
+class OrderingNet(ReprMixin, eqx.Module):
     r"""Interpolation network:$(x, v) \;\mapsto\; (\gamma, p),$.
 
     This network takes N-D phase-space coordinates and outputs:
 
-    - $\gamma \in [0, 1]$: The ordering parameter along the stream
-    - $p \in [0, 1]$: The membership probability (1 = likely stream member)
+    - $\gamma \in [0, 1]$: The ordering parameter along the track
+    - $p \in [0, 1]$: The membership probability (1 = likely track member)
 
     The architecture follows Appendix B.3 of Nibauer et al. (2022).
 
@@ -111,7 +110,7 @@ class OrderingNet(eqx.Module):
         self.gamma_head = eqx.nn.Linear(width_size, 1, key=keys[1])
         self.prob_head = eqx.nn.Linear(width_size, 1, key=keys[2])
 
-    @ft.partial(eqx.filter_jit)
+    @eqx.filter_jit
     def __call__(
         self, ws: Float[Array, " {self.n_dims}"], /, key: PRNGKeyArray | None = None
     ) -> tuple[FSz0, FSz0]:
@@ -159,17 +158,18 @@ def encoder_loss(
     mask: Bool[Array, " N"],
     *,
     lambda_prob: float = 1.0,
+    weights: FSzN | None = None,
 ) -> FSz0:
     r"""Compute loss for interpolation network training.
 
     Parameters
     ----------
     gamma_true : Array, shape (N,)
-        True $\gamma$ values for ordered stream tracers.
+        True $\gamma$ values for ordered tracers.
     gamma_pred : Array, shape (N,)
         Predicted $\gamma$ values from the interpolation network.
     prob_pred_ordered : Array, shape (N,)
-        Predicted membership probabilities for ordered stream tracers.
+        Predicted membership probabilities for ordered tracers.
         Should be pushed toward 1.
     prob_pred_random : Array, shape (M,)
         Predicted membership probabilities for random phase-space samples.
@@ -179,6 +179,13 @@ def encoder_loss(
         Only masked positions contribute to the loss.
     lambda_prob : float, optional
         Weight for probability penalties. Default: 1.0.
+    weights : Array, shape (N,), optional
+        Per-tracer weights on the $\gamma$ term, normalized to mean 1 over the
+        training set. ``None`` (default) weighs every tracer equally. The
+        membership terms are not weighted: a weight says how much a tracer
+        counts in the track, not how sure we are that it belongs, and a
+        weighted membership term would let faint tracers (the tails of a
+        density field) fall below the membership threshold and drop out.
 
     Returns
     -------
@@ -186,8 +193,9 @@ def encoder_loss(
         Scalar loss value.
 
     """
+    w = 1.0 if weights is None else weights
     # Compute per-element losses
-    gamma_sq_error = jnp.square(gamma_true - gamma_pred)
+    gamma_sq_error = w * jnp.square(gamma_true - gamma_pred)
     prob_ordered_sq_error = jnp.square(1.0 - prob_pred_ordered)
     prob_random_sq_error = jnp.square(prob_pred_random)
 
@@ -199,34 +207,35 @@ def encoder_loss(
     return gamma_loss + lambda_prob * (prob_ordered_penalty + prob_random_penalty)
 
 
-@eqx.filter_value_and_grad
 def compute_loss(
     model: OrderingNet,
     ws: Float[Array, " B TwoF"],
     gamma: Float[Array, " B"],
+    weights: FSzN,
     rand_ws: Float[Array, "B TwoF"],
     mask: Bool[Array, " B"],
+    /,
     lambda_prob: float = 1.0,
     *,
     key: PRNGKeyArray | None = None,
 ) -> FSz0:
-    r"""Compute interpolation network loss with gradients.
+    r"""Compute interpolation network loss.
 
-    This function is decorated with ``@eqx.filter_value_and_grad`` to compute
-    both the loss value and gradients with respect to the model parameters in
-    a single pass. This is the recommended pattern for low-overhead training
-    loops in Equinox.
+    The arguments are in the order `OrderingNetTrainer` passes its batch: the
+    data columns, then the mask.
 
     Parameters
     ----------
     model : OrderingNet
         The interpolation network being trained.
     ws : Array, shape (B, 2*n_dims)
-        Batch of ordered phase-space coordinates from stream tracers.
+        Batch of ordered phase-space coordinates from tracers.
     gamma : Array, shape (B,)
-        Target $\gamma$ values for the ordered stream tracers.
+        Target $\gamma$ values for the ordered tracers.
+    weights : Array, shape (B,)
+        Per-tracer weights; see `encoder_loss`.
     rand_ws : Array, shape (B, 2*n_dims)
-        Batch of random phase-space samples (not on stream).
+        Batch of random phase-space samples (not on the track).
     mask : Array, shape (B,)
         Binary mask where True = real data, False = padding.
         Only masked positions contribute to the loss.
@@ -240,12 +249,6 @@ def compute_loss(
     loss : Array
         Scalar loss value.
 
-    Notes
-    -----
-    Due to the ``@eqx.filter_value_and_grad`` decorator, calling this function
-    returns a tuple ``(loss, grads)`` where ``grads`` contains gradients with
-    respect to the trainable parameters of ``model``.
-
     Examples
     --------
     >>> import jax
@@ -256,13 +259,14 @@ def compute_loss(
     >>> net = OrderingNet(in_size=4, key=key)
     >>> ws = jax.random.normal(key, (10, 4))
     >>> gamma = jnp.linspace(-0.5, 0.5, 10)
+    >>> weights = jnp.ones(10)
     >>> rand_ws = jax.random.normal(key, (10, 4))
     >>> mask = jnp.ones(10, dtype=bool)
 
-    >>> loss, grads = compute_loss(net, ws, gamma, rand_ws, mask, lambda_prob=1.0)
+    >>> loss = compute_loss(net, ws, gamma, weights, rand_ws, mask, lambda_prob=1.0)
 
     """
-    # Predictions on ordered stream tracers (vectorized over batch)
+    # Predictions on ordered tracers (vectorized over batch)
     model_fn = jax.vmap(model, (0, None))
     gamma_pred, prob_pred_ordered = model_fn(ws, key)
 
@@ -277,88 +281,58 @@ def compute_loss(
         prob_pred_random=prob_pred_random,
         mask=mask,
         lambda_prob=lambda_prob,
+        weights=weights,
     )
 
 
-# TODO: https://docs.kidger.site/equinox/tricks/#low-overhead-training-loops
-@eqx.filter_jit
-def make_step(
-    model_dynamic: OrderingNet,
-    model_static: OrderingNet,
+@plum.dispatch
+def _chord_values(chord: ArrayLike, /) -> Float[Array, " N"]:
+    """Return the chord as a plain array. The unxt interop adds Quantities."""
+    return jnp.asarray(chord)
+
+
+def _mean_one(w: Float[Array, " N"], mask: Bool[Array, " N"], /) -> Float[Array, " N"]:
+    """Rescale ``w`` to mean 1 over the masked tracers, so a loss keeps its scale."""
+    mean = masked_mean(w, mask)
+    return w / jnp.where(mean > 0, mean, 1.0)
+
+
+def _cumulative_weight_gamma(
+    weights: Float[Array, " N"],
+    gamma_range: tuple[float, float],
+    n: Int[Array, ""] | int | None = None,
     /,
-    ord_ws: Float[Array, "B 2D"],
-    ord_gamma: Float[Array, " B"],
-    rand_ws: Float[Array, "B 2D"],
-    mask: Bool[Array, " B"],
-    opt_state: optax.OptState,
-    optimizer: optax.GradientTransformation,
-    *,
-    lambda_prob: float,
-    key: PRNGKeyArray,
-) -> tuple[FSz0, OrderingNet, optax.OptState]:
-    r"""Run a single optimization step for the interpolation network.
+) -> Float[Array, " N"]:
+    r"""Spread ``gamma_range`` over tracers in order, by weight rather than count.
 
-    Parameters
-    ----------
-    model_dynamic, model_static : OrderingNet
-        The dynamic and static components of the ordering network being trained.
-    ord_ws : Array, shape (B, 2*n_dims)
-        Batch of ordered phase-space coordinates from stream tracers.
-    ord_gamma : Array, shape (B,)
-        Target $\gamma$ values for the ordered stream tracers.
-    rand_ws : Array, shape (B, 2*n_dims)
-        Batch of random phase-space samples (not on stream).
-    mask : Array, shape (B,)
-        Binary mask where True = real data, False = padding.
-        Only masked positions contribute to the loss.
-    opt_state : optax.OptState
-        Optimizer state.
-    optimizer : optax.GradientTransformation
-        Optax optimizer instance.
-    lambda_prob : float, optional
-        Weight for probability loss terms. Default: 1.0.
-    key : PRNGKeyArray
-        Ranodm key.
+    Each tracer sits at the midpoint of its share of the cumulative weight, so a
+    tracer of weight 2 takes the room of two tracers of weight 1. With equal
+    weights this is ``linspace(*gamma_range, N)``, and it falls back to that
+    when the weights give no spread (e.g. every ordered tracer has weight 0
+    while some unvisited one does not), rather than collapsing to a constant.
 
-    Returns
-    -------
-    loss : Array
-        Scalar loss value.
-    model : OrderingNet
-        Updated model after applying gradients.
-    opt_state : optax.OptState
-        Updated optimizer state.
-
+    ``n`` is the number of leading real entries (default: all); the rest is
+    zero-weight padding whose values are unspecified.
     """
-    # Reconstruct full model from dynamic and static parts
-    model = eqx.combine(model_dynamic, model_static)
-
-    # Compute loss and gradients
-    loss, grads = compute_loss(
-        model, ord_ws, ord_gamma, rand_ws, mask, lambda_prob=lambda_prob, key=key
+    gmin, gmax = gamma_range
+    last = weights.shape[0] - 1 if n is None else jnp.maximum(n - 1, 0)
+    c = jnp.cumsum(weights) - 0.5 * weights
+    span = c[last] - c[0]
+    frac = (c - c[0]) / jnp.where(span > 0, span, 1.0)
+    # Clamped so zero-weight padding rows stay inside ``gamma_range``.
+    uniform = jnp.minimum(
+        jnp.arange(weights.shape[0], dtype=frac.dtype) / jnp.maximum(last, 1), 1.0
     )
-    # Update the dynamic components of the model
-    updates, opt_state = optimizer.update(grads, opt_state, model_dynamic)
-    model_dynamic = cast("OrderingNet", eqx.apply_updates(model_dynamic, updates))
-    return loss, model_dynamic, opt_state
+    frac = jnp.clip(frac, 0.0, 1.0)
+    return gmin + (gmax - gmin) * jnp.where(span > 0, frac, uniform)
 
 
-default_optimizer = optax.adamw(learning_rate=1e-3, weight_decay=1e-7)
-
-
-@dataclass
-class OrderingTrainingConfig:
+@dataclass(kw_only=True)
+class OrderingTrainingConfig(PhaseConfig):
     """Configuration for interpolation network training."""
-
-    _: KW_ONLY
-
-    optimizer: optax.GradientTransformation = default_optimizer
 
     n_epochs: int = 800
     """Number of training epochs."""
-
-    batch_size: int = 100
-    """Batch size for training."""
 
     lambda_prob: float = 1.0
     """Weight for probability loss terms."""
@@ -366,65 +340,21 @@ class OrderingTrainingConfig:
     arclength_alpha: float = 0.8
     r"""Blend factor for arclength-like targets.
 
-    If 0.0 (default), the training targets use uniform spacing in $\gamma$.
-    If 1.0, the targets are proportional to cumulative arclength along the
-    ordered tracers (computed from the position components of `all_ws`). Values
-    in (0, 1) linearly blend the two targets.
+    If 0.0, the training targets use uniform spacing in $\gamma$. If 1.0, the
+    targets are proportional to cumulative arclength along the ordered tracers:
+    the orderer's ``chord`` when `train_ordering_net` is given one, otherwise
+    the sum of straight-line steps between consecutive ordered positions in
+    `all_ws`. Values in (0, 1) linearly blend the two targets; values outside
+    [0, 1] are clipped. The default, 0.8, leans towards arclength.
 
     """
-
-    show_pbar: bool = True
-    """Show an epoch progress bar via tqdm."""
-
-
-def _ordering_step(
-    carry: EqxTrainCarry,
-    batch_inputs: tuple[Bool[Array, " B"], tuple[Array, ...]],
-    *,
-    optimizer: optax.GradientTransformation,
-    filter_spec: Any,
-    lambda_prob: float,
-) -> tuple[FSz0, EqxTrainCarry]:
-    """Run one batch of OrderingNet training.
-
-    `batch_inputs` is ``(mask, (ord_ws, ord_gamma, rand_ws))``, as produced by
-    `shuffle_and_batch` from the epoch data assembled in `OrderingNetTrainer.init`
-    and `OrderingNetTrainer.prepare_data_args`.
-
-    `filter_spec` must be the same spec the trainer used to build `opt_state`,
-    so that the step, the carry packing, and the optimizer state all agree on
-    which leaves are trainable.
-    """
-    model, opt_state, key = carry
-    mask, (ord_ws, ord_gamma, rand_ws) = batch_inputs
-
-    # Gradients are taken w.r.t. the dynamic half only; the static half carries
-    # any frozen parameters and the non-array structure.
-    model_dynamic, model_static = eqx.partition(model, filter_spec)
-
-    key, subkey = jr.split(key)
-    loss, model_dynamic, opt_state = make_step(
-        model_dynamic,
-        model_static,
-        ord_ws=ord_ws,
-        ord_gamma=ord_gamma,
-        rand_ws=rand_ws,
-        mask=mask,
-        opt_state=opt_state,
-        optimizer=optimizer,
-        lambda_prob=lambda_prob,
-        key=subkey,
-    )
-
-    model = eqx.combine(model_dynamic, model_static)
-    return loss, (model, opt_state, key)
 
 
 @dataclass(frozen=True)
-class OrderingNetTrainer(AbstractEqxScanTrainer):
+class OrderingNetTrainer(EqxScanTrainer):
     """Scan trainer for `OrderingNet`.
 
-    Fresh random (off-stream) phase-space samples are drawn every epoch, so that
+    Fresh random (off-track) phase-space samples are drawn every epoch, so that
     the membership head sees new negatives each pass rather than memorising a
     fixed set. That is what `prepare_data_args` is for.
 
@@ -439,31 +369,6 @@ class OrderingNetTrainer(AbstractEqxScanTrainer):
     ws_max: FSzN | None = None
     """Upper bound of the phase-space box the negatives are drawn from."""
 
-    def init(  # type: ignore[override]
-        self,
-        model: OrderingNet,
-        /,
-        *,
-        ordered_ws: Float[Array, "N TwoF"],
-        gamma_target: Float[Array, " N"],
-        mask: Bool[Array, " N"],
-        optimizer: optax.GradientTransformation,
-        key: PRNGKeyArray,
-    ) -> tuple[EqxTrainCarry, tuple[Bool[Array, " N"], tuple[Array, ...]]]:
-        """Build the initial carry and the epoch data.
-
-        The third data array is a placeholder for the random negatives; it is
-        replaced every epoch by `prepare_data_args`. It is present here only so
-        the pytree structure that `jax.lax.scan` sees is fixed from the start.
-        """
-        model_dynamic, _ = eqx.partition(model, self.filter_spec)
-        opt_state = optimizer.init(model_dynamic)
-        initial_carry = (model, opt_state, key)
-
-        placeholder_rand_ws = jnp.zeros(self.random_ws_shape, dtype=ordered_ws.dtype)
-        epoch_data = (mask, (ordered_ws, gamma_target, placeholder_rand_ws))
-        return initial_carry, epoch_data
-
     def prepare_data_args(
         self,
         carry: EqxTrainCarry,
@@ -473,17 +378,19 @@ class OrderingNetTrainer(AbstractEqxScanTrainer):
         epoch_idx: Int[Array, ""],
         num_epochs: int,
         epoch_key: PRNGKeyArray,
+        **kw: Any,
     ) -> tuple[Array, ...]:
         """Draw fresh random negatives for this epoch."""
-        del carry, epoch_idx, num_epochs
-        ordered_ws, gamma_target, _ = data_args
+        del carry, epoch_idx, num_epochs, kw
+        ordered_ws, gamma_target, weights, _ = data_args
         random_ws = jr.uniform(
             epoch_key,
             shape=self.random_ws_shape,
-            minval=self.ws_min,
-            maxval=self.ws_max,
+            # ws_min / ws_max default to None but are set before training.
+            minval=self.ws_min,  # type: ignore[arg-type]
+            maxval=self.ws_max,  # type: ignore[arg-type]
         )
-        return (ordered_ws, gamma_target, random_ws)
+        return (ordered_ws, gamma_target, weights, random_ws)
 
 
 def train_ordering_net(
@@ -494,9 +401,10 @@ def train_ordering_net(
     config: OrderingTrainingConfig | None = None,
     *,
     chord: Float[Array, " N"] | None = None,
+    weights: Float[Array, " N"] | None = None,
     key: PRNGKeyArray,
 ) -> tuple[OrderingNet, optax.OptState, Float[Array, "E"]]:
-    r"""Train the interpolation network on ordered stream tracers.
+    r"""Train the interpolation network on ordered tracers.
 
     This implementation uses lax.scan for efficient batching and supports Orbax
     checkpointing. The training follows the pattern from the original
@@ -508,20 +416,30 @@ def train_ordering_net(
         The interpolation network to train.
     all_ws : Array, shape (N, 2*n_dims)
         Phase-space coordinates from the walk algorithm.
-    chord : Array, shape (N,) | None, keyword-only
+    chord : Array or Quantity, shape (N,) | None, keyword-only
         The orderer's arc-length parameter per observation, in input order
         (``OrderingResult.chord``). When given it supplies the arclength target
         that ``arclength_alpha`` blends toward; when ``None`` that target is
         approximated by summing straight-line steps between consecutive ordered
-        observations, which is noisier and lives in normalized space.
+        observations, which is noisier and lives in normalized space. A
+        Quantity chord is stripped in its own unit; only ratios of it are used.
+    weights : Array, shape (N,) | None, keyword-only
+        Per-tracer weights, in input order, e.g. the density at each pixel of
+        a density field. They weight each tracer's terms in the loss, and the
+        uniform-spacing part of the $\gamma$ target spreads tracers by
+        cumulative weight rather than by count, so a tracer of weight 2 is
+        treated like two coincident tracers of weight 1. ``None`` (default)
+        weighs every tracer equally.
     ordering_indices : Array, shape (N,)
-        Indices representing the ordering of tracers.  Unvisited tracers have
-        indices of -1.
+        Ordering indices from walk algorithm: one entry per ordering slot, holding
+        the index of the tracer visited there (valid indices are >= 0). Unused
+        slots, which come last, are -1; they are not tracers.
     config : OrderingTrainingConfig | None
-        Training configuration. If None, uses default config.  Set
-        `arclength_alpha>0` to encourage $\gamma$ to be proportional to
-        cumulative arclength along the ordered tracers (reducing local
-        compression and improving rolling-mean decoders).
+        Training configuration. If None, uses default config. Its
+        `arclength_alpha` (default 0.8) blends the targets towards cumulative
+        arclength along the ordered tracers, which reduces local compression of
+        $\gamma$ and improves rolling-mean decoders; set it to 0.0 for uniform
+        spacing in $\gamma$.
     key : PRNGKeyArray
         Random key for shuffling and random sampling.
 
@@ -537,20 +455,62 @@ def train_ordering_net(
     """
     if config is None:
         config = OrderingTrainingConfig()
+    trainer, data, mask = _ordering_problem(
+        model, all_ws, ordering_indices, config, chord=chord, weights=weights
+    )
+    return trainer.fit(model, data, mask, config, key=key)
 
-    # TODO: not need to slice. Instead use a mask or something.
-    # But changing this goes from ~800 epochs/s to ~30 epochs/s.
+
+def _ordering_problem(
+    model: OrderingNet,
+    all_ws: Float[Array, "N TwoF"],
+    ordering_indices: Int[Array, " N"],
+    config: OrderingTrainingConfig,
+    /,
+    *,
+    chord: Float[Array, " N"] | None,
+    weights: Float[Array, " N"] | None,
+) -> tuple[
+    "OrderingNetTrainer",
+    tuple[Array, Array, Array, Array],
+    Bool[Array, " N"],
+]:
+    """Build the encoder phase: its trainer, epoch data and mask.
+
+    A pure function of the data, so each piece of a training run in pieces
+    rebuilds the same problem.
+    """
+    # Ordered tracers are moved to the front of a fixed-size array, in ordering
+    # sequence, and any tail is padding that `ordered_mask` hides from the
+    # trainer. Nothing is boolean-indexed, so shapes stay static and this is
+    # jit/vmap safe; `n_ord` may be a traced count. The same path runs eagerly
+    # and traced, so the two cannot drift apart.
     is_ordered = ordering_indices >= 0
-    ordered_ws = all_ws[ordering_indices][is_ordered]
-    # ordered_ws = all_ws[is_ordered]
+    n_ord = jnp.sum(is_ordered)
+    n_pad = is_ordered.shape[0]  # always padded to N: one path, eager or traced
+    # A `ValueError` when concrete; under jit/vmap a run-time error, so an
+    # all-unvisited input fails instead of training on nothing.
+    ordering_indices = value_error_if(
+        ordering_indices,
+        n_ord == 0,
+        "`ordering_indices` has no ordered tracers (all are -1).",
+    )
+    # Stable, so ordered tracers keep their ordering sequence.
+    front = jnp.argsort(~is_ordered, stable=True)[:n_pad]
+    sel = ordering_indices[front]  # padding entries are -1; masked below
+    ordered_mask = jnp.arange(n_pad) < n_ord
+    ordered_ws = jnp.where(ordered_mask[:, None], all_ws[sel], 0.0)
 
-    # Shapes
+    # Shapes (static: the padded size)
     shape = ordered_ws.shape
     n_total = shape[0]
+    last = jnp.maximum(n_ord - 1, 0)  # index of the last ordered tracer
 
     # Compute phase-space bounds for random sampling
-    ws_min = jnp.min(jnp.where(is_ordered[:, None], all_ws, jnp.inf), axis=0)
-    ws_max = jnp.max(jnp.where(is_ordered[:, None], all_ws, -jnp.inf), axis=0)
+    # Over the gathered rows: `is_ordered` is per ordering slot and `all_ws` is per
+    # tracer, so masking one with the other picks the wrong tracers.
+    ws_min = jnp.min(jnp.where(ordered_mask[:, None], ordered_ws, jnp.inf), axis=0)
+    ws_max = jnp.max(jnp.where(ordered_mask[:, None], ordered_ws, -jnp.inf), axis=0)
 
     # Edge case: if the curve is degenerate (e.g., 1D line), some dimensions
     # will have min=max. Expand bounds to avoid random samples landing on curve.
@@ -565,7 +525,20 @@ def train_ordering_net(
     # Initialize gamma targets.
     # Base target: uniform spacing in [gamma_min, gamma_max]
     gmin, gmax = model.gamma_range
-    gamma_lin = jnp.linspace(gmin, gmax, n_total)
+    if weights is None:
+        # == linspace(gmin, gmax, n_ord) on the ordered rows, clamped on padding.
+        frac = jnp.minimum(
+            jnp.arange(n_total, dtype=all_ws.dtype) / jnp.maximum(last, 1), 1.0
+        )
+        gamma_lin = gmin + (gmax - gmin) * frac
+        w_ord = ordered_mask.astype(all_ws.dtype)
+    else:
+        # Cast to the data's dtype: float64 weights must not upcast the training.
+        w_all = check_weights(weights, all_ws.shape[0], all_ws.dtype)
+        w_ord = jnp.where(ordered_mask, w_all[sel], 0.0)
+        # Mean 1 over the ordered tracers, so the loss keeps its scale.
+        w_ord = _mean_one(w_ord, ordered_mask)
+        gamma_lin = _cumulative_weight_gamma(w_ord, (gmin, gmax), n_ord)
 
     # Arclength-like target. This mitigates tanh-compression in gamma by
     # encouraging gamma to track cumulative arclength rather than index.
@@ -576,15 +549,18 @@ def train_ordering_net(
     # normalized space, so it carries their scatter and weights each component
     # by its spread.
     if chord is not None:
-        s = jnp.asarray(chord)[ordering_indices[ordering_indices >= 0]]
+        s = jnp.where(ordered_mask, _chord_values(chord)[sel], 0.0)
         s = s - s[0]
+        # Padding repeats the last ordered value so `s` stays flat past it.
+        s = jnp.where(ordered_mask, s, s[last])
     else:
         D = ordered_ws.shape[1] // 2
         qs_ord = ordered_ws[:, :D]
         dqs = qs_ord[1:] - qs_ord[:-1]
         ds = jnp.linalg.norm(dqs, axis=1)
-        s = jnp.concatenate([jnp.zeros((1,), dtype=ds.dtype), jnp.cumsum(ds)])
-    s_tot = s[-1]
+        ds = jnp.where(ordered_mask[1:], ds, 0.0)  # flat past the last ordered row
+        s = jnp.concat([jnp.zeros((1,), dtype=ds.dtype), jnp.cumsum(ds)])
+    s_tot = s[last]
 
     # Map s -> gamma_range, guarding against degenerate s_tot
     gamma_arc = jnp.where(s_tot > 0, gmin + (gmax - gmin) * (s / s_tot), gamma_lin)
@@ -598,42 +574,23 @@ def train_ordering_net(
     # Train
 
     optimizer = config.optimizer
-    # Every row of `ordered_ws` is a real ordered tracer, so all are usable.
-    # Padding introduced by batching is still masked out by `shuffle_and_batch`.
-    ordered_mask = jnp.ones(n_total, dtype=bool)
-
-    # Single source of truth for what is trainable: the step, the carry packing,
-    # and `optimizer.init` must all partition the model the same way.
-    filter_spec: Any = eqx.is_array
+    # `ordered_mask` flags the real ordered rows; `shuffle_and_batch` puts the
+    # usable rows first and the trainer skips all-padding batches.
 
     trainer = OrderingNetTrainer(
-        make_step=ft.partial(
-            _ordering_step,
+        make_step=eqx.Partial(
+            eqx_step,
+            loss_fn=compute_loss,
             optimizer=optimizer,
-            filter_spec=filter_spec,
             lambda_prob=config.lambda_prob,
         ),
         loss_agg_fn=masked_mean,
-        filter_spec=filter_spec,
         random_ws_shape=shape,
         ws_min=ws_min,
         ws_max=ws_max,
     )
-    initial_carry, epoch_data = trainer.init(
-        model,
-        ordered_ws=ordered_ws,
-        gamma_target=gamma_target,
-        mask=ordered_mask,
-        optimizer=optimizer,
-        key=key,
-    )
-    (model, opt_state, _), epoch_losses = trainer.run(
-        initial_carry,
-        epoch_data,
-        num_epochs=config.n_epochs,
-        batch_size=config.batch_size,
-        key=key,
-        show_pbar=config.show_pbar,
-    )
-
-    return cast("OrderingNet", model), opt_state, epoch_losses
+    # The random negatives are a placeholder, redrawn every epoch by
+    # `prepare_data_args`; present only so the scan's pytree structure is fixed.
+    placeholder_rand_ws = jnp.zeros(shape, dtype=ordered_ws.dtype)
+    data = (ordered_ws, gamma_target, w_ord, placeholder_rand_ws)
+    return trainer, data, ordered_mask

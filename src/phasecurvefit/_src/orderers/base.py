@@ -7,8 +7,9 @@ autoencoder consumes unchanged.
 
 Contract
 --------
-``order()`` is a one-shot, **host-side** preprocessing step: it is *not* required
-to be jit/vmap-traceable (this lets ``MSTOrderer`` use plain NumPy/SciPy). It
+``order()`` is a one-shot preprocessing step: it is *not* required to be
+jit/vmap-traceable (e.g. ``MSTOrderer(neighbors=SciPy())`` runs on the host; the
+default ``MSTOrderer`` does trace). It
 returns arrays the AE consumes directly: plain ``jnp`` arrays for array inputs,
 or unit-aware ``unxt`` Quantities when given Quantity inputs (via the ``unxt``
 interop). ``indices`` stores visited observation indices in visit order as a
@@ -16,17 +17,76 @@ prefix of length ``n_visited``, with all remaining entries set to ``-1``;
 ``gamma_range`` is static.
 """
 
-__all__: tuple[str, ...] = ("AbstractOrderer", "chord_along_ordering", "order")
+__all__: tuple[str, ...] = (
+    "AbstractOrderer",
+    "chord_along_ordering",
+    "order",
+)
 
 import abc
+import os
+from pathlib import Path
+from typing import TypedDict
 
 import equinox as eqx
 import jax.numpy as jnp
+import plum
 from jaxtyping import Array, Float, Int
 
+from phasecurvefit._src._repr import ReprMixin
 from phasecurvefit._src.abstract_result import AbstractResult
 from phasecurvefit._src.algorithm import StateMetadata
 from phasecurvefit._src.custom_types import VectorComponents
+
+
+class _OrderKwargs(TypedDict, total=False):
+    """Optional keywords forwarded to ``AbstractOrderer.order``.
+
+    Built up and splatted so unset ones are omitted, for orderers predating them.
+    """
+
+    init: AbstractResult
+    weights: Float[Array, " n_obs"]
+    position_errors: VectorComponents
+    velocity_errors: VectorComponents
+
+
+def _set_kwargs(
+    *,
+    init: AbstractResult | None = None,
+    weights: Float[Array, " n_obs"] | None = None,
+    position_errors: VectorComponents | None = None,
+    velocity_errors: VectorComponents | None = None,
+) -> _OrderKwargs:
+    """Collect the optional ``order`` keywords that are set, omitting the rest.
+
+    An orderer written before a keyword existed still works, as long as that
+    keyword is not given.
+    """
+    kw: _OrderKwargs = {}
+    if init is not None:
+        kw["init"] = init
+    if weights is not None:
+        kw["weights"] = weights
+    if position_errors is not None:
+        kw["position_errors"] = position_errors
+    if velocity_errors is not None:
+        kw["velocity_errors"] = velocity_errors
+    return kw
+
+
+# Frames a warning should skip to land on the user's line: this package, and the
+# plum dispatch and equinox bound-method wrappers between it and the caller. A
+# fixed ``stacklevel`` can't be right for every entry point (``orderer.order``,
+# ``pcf.order``, a ``ChainOrderer`` stage). Pass as ``skip_file_prefixes``.
+_NOT_CALLER: tuple[str, ...] = tuple(
+    str(d) + os.sep
+    for d in (
+        Path(__file__).parents[2],  # src/phasecurvefit
+        Path(plum.__file__).parent,
+        Path(eqx.__file__).parent,
+    )
+)
 
 
 def chord_along_ordering(
@@ -36,12 +96,14 @@ def chord_along_ordering(
 
     The chord contract is "distance travelled along the curve this result
     represents". For an orderer whose curve *is* the path through the visited
-    observations -- the walk, the MST backbone -- that is the cumulative
-    distance between consecutive ordered points, which is what this computes.
+    observations -- the local-flow walk -- that is the cumulative distance
+    between consecutive ordered points, which is what this computes.
 
-    An orderer that fits a separate smooth curve and projects onto it should not
-    use this: projecting is not the same as summing along the ordering, and such
-    an orderer has already paid for the projection.
+    An orderer that projects onto a curve should not use this: projecting is not
+    the same as summing along the ordering, and such an orderer has already paid
+    for the projection. The SOM and ridge orderers project onto a smooth
+    backbone, and the MST onto its longest path, where summing along the
+    ordering would count the scatter across the curve as length.
 
     Parameters
     ----------
@@ -78,7 +140,7 @@ def chord_along_ordering(
     # A step counts only between two genuinely visited observations, so the
     # parked padding contributes nothing to the cumulative length.
     step = jnp.where(valid[1:] & valid[:-1], step, 0.0)
-    s = jnp.concatenate([jnp.zeros(1, dtype=step.dtype), jnp.cumsum(step)])
+    s = jnp.concat([jnp.zeros(1, dtype=step.dtype), jnp.cumsum(step)])
     # Scatter back to input order. Unvisited entries are sent to a scratch slot
     # past the end, which is then dropped, so they cannot clobber index 0.
     scatter = jnp.where(valid, indices, n_obs)
@@ -86,21 +148,7 @@ def chord_along_ordering(
     return out[:n_obs]
 
 
-def _check_component_keys(
-    positions: VectorComponents, velocities: VectorComponents
-) -> None:
-    """Reject mismatched component keys, naming both sides of the difference."""
-    if set(positions) != set(velocities):
-        missing = sorted(set(positions) - set(velocities))
-        extra = sorted(set(velocities) - set(positions))
-        msg = (
-            "positions and velocities must have the same component keys; "
-            f"missing={missing}, extra={extra}."
-        )
-        raise ValueError(msg)
-
-
-class AbstractOrderer(eqx.Module):
+class AbstractOrderer(ReprMixin, eqx.Module):
     """Base class for ordering algorithms.
 
     Subclasses carry their own hyperparameters and implement :meth:`order`.
@@ -114,8 +162,28 @@ class AbstractOrderer(eqx.Module):
         *,
         metadata: StateMetadata | None = None,
         init: AbstractResult | None = None,
+        weights: Float[Array, " n_obs"] | None = None,
+        position_errors: VectorComponents | None = None,
+        velocity_errors: VectorComponents | None = None,
     ) -> AbstractResult:
         """Order the tracers and return a result the autoencoder can consume.
+
+        ``position_errors`` are optional per-tracer 1-sigma errors, a dict with
+        the positions' keys. No built-in orderer uses them yet; each validates
+        them and carries them through on the result's ``position_errors``, so
+        :class:`~phasecurvefit.nn.TrackTrainer` sees them too.
+        An orderer that does not take the keyword still works until errors are
+        given; then it raises ``TypeError``, so add the keyword to take part.
+        ``velocity_errors`` are the same for the velocities: validated, carried
+        on the result's ``velocity_errors``, and used only by a phase-space
+        decoder in the autoencoder.
+
+        ``weights`` are optional per-observation weights, shape ``(n_obs,)``,
+        finite and non-negative. An orderer that can use them (``SOMOrderer``)
+        does; one that cannot (``MSTOrderer``, ``LocalFlowOrderer``) orders as
+        if they were absent. Every built-in orderer carries them through on the
+        result's ``weights``, so a later chain stage and
+        :class:`~phasecurvefit.nn.TrackTrainer` see them too.
 
         ``init`` is an optional result from a previous ordering stage. An
         orderer that can refine a prior ordering uses it --
@@ -123,6 +191,13 @@ class AbstractOrderer(eqx.Module):
         from it -- and one that cannot should still accept and ignore it, since
         accepting ``init`` is what makes an orderer usable anywhere but the head
         of a chain.
+
+        An orderer that restricts itself to a subset of ``init`` (e.g. one that
+        works only on ``init.indices``, the visited observations) must not
+        reintroduce observations the prior stage rejected as outliers -- points
+        left unvisited (``-1`` in ``indices``) stay unvisited. There is nothing
+        in :class:`ChainOrderer` that enforces this; it is a convention every
+        implementation is responsible for keeping.
         """
         ...
 
@@ -141,14 +216,21 @@ def order(
     *,
     metadata: StateMetadata | None = None,
     init: AbstractResult | None = None,
+    weights: Float[Array, " n_obs"] | None = None,
+    position_errors: VectorComponents | None = None,
+    velocity_errors: VectorComponents | None = None,
 ) -> AbstractResult:
     """Order tracers with ``orderer`` -- the primary ordering entry point.
 
-    ``orderer`` defaults to :class:`~phasecurvefit.orderers.LocalFlowOrderer`, so
-    ``order(positions, velocities)`` runs the velocity-following local-flow walk
-    (equivalent to the deprecated ``walk_local_flow(positions, velocities)``).
-    Pass any :class:`AbstractOrderer` (e.g. ``MSTOrderer``) to select a different
-    algorithm.
+    With no ``orderer``, ``order(positions, velocities)`` runs
+    :func:`~phasecurvefit.orderers.default_pipeline`: an MST backbone ordering
+    refined by a SOM (``MSTOrderer() | SOMOrderer()``), falling back to the MST
+    alone when there are too few tracers for the SOM, and bridging any gap in the
+    path rather than dropping a side of it. It takes no ``init`` (a
+    ``ValueError`` says so). Pass any
+    :class:`~phasecurvefit.orderers.AbstractOrderer` -- e.g.
+    ``LocalFlowOrderer()`` for the velocity-following walk -- to select a
+    different algorithm.
 
     Examples
     --------
@@ -157,24 +239,73 @@ def order(
     >>> q = {"x": jnp.array([0.0, 1.0, 2.0])}
     >>> p = {"x": jnp.array([1.0, 1.0, 1.0])}
 
-    The default orderer is the local-flow walk:
+    The default is an MST backbone refined by a SOM. Three tracers are too few
+    for the SOM, so here it is the MST alone, oriented along the velocity:
 
     >>> pcf.order(q, p).indices
     Array([0, 1, 2], dtype=int32)
+    >>> pcf.order(q, p).gamma_range  # the walk's would be (0.0, 1.0)
+    (-1.0, 1.0)
 
-    Or pass an orderer explicitly:
+    Or pass an orderer explicitly, e.g. the velocity-following walk:
 
     >>> res = pcf.order(q, p, pcf.orderers.LocalFlowOrderer(metric_scale=1.0))
     >>> res.indices
     Array([0, 1, 2], dtype=int32)
 
-    """
-    if orderer is None:
-        # Lazy import: localflow imports AbstractOrderer from this module.
-        from phasecurvefit._src.orderers import localflow  # noqa: PLC0415
+    ``weights`` gives each tracer a weight, e.g. the density at each pixel of a
+    density field. Orderers that can use them do (see
+    :meth:`~phasecurvefit.orderers.AbstractOrderer.order`), and the result
+    carries them on to :class:`~phasecurvefit.nn.TrackTrainer`:
 
-        orderer = localflow.LocalFlowOrderer()
-    if init is None:
-        # Omit ``init`` entirely so orderers predating it still work.
-        return orderer.order(positions, velocities, metadata=metadata)
-    return orderer.order(positions, velocities, metadata=metadata, init=init)
+    >>> pcf.order(q, p, weights=jnp.array([1.0, 2.0, 1.0])).weights
+    Array([1., 2., 1.], dtype=float32)
+
+    """
+    msg = "positions and velocities cannot both be empty; there is nothing to order."
+    if (isinstance(positions, dict) and not positions) and (
+        isinstance(velocities, dict) and not velocities
+    ):
+        # An empty dict satisfies both the plain-array and Quantity dispatch
+        # signatures equally, so plum cannot pick one and raises before any
+        # orderer's own body runs -- naming its own internals rather than the
+        # caller's mistake. Every partially-empty case already errors clearly
+        # from inside the orderer (mismatched component keys); this is the
+        # one case worth catching here instead of downstream. Restricted to
+        # dicts specifically -- ``not positions`` alone is also true for e.g.
+        # ``None``, which is a different mistake and deserves its own error
+        # rather than this one's misleading "both empty" message.
+        raise ValueError(msg)
+    if orderer is None:
+        # Lazy import: default_pipeline imports the orderers, which import
+        # AbstractOrderer from this module.
+        from phasecurvefit._src.orderers.default_pipeline import (  # noqa: PLC0415
+            default_pipeline,
+        )
+
+        if init is not None:
+            # The default is MST | SOM: the MST cannot refine a prior ordering,
+            # and the SOM is fed the MST's. Dropping ``init`` silently would
+            # change the answer without telling the caller (the old walk default
+            # took its start index from it).
+            msg = (
+                "`init` is not used by the default ordering pipeline (MST | SOM); "
+                "pass an explicit orderer that takes it, e.g. "
+                "`pcf.orderers.LocalFlowOrderer()`."
+            )
+            raise ValueError(msg)
+        return default_pipeline(
+            positions,
+            velocities,
+            metadata=metadata,
+            weights=weights,
+            position_errors=position_errors,
+            velocity_errors=velocity_errors,
+        )
+    kw = _set_kwargs(
+        init=init,
+        weights=weights,
+        position_errors=position_errors,
+        velocity_errors=velocity_errors,
+    )
+    return orderer.order(positions, velocities, metadata=metadata, **kw)

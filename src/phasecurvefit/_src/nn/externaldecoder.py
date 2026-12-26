@@ -5,7 +5,7 @@ import abc
 __all__: tuple[str, ...] = ("AbstractExternalDecoder", "RunningMeanDecoder")
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Literal, TypeAlias
+from typing import TYPE_CHECKING, Literal
 
 import equinox as eqx
 import jax
@@ -14,15 +14,15 @@ from jaxtyping import Array, Bool, Float, PRNGKeyArray
 
 from .normalize import AbstractNormalizer
 from .order_net import OrderingNet
-from phasecurvefit._src.custom_types import FSz0, FSzN, RSz0
+from phasecurvefit._src._repr import ReprMixin
+from phasecurvefit._src.checks import check_weights
+from phasecurvefit._src.custom_types import FSz0, RSz0
 
 if TYPE_CHECKING:
     import phasecurvefit  # noqa: ICN001
 
-Gamma: TypeAlias = FSzN  # noqa: UP040
 
-
-class AbstractExternalDecoder(eqx.Module):
+class AbstractExternalDecoder(ReprMixin, eqx.Module):
     """Abstract base class for external decoders."""
 
     def __call__(self, gamma: RSz0) -> Float[Array, " D"]:
@@ -46,6 +46,8 @@ class AbstractExternalDecoder(eqx.Module):
         self,
         model: "phasecurvefit.nn.EncoderExternalDecoder",
         all_ws: Float[Array, " N TwoF"],
+        *,
+        weights: Float[Array, " N"] | None = None,
     ) -> "AbstractExternalDecoder":
         """Update decoder parameters.
 
@@ -57,7 +59,9 @@ class AbstractExternalDecoder(eqx.Module):
         model : EncoderExternalDecoder
             The encoder-external decoder model instance.
         all_ws : Float[Array, " N TwoF"]
-            Array of all weights or other relevant data for updating.
+            Normalized phase-space coordinates of the training tracers.
+        weights : Float[Array, " N"] | None
+            Optional per-tracer weights, in the same order as ``all_ws``.
 
         Returns
         -------
@@ -88,6 +92,13 @@ class RunningMeanDecoder(AbstractExternalDecoder):
         ``"nearest"`` returns the mean position of the member star(s) whose
         gamma is closest to the query. If there are no members at all, NaN is
         returned in either mode.
+    weights_train : Array | None
+        Per-sample weights in the running mean. ``None`` (default) weighs
+        every member equally.
+    velocities_train : Array | None
+        Training velocities (normalized), averaged over the same window as the
+        positions by `phase_space`. ``None`` (default) means the decoder has no
+        velocity targets; `make` and `update` always set it.
 
     """
 
@@ -95,7 +106,65 @@ class RunningMeanDecoder(AbstractExternalDecoder):
     gamma_train: Float[Array, " N"] | None = None
     positions_train: Float[Array, " N D"] | None = None
     member_train: Bool[Array, " N"] | None = None
+    weights_train: Float[Array, " N"] | None = None
     empty_window: Literal["nan", "nearest"] = eqx.field(default="nan", static=True)
+    velocities_train: Float[Array, " N D"] | None = None
+
+    def _window_weights(
+        self, gamma: RSz0, /
+    ) -> tuple[Float[Array, " N"], Float[Array, " N D"]]:
+        """Weights of each training sample in the running mean at ``gamma``.
+
+        Returns the weights (member mask, window, per-sample weights and the
+        ``empty_window`` fallback applied) and the training positions.
+        """
+        (gamma_train, q_train, member_train) = eqx.error_if(
+            (self.gamma_train, self.positions_train, self.member_train),
+            self.gamma_train is None
+            or self.positions_train is None
+            or self.member_train is None,
+            "Decoder not initialized with training data.",
+        )
+
+        # Error if gamma is outside the training data bounds. The bounds carry a
+        # few ulps of slack: a gamma at the edge of the range (e.g. the range's
+        # own end) can differ from the training value by rounding alone.
+        g_lo, g_hi = jnp.min(gamma_train), jnp.max(gamma_train)
+        eps = jnp.finfo(gamma_train.dtype).eps  # type: ignore[no-untyped-call]  # untyped in jax
+        slack = 16 * eps * jnp.maximum(1.0, jnp.maximum(jnp.abs(g_lo), jnp.abs(g_hi)))
+        gamma = eqx.error_if(
+            gamma, gamma < g_lo - slack, "gamma is below minimum training gamma value"
+        )
+        gamma = eqx.error_if(
+            gamma, gamma > g_hi + slack, "gamma is above maximum training gamma value"
+        )
+
+        # Find samples within the window
+        in_window = jnp.abs(gamma_train - gamma) < (self.window_size / 2)
+
+        # Uniform weights for member stars within the window
+        weights = (in_window & member_train).astype(q_train.dtype)
+        if self.weights_train is not None:
+            weights = weights * self.weights_train
+
+        if self.empty_window == "nearest":
+            # For an empty window, fall back to the member(s) nearest in gamma.
+            dist = jnp.where(member_train, jnp.abs(gamma_train - gamma), jnp.inf)
+            nearest = (dist == jnp.min(dist)) & member_train
+            weights = jnp.where(
+                jnp.any(weights > 0), weights, nearest.astype(q_train.dtype)
+            )
+        return weights, q_train
+
+    @staticmethod
+    def _weighted_mean(
+        x: Float[Array, " N D"], weights: Float[Array, " N"], /
+    ) -> Float[Array, " D"]:
+        """Weighted mean of ``x``; NaN where there is no weight at all."""
+        total_weight = jnp.sum(weights)
+        weighted = jnp.sum(x * weights[:, None], axis=0)
+        safe_total = jnp.where(total_weight > 0, total_weight, 1.0)
+        return jnp.where(total_weight > 0, weighted / safe_total, jnp.nan)
 
     def __call__(self, gamma: RSz0, /, key: PRNGKeyArray | None = None) -> FSz0:
         """Decode a single gamma value to position using running mean.
@@ -118,45 +187,33 @@ class RunningMeanDecoder(AbstractExternalDecoder):
 
         """
         del key  # Not used, but included for signature consistency
-        (gamma_train, q_train, member_train) = eqx.error_if(
-            (self.gamma_train, self.positions_train, self.member_train),
-            self.gamma_train is None
-            or self.positions_train is None
-            or self.member_train is None,
-            "Decoder not initialized with training data.",
+        weights, q_train = self._window_weights(gamma)
+        return self._weighted_mean(q_train, weights)
+
+    def phase_space(
+        self, gamma: RSz0, /, key: PRNGKeyArray | None = None
+    ) -> tuple[FSz0, FSz0]:
+        """Decode a single gamma value to ``(position, velocity)``.
+
+        The window, weights, member mask and ``empty_window`` behaviour are
+        those of ``__call__``; the velocity is the same weighted mean applied
+        to ``velocities_train``.
+
+        Raises
+        ------
+        ValueError
+            If the decoder has no ``velocities_train``.
+
+        """
+        del key  # Not used, but included for signature consistency
+        if self.velocities_train is None:
+            msg = "Decoder has no velocities_train; build it with velocities."
+            raise ValueError(msg)
+        weights, q_train = self._window_weights(gamma)
+        return (
+            self._weighted_mean(q_train, weights),
+            self._weighted_mean(self.velocities_train, weights),
         )
-
-        # Error if gamma is outside the training data bounds
-        gamma = eqx.error_if(
-            gamma,
-            gamma < jnp.min(gamma_train),
-            "gamma is below minimum training gamma value",
-        )
-        gamma = eqx.error_if(
-            gamma,
-            gamma > jnp.max(gamma_train),
-            "gamma is above maximum training gamma value",
-        )
-
-        # Find samples within the window
-        in_window = jnp.abs(gamma_train - gamma) < (self.window_size / 2)
-
-        # Uniform weights for member stars within the window
-        weights = (in_window & member_train).astype(q_train.dtype)
-
-        if self.empty_window == "nearest":
-            # For an empty window, fall back to the member(s) nearest in gamma.
-            dist = jnp.where(member_train, jnp.abs(gamma_train - gamma), jnp.inf)
-            nearest = (dist == jnp.min(dist)) & member_train
-            weights = jnp.where(
-                jnp.any(weights > 0), weights, nearest.astype(q_train.dtype)
-            )
-
-        # Weighted mean position; NaN where there is no weight at all.
-        total_weight = jnp.sum(weights)
-        weighted_pos = jnp.sum(q_train * weights[:, None], axis=0)
-        safe_total = jnp.where(total_weight > 0, total_weight, 1.0)
-        return jnp.where(total_weight > 0, weighted_pos / safe_total, jnp.nan)
 
     @classmethod
     def make(
@@ -171,6 +228,7 @@ class RunningMeanDecoder(AbstractExternalDecoder):
         window_size: float = 0.05,
         member_threshold: float = 0.5,
         empty_window: Literal["nan", "nearest"] = "nan",
+        weights: Float[Array, " N"] | None = None,
     ) -> "RunningMeanDecoder":
         r"""Create a running-mean decoder for non-parametric position reconstruction.
 
@@ -188,7 +246,7 @@ class RunningMeanDecoder(AbstractExternalDecoder):
         in $\gamma$.
 
         This provides a simple, non-parametric alternative to training a neural
-        network decoder. It works well when the stream is smooth and well-sampled.
+        network decoder. It works well when the track is smooth and well-sampled.
 
         Parameters
         ----------
@@ -215,6 +273,10 @@ class RunningMeanDecoder(AbstractExternalDecoder):
             returns NaN (so plots show gaps and downstream code can detect
             them); ``"nearest"`` returns the mean position of the member(s)
             closest in $\gamma$.
+        weights : Array, shape (N,), optional
+            Per-sample weights, e.g. the density at each pixel of a density
+            field. The running mean becomes a weighted mean. ``None`` (default)
+            weighs every member equally.
 
         Returns
         -------
@@ -226,11 +288,11 @@ class RunningMeanDecoder(AbstractExternalDecoder):
         -----
         The running mean is computed using a uniform (rectangular) kernel:
 
-        $$
-        \hat{x}(\gamma)
-            = \frac{\sum_i x_i \cdot \mathbb{1}_{|\gamma_i - \gamma| < w/2}}
-                    {\sum_i \mathbb{1}_{|\gamma_i - \gamma| < w/2}}
-        $$
+        .. math::
+
+            \hat{x}(\gamma)
+                = \frac{\sum_i x_i \cdot \mathbb{1}_{|\gamma_i - \gamma| < w/2}}
+                        {\sum_i \mathbb{1}_{|\gamma_i - \gamma| < w/2}}
 
         where $w$ is the window size and the sums run over member samples.
         When the denominator is zero (an empty window), see ``empty_window``.
@@ -263,7 +325,7 @@ class RunningMeanDecoder(AbstractExternalDecoder):
 
         >>> # Prepare training data: concatenate normalized positions and velocities
         >>> qs_norm, ps_norm = normalizer.transform(positions, velocities)
-        >>> all_ws = jnp.concatenate([qs_norm, ps_norm], axis=1)
+        >>> all_ws = jnp.concat([qs_norm, ps_norm], axis=1)
         >>> # For this synthetic example, the ordering is just 0, 1, 2, ..., N-1
         >>> ordering_indices = jnp.arange(N)
 
@@ -287,15 +349,16 @@ class RunningMeanDecoder(AbstractExternalDecoder):
 
         """
         # Preprocess the data
+        # positions and velocities come in the same form; mypy narrows only one.
         if isinstance(positions, Mapping):
-            qs_norm, ps_norm = normalizer.transform(positions, velocities)
+            qs_norm, ps_norm = normalizer.transform(positions, velocities)  # type: ignore[arg-type]
         else:
             # Assume already normalized array form
             qs_norm = positions
-            ps_norm = velocities
+            ps_norm = velocities  # type: ignore[assignment]
 
         # Predict gamma for all training samples (only need gamma, not prob)
-        ws_norm = jnp.concatenate([qs_norm, ps_norm], axis=1)
+        ws_norm = jnp.concat([qs_norm, ps_norm], axis=1)
         gamma, prob = jax.vmap(encoder, in_axes=(0, None))(ws_norm, key)
         is_member = prob >= member_threshold
 
@@ -303,7 +366,13 @@ class RunningMeanDecoder(AbstractExternalDecoder):
         return cls(
             gamma_train=gamma,
             positions_train=qs_norm,
+            velocities_train=ps_norm,
             member_train=is_member,
+            weights_train=(
+                None
+                if weights is None
+                else check_weights(weights, gamma.shape[0], qs_norm.dtype)
+            ),
             window_size=window_size,
             empty_window=empty_window,
         )
@@ -312,6 +381,8 @@ class RunningMeanDecoder(AbstractExternalDecoder):
         self,
         model: "phasecurvefit.nn.EncoderExternalDecoder",
         all_ws: Float[Array, " N TwoF"],
+        *,
+        weights: Float[Array, " N"] | None = None,
     ) -> "RunningMeanDecoder":
         """Update decoder parameters.
 
@@ -323,7 +394,9 @@ class RunningMeanDecoder(AbstractExternalDecoder):
         model : EncoderExternalDecoder
             The encoder-external decoder model instance.
         all_ws : Float[Array, " N TwoF"]
-            Array of all weights or other relevant data for updating.
+            Normalized phase-space coordinates of the training tracers.
+        weights : Float[Array, " N"] | None
+            Optional per-tracer weights for the running mean; see `make`.
 
         Returns
         -------
@@ -345,5 +418,6 @@ class RunningMeanDecoder(AbstractExternalDecoder):
             ps_norm,
             window_size=self.window_size,
             empty_window=self.empty_window,
+            weights=weights,
         )
         return decoder  # noqa: RET504

@@ -1,6 +1,6 @@
 """Neighbor query strategies and configuration for the walk.
 
-Provides instance-based strategies used by ``walk_local_flow`` to find nearby
+Provides instance-based strategies used by the local-flow walk to find nearby
 neighbors:
 - ``BruteForce()``: Compute distances to all remaining points (default)
 - ``KDTree(k=...)``: Use a KD-tree for spatial prefiltering
@@ -26,10 +26,17 @@ from abc import ABC, abstractmethod
 from typing import Any, NamedTuple
 
 import jax.numpy as jnp
+import wadler_lindig as wl
 from jaxtyping import Array
 
-from .custom_types import FLikeSz0, VectorComponents
+from .custom_types import FLikeSz0, ISz0, ScalarComponents, VectorComponents
 from .metrics import AbstractDistanceMetric
+from .optional_deps import OptDeps
+from .phasespace import get_w_at
+from phasecurvefit._src._repr import ReprMixin, attrs_pdoc
+
+if OptDeps.JAXKD.installed:
+    import jaxkd
 
 
 class QueryResult(NamedTuple):
@@ -38,10 +45,13 @@ class QueryResult(NamedTuple):
     Attributes
     ----------
     distances : Array
-        Array of distances to all points (shape (n,))
-    indices : Array
-        Candidate indices (for kdtree, indices of k nearest neighbors) For
-        brute-force, this is None or full index range.
+        Metric distances. If ``indices`` is None, to every point (shape
+        ``(n,)``); otherwise to each candidate, aligned with ``indices``
+        (``distances[i]`` is the distance to point ``indices[i]``).
+    indices : Array or None
+        Candidate indices, or None if every point is a candidate. For `KDTree`
+        these are the ``k + 1`` nearest spatial points, which include the
+        current point itself; the walk excludes it as already visited.
 
     """
 
@@ -49,13 +59,20 @@ class QueryResult(NamedTuple):
     indices: Array | None = None
 
 
-class AbstractQueryStrategy(ABC):
+class AbstractQueryStrategy(ReprMixin, ABC):
     """Abstract base class for neighbor query strategies.
 
     Strategies are minimally stateful. Configure via `__init__` (e.g., KD-tree
-    `k`). Call `init(positions)` once to build and return a strategy state
-    object. Then call `query(state, ...)` for each step.
+    `k`). The walk calls `init(positions)` once to build a strategy state, then
+    `query_at(state, idx, ...)` at each step. Subclasses must implement `query`,
+    which answers for an arbitrary position; the default `query_at` looks up
+    the data point at ``idx`` and delegates to it. Override `query_at` only to
+    use precomputed per-point state, as `KDTree` does.
     """
+
+    def __pdoc__(self, **kw: Any) -> wl.AbstractDoc:
+        """Return the constructor form, from the instance attributes."""
+        return attrs_pdoc(self, vars(self).items(), **kw)
 
     @abstractmethod
     def init(self, positions: VectorComponents, /, *, metadata: object) -> object:
@@ -70,8 +87,8 @@ class AbstractQueryStrategy(ABC):
         self,
         state: object,
         /,
-        current_pos: dict[str, Array],
-        current_vel: dict[str, Array],
+        current_pos: ScalarComponents,
+        current_vel: ScalarComponents,
         positions: VectorComponents,
         velocities: VectorComponents,
         metric_fn: AbstractDistanceMetric,
@@ -104,6 +121,34 @@ class AbstractQueryStrategy(ABC):
         """
         raise NotImplementedError  # pragma: no cover
 
+    def query_at(
+        self,
+        state: object,
+        current_idx: ISz0,
+        /,
+        positions: VectorComponents,
+        velocities: VectorComponents,
+        metric_fn: AbstractDistanceMetric,
+        metric_scale: FLikeSz0,
+    ) -> QueryResult:
+        """Query for neighbors of the data point at ``current_idx``.
+
+        The walk only ever queries at data points, so it calls this rather
+        than `query`. The default looks the point up and delegates to `query`;
+        a strategy can override it to use precomputed per-point state (as
+        `KDTree` does with its neighbor table).
+        """
+        current_pos, current_vel = get_w_at(positions, velocities, current_idx)
+        return self.query(
+            state,
+            current_pos,
+            current_vel,
+            positions,
+            velocities,
+            metric_fn,
+            metric_scale,
+        )
+
 
 class BruteForce(AbstractQueryStrategy):
     """Brute-force strategy: compute distance to all points.
@@ -121,8 +166,8 @@ class BruteForce(AbstractQueryStrategy):
         self,
         state: object,  # noqa: ARG002
         /,
-        current_pos: dict[str, Array],
-        current_vel: dict[str, Array],
+        current_pos: ScalarComponents,
+        current_vel: ScalarComponents,
         positions: VectorComponents,
         velocities: VectorComponents,
         metric_fn: AbstractDistanceMetric,
@@ -136,13 +181,19 @@ class BruteForce(AbstractQueryStrategy):
 
 
 class KDTree(AbstractQueryStrategy):
-    """KD-tree strategy: spatial query followed by metric-based selection.
+    """KD-tree strategy: restrict each step to the k nearest spatial neighbors.
 
-    This strategy uses a KD-tree to find the k nearest neighbors spatially,
-    then applies the metric to select the best one. Much more efficient for
-    large datasets, especially when most points have been visited.
+    `init` builds a KD-tree and queries the ``k`` nearest spatial neighbors of
+    every point once, giving an ``(n, k + 1)`` neighbor table. Each walk step
+    then looks up the current point's row and evaluates the metric on those
+    candidates only, so a step's own work is O(k) rather than O(n). Building
+    the table is one batched KD-tree query over all points; on CPU that
+    one-off cost dominates for small datasets, so this is faster than
+    `BruteForce` only from a few thousand points up (with ``k=50``).
 
-    The KD-tree is built once at the start of the walk.
+    Because only spatial neighbors are candidates, the walk can pick a
+    different point than `BruteForce` would: one that is nearer under the
+    metric but not among the ``k`` nearest in space is never considered.
 
     Requires jaxkd optional dependency.
     """
@@ -154,57 +205,22 @@ class KDTree(AbstractQueryStrategy):
         ----------
         k : int, optional
             Number of candidate spatial neighbors to consider at each step,
-            *excluding* the current point itself. Default: 50. Increase for
-            more thorough searches; decrease for speed. Values larger than the
-            number of points are clamped to consider every other point.
+            *excluding* the current point itself. Default: 50. Larger values
+            allow longer jumps; smaller values keep the walk spatially local.
+            Values larger than the number of points are clamped to consider
+            every other point.
 
         """
         self.k = k
 
-        try:
-            import jaxkd  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-        except ImportError:
+        if not OptDeps.JAXKD.installed:
             msg = (
                 "KDTree requires jaxkd optional dependency. "
                 "Install with: uv add phasecurvefit[kdtree]"
             )
-            raise ImportError(msg) from None
-        self._jaxkd = jaxkd
+            raise ImportError(msg)
 
-    def init(
-        self,
-        positions: VectorComponents,
-        /,
-        *,
-        metadata: object,  # noqa: ARG002
-    ) -> dict[str, Any]:
-        """Build KD-tree from positions and return strategy state."""
-        pos_arrays = [positions[k] for k in sorted(positions.keys())]
-        pos_flat = jnp.stack(pos_arrays, axis=-1)
-        tree = self._jaxkd.build_tree(pos_flat)
-        return {"tree": tree, "n_points": pos_flat.shape[0]}
-
-    def query(
-        self,
-        kd_state: dict[str, Any],
-        /,
-        current_pos: dict[str, Array],
-        current_vel: dict[str, Array],
-        positions: VectorComponents,
-        velocities: VectorComponents,
-        metric_fn: AbstractDistanceMetric,
-        metric_scale: FLikeSz0,
-    ) -> QueryResult:
-        """Query k nearest neighbors and apply metric.
-
-        Returns distances to all points, but algorithm will use kdtree
-        indices to filter candidates before metric selection.
-        """
-        # Flatten current position
-        current_pos_arr = jnp.array(  # (n_dims,)
-            [current_pos[k] for k in sorted(current_pos.keys())]
-        )
-
+    def _n_query(self, n_points: int, /) -> int:
         # Query one extra neighbor to make room for the current point itself.
         # Otherwise ``k`` yields only ``k - 1`` usable candidates and small
         # ``k`` can deadlock the walk: the sole non-self neighbor may already
@@ -215,15 +231,83 @@ class KDTree(AbstractQueryStrategy):
         # in the candidate set and is excluded by index via the walk's visited
         # mask (the current point is always visited). Clamp to the point count
         # since jaxkd errors when ``k`` exceeds the tree size.
-        n_query = min(self.k + 1, kd_state["n_points"])
-        indices, _ = self._jaxkd.query_neighbors(
-            kd_state["tree"], current_pos_arr[None, :], k=n_query
-        )
-        indices = indices[0]
+        return min(self.k + 1, n_points)
 
-        # Compute metric distances to all points
-        distances_metric = metric_fn(
-            current_pos, current_vel, positions, velocities, metric_scale
+    def init(
+        self,
+        positions: VectorComponents,
+        /,
+        *,
+        metadata: object,  # noqa: ARG002
+    ) -> dict[str, Any]:
+        """Build the KD-tree and every point's neighbor table."""
+        pos_flat = jnp.stack([positions[k] for k in sorted(positions)], axis=-1)
+        tree = jaxkd.build_tree(pos_flat)
+        n_query = self._n_query(pos_flat.shape[0])
+        neighbors, _ = jaxkd.query_neighbors(tree, pos_flat, k=n_query)
+        return {"tree": tree, "n_query": n_query, "neighbors": neighbors}
+
+    def _candidates(
+        self,
+        indices: Array,
+        current_pos: ScalarComponents,
+        current_vel: ScalarComponents,
+        positions: VectorComponents,
+        velocities: VectorComponents,
+        metric_fn: AbstractDistanceMetric,
+        metric_scale: FLikeSz0,
+        /,
+    ) -> QueryResult:
+        cand_pos, cand_vel = get_w_at(positions, velocities, indices)
+        distances = metric_fn(
+            current_pos, current_vel, cand_pos, cand_vel, metric_scale
+        )
+        return QueryResult(distances=distances, indices=indices)
+
+    def query(  # type: ignore[override]  # each strategy has its own state type
+        self,
+        kd_state: dict[str, Any],
+        /,
+        current_pos: ScalarComponents,
+        current_vel: ScalarComponents,
+        positions: VectorComponents,
+        velocities: VectorComponents,
+        metric_fn: AbstractDistanceMetric,
+        metric_scale: FLikeSz0,
+    ) -> QueryResult:
+        """Query the KD-tree at an arbitrary position; metric on candidates only."""
+        current_pos_arr = jnp.array([current_pos[k] for k in sorted(current_pos)])
+        indices, _ = jaxkd.query_neighbors(
+            kd_state["tree"], current_pos_arr[None, :], k=kd_state["n_query"]
+        )
+        return self._candidates(
+            indices[0],
+            current_pos,
+            current_vel,
+            positions,
+            velocities,
+            metric_fn,
+            metric_scale,
         )
 
-        return QueryResult(distances=distances_metric, indices=indices)
+    def query_at(  # type: ignore[override]  # each strategy has its own state type
+        self,
+        kd_state: dict[str, Any],
+        current_idx: ISz0,
+        /,
+        positions: VectorComponents,
+        velocities: VectorComponents,
+        metric_fn: AbstractDistanceMetric,
+        metric_scale: FLikeSz0,
+    ) -> QueryResult:
+        """Look up the data point's precomputed neighbors; O(k) per step."""
+        current_pos, current_vel = get_w_at(positions, velocities, current_idx)
+        return self._candidates(
+            kd_state["neighbors"][current_idx],
+            current_pos,
+            current_vel,
+            positions,
+            velocities,
+            metric_fn,
+            metric_scale,
+        )

@@ -21,12 +21,30 @@ from dataclasses import KW_ONLY
 import equinox as eqx
 import jax.numpy as jnp
 import jax.tree as jt
+import numpy as np
 from jaxtyping import Array, Bool, Int, PRNGKeyArray
 
 from zeroth import zeroth
 
 from phasecurvefit._src.abstract_result import AbstractResult
+from phasecurvefit._src.checks import value_error_if
 from phasecurvefit._src.custom_types import BSzN, FSzN, ISz0, ISzN, VectorComponents
+
+
+def _visited_mask(indices: Int[Array, " N"], /) -> BSzN:
+    """Per-tracer mask of the tracers `indices` names.
+
+    ``indices`` has one entry per ordering *slot*, with ``-1`` on the slots that
+    hold nothing. Slot ``i`` is not tracer ``i``, so ``indices >= 0`` is a
+    per-slot mask and cannot be combined with a per-tracer one. This scatters the
+    named tracers instead; the padding goes out of range and is dropped.
+    """
+    n_obs = indices.shape[0]
+    return (
+        jnp.zeros(n_obs, bool)
+        .at[jnp.where(indices >= 0, indices, n_obs)]
+        .set(True, mode="drop")
+    )
 
 
 class OrderingResult(AbstractResult):
@@ -40,13 +58,28 @@ class OrderingResult(AbstractResult):
     velocities : dict[str, Array]
         Original velocity components, same shape as ``positions``.
     indices : Int[Array, " n_obs"]
-        Ordered indices of visited observations; unvisited slots are ``-1``.
+        Observation indices in visit order, padded with ``-1`` for unvisited
+        observations. The *position* in the array is the step in the ordering
+        and the *value* is the original observation index::
+
+            indices = [3, 7, 1, 5, -1, -1]
+            #          ^ 1st is observation 3
+            #             ^ 2nd is observation 7, and so on
+            #                      ^ two observations were not visited
+
+        Use `ordering` for the visited indices alone.
     gamma_range : tuple[float, float]
         Static valid range of the ordering parameter for ``__call__``.
     backbone : dict[str, Array] | None
         Optional ordered polyline (tip-to-tip) that ``__call__`` interpolates
         along. ``None`` for walk-style results, which interpolate along the
         ordered visited observations instead.
+    backbone_size : Int[Array, ""] | None
+        Number of valid leading vertices in ``backbone`` when it has been
+        padded to a static shape (e.g. by ``MSTOrderer``, whose backbone length
+        is data-dependent and so unknown at trace time under ``jit``/``vmap``).
+        ``None`` (default) means every vertex in
+        ``backbone`` is valid.
     chord : Float[Array, " n_obs"] | None
         Arc length along the curve this result represents, per observation, in
         **input order** -- not reordered. Unvisited observations carry ``nan``.
@@ -57,16 +90,44 @@ class OrderingResult(AbstractResult):
         it is the natural affine parameter for a downstream fit. ``None`` when
         the orderer does not provide one, in which case consumers fall back to
         index-uniform spacing.
+    position_errors : dict[str, Array] | None
+        Per-tracer 1-sigma position errors, as passed to ``order()``: a dict with
+        the positions' keys, in their units. ``None`` (default) means none were
+        given. No orderer uses them yet; they are carried so that
+        :meth:`~phasecurvefit.nn.TrackTrainer.prepare` picks them up from the result,
+        as it does ``weights``.
+    velocity_errors : dict[str, Array] | None
+        Per-tracer 1-sigma velocity errors: a dict with the velocities' keys, in
+        their units, carried like ``position_errors``. Only a phase-space decoder
+        uses them. ``None`` (default) means none were given.
+    weights : Float[Array, " n_obs"] | None
+        Per-observation weights, in **input order**, as passed to ``order()``.
+        ``None`` (default) means every observation counts equally. Orderers
+        carry them through unchanged so that
+        :meth:`~phasecurvefit.nn.TrackTrainer.prepare` picks them up from the
+        result. A density field enters as one observation per pixel, weighted
+        by the density there.
     velocity_aware : bool
-        Whether velocity informed this ordering, as opposed to positions alone.
-        It reflects the *metric* the orderer was configured with -- see
+        Inherited from :class:`~phasecurvefit._src.abstract_result.AbstractResult`.
+        For an orderer, it reflects the *metric* it was configured with -- see
         ``AbstractDistanceMetric.uses_velocity`` -- not any scale parameter: a
         zero scale makes a phase-space metric numerically position-only, but
-        the orderer is still configured to use velocity.
-        A later stage reads it off ``init`` to decide whether it too should let
-        velocity participate: a stage that drops velocity after one that used it
-        re-conflates whatever the earlier stage separated with it. Orderers that
-        order on position alone leave it ``False``.
+        the orderer is still configured to use velocity. Orderers that order on
+        position alone leave it ``False``.
+
+    Notes
+    -----
+    Accessors, all derived from ``indices``:
+
+    - `visited`: boolean mask over observations, in input order
+    - `n_visited`, `n_skipped`, `all_visited`: counts and a summary flag
+    - `ordering`: visited indices in order (``indices`` without the ``-1``)
+    - `skipped_indices`: indices of observations that were not visited
+    - `ordered`: positions and velocities reordered along the ordering
+
+    Calling the result, ``result(gamma)``, interpolates a position along the
+    ordering for any $\gamma$ in ``gamma_range``: along ``backbone`` when there
+    is one, otherwise between the visited observations in order.
 
     Examples
     --------
@@ -132,6 +193,16 @@ class OrderingResult(AbstractResult):
     >>> result_with_backbone(jnp.array(0.5))
     {'x': Array(1.5, dtype=float32), 'y': Array(0.75, dtype=float32)}
 
+    Interpolation works under ``jit``, ``vmap`` and ``grad``:
+
+    >>> import jax
+    >>> jax.jit(lambda g: result(g))(0.25)["x"]
+    Array(0.75, dtype=float32)
+    >>> jax.vmap(result)(jnp.linspace(0, 1, 5))["x"].shape
+    (5,)
+    >>> jax.grad(lambda g: result(g)["x"])(0.5)
+    Array(3., dtype=float32, weak_type=True)
+
     """
 
     positions: VectorComponents
@@ -140,8 +211,11 @@ class OrderingResult(AbstractResult):
     _: KW_ONLY
     gamma_range: tuple[float, float] = eqx.field(static=True, default=(0.0, 1.0))
     backbone: VectorComponents | None = None
+    backbone_size: ISz0 | None = None
     chord: FSzN | None = None
-    velocity_aware: bool = eqx.field(static=True, default=False)
+    weights: FSzN | None = None
+    position_errors: VectorComponents | None = None
+    velocity_errors: VectorComponents | None = None
 
     def __check_init__(self) -> None:
         """Reject a degenerate ``gamma_range`` (its width divides in ``__call__``)."""
@@ -155,7 +229,7 @@ class OrderingResult(AbstractResult):
     @property
     def visited(self) -> BSzN:
         """Boolean array indicating which observations were visited."""
-        return self.indices >= 0
+        return _visited_mask(self.indices)
 
     @property
     def n_visited(self) -> ISz0:
@@ -175,15 +249,12 @@ class OrderingResult(AbstractResult):
     @property
     def skipped_indices(self) -> Int[Array, " n_skipped"]:
         """Indices of skipped observations (marked as -1 in indices)."""
-        all_indices = jnp.arange(len(self.indices))
-        visited = self.indices[self.visited]
-        is_visited = jnp.isin(all_indices, visited)
-        return all_indices[~is_visited]
+        return jnp.setdiff1d(jnp.arange(len(self.indices)), self.ordering)
 
     @property
     def ordering(self) -> Int[Array, " n_visited"]:
         """Indices of visited observations in the order they were visited."""
-        return self.indices[self.visited]
+        return self.indices[self.indices >= 0]
 
     @property
     def ordered(self) -> tuple[VectorComponents, VectorComponents]:
@@ -201,7 +272,8 @@ class OrderingResult(AbstractResult):
         Uses linear interpolation between consecutive control points. The
         control points are the ``backbone`` polyline vertices when a backbone is
         present, otherwise the ordered visited observations. ``gamma`` must lie
-        within ``gamma_range``; values outside it raise (via ``eqx.error_if``).
+        within ``gamma_range``; values outside it raise ``ValueError`` (under
+        ``jit``, a JAX runtime error at run time).
         It is normalized to ``[0, 1]`` before interpolation.
         """
         del key
@@ -209,7 +281,7 @@ class OrderingResult(AbstractResult):
 
         min_gamma, max_gamma = self.gamma_range
         gamma_range_width = max_gamma - min_gamma
-        gamma = eqx.error_if(
+        gamma = value_error_if(
             gamma,
             jnp.any(jnp.logical_or(gamma < min_gamma, gamma > max_gamma)),
             "gamma must be in [min_gamma, max_gamma]",
@@ -217,11 +289,13 @@ class OrderingResult(AbstractResult):
         gamma_normalized = (gamma - min_gamma) / gamma_range_width
 
         if self.backbone is not None:
-            return self._interp_backbone(gamma_normalized)
+            return self._interp_backbone(self.backbone, gamma_normalized)
         return self._interp_ordered(gamma_normalized)
 
     @staticmethod
-    def _lerp_bracket(gamma_normalized: Array, n_control: Array) -> tuple:
+    def _lerp_bracket(
+        gamma_normalized: Array, n_control: int | Array, /
+    ) -> tuple[Array, Array, Array]:
         """Bracketing indices and weights for linear interpolation over n points."""
         indices_float = gamma_normalized * (n_control - 1)
         floor = jnp.floor(indices_float)
@@ -230,20 +304,30 @@ class OrderingResult(AbstractResult):
         idx_upper = jnp.clip(ceil.astype(jnp.int32), 0, n_control - 1)
         return idx_lower, idx_upper, indices_float - floor
 
-    def _interp_backbone(self, gamma_normalized: Array) -> VectorComponents:
-        """Interpolate along the static backbone polyline vertices."""
-        n_control = len(zeroth(self.backbone.values()))
-        if n_control == 0:
-            msg = "Cannot interpolate: the backbone has no vertices."
-            raise ValueError(msg)
+    def _interp_backbone(
+        self, backbone: VectorComponents, gamma_normalized: Array, /
+    ) -> VectorComponents:
+        """Interpolate along the backbone polyline vertices.
+
+        Uses ``backbone_size`` as the valid vertex count when set (the backbone
+        arrays may be padded to a static shape beyond that point).
+        """
+        n_control: int | Array
+        if self.backbone_size is None:
+            n_control = np.shape(zeroth(backbone.values()))[0]
+            if n_control == 0:
+                msg = "Cannot interpolate: the backbone has no vertices."
+                raise ValueError(msg)
+        else:
+            n_control = self.backbone_size
         lo, hi, w = self._lerp_bracket(gamma_normalized, n_control)
 
         def interpolate_component(vals: Array) -> Array:
             return (1 - w) * vals[lo] + w * vals[hi]
 
-        return jt.map(interpolate_component, self.backbone)
+        return jt.map(interpolate_component, backbone)
 
-    def _interp_ordered(self, gamma_normalized: Array) -> VectorComponents:
+    def _interp_ordered(self, gamma_normalized: Array, /) -> VectorComponents:
         """Interpolate along the ordered visited observations (legacy walk)."""
         visited_indices = jnp.where(self.indices >= 0, self.indices, 0)
         lo, hi, w = self._lerp_bracket(gamma_normalized, self.n_visited)

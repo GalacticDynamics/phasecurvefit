@@ -7,23 +7,26 @@ from typing import TypeAlias
 import equinox as eqx
 import jax
 import jax.numpy as jnp
-from jaxtyping import PRNGKeyArray
+from jaxtyping import Array, Float, PRNGKeyArray
 
 from .normalize import AbstractNormalizer
-from phasecurvefit._src.custom_types import FSzN, VectorComponents
+from .phase_space_track_net import AbstractPhaseSpaceTrackNet
+from .physical import physical_scales, physical_unit_vectors
+from phasecurvefit._src._repr import ReprMixin
+from phasecurvefit._src.custom_types import ArrayComponents, FSzN, VectorComponents
 
 Gamma: TypeAlias = FSzN  # noqa: UP040
 
 
-class AbstractAutoencoder(eqx.Module):
+class AbstractAutoencoder(ReprMixin, eqx.Module):
     encoder: eqx.Module
     decoder: eqx.Module
     normalizer: AbstractNormalizer
 
     @property
     def gamma_range(self) -> tuple[float, float]:
-        """Return the gamma range for this autoencoder."""
-        raise NotImplementedError  # pragma: no cover
+        """Return the gamma range from the encoder."""
+        return self.encoder.gamma_range  # type: ignore[attr-defined]  # encoder is typed as eqx.Module
 
     def encode(
         self,
@@ -51,16 +54,13 @@ class AbstractAutoencoder(eqx.Module):
 
         """
         qs_norm, ps_norm = self.normalizer.transform(qs, ps)
-        ws_norm = jnp.concatenate([qs_norm, ps_norm], axis=1)
-        gamma, prob = jax.vmap(self.encoder, (0, None))(jnp.atleast_2d(ws_norm), key)
-        # Remove extra dim if input was 1D
-        gamma = gamma.squeeze() if qs_norm.ndim == 1 else gamma
-        prob = prob.squeeze() if qs_norm.ndim == 1 else prob
-        return gamma, prob
+        ws_norm = jnp.concat([qs_norm, ps_norm], axis=1)
+        # encoder/decoder are typed as eqx.Module, which mypy does not see as callable.
+        return jax.vmap(self.encoder, (0, None))(ws_norm, key)  # type: ignore[type-var,operator]
 
     def decode(
         self, gamma: Gamma, /, *, key: PRNGKeyArray | None = None
-    ) -> VectorComponents:
+    ) -> ArrayComponents:
         r"""Decode $\gamma$ to reconstructed position.
 
         Parameters
@@ -78,7 +78,112 @@ class AbstractAutoencoder(eqx.Module):
             Reconstructed dict of positions.
 
         """
-        qs_norm = jax.vmap(self.decoder, (0, None))(jnp.atleast_1d(gamma), key)
+        qs_norm = jax.vmap(self.decoder, (0, None))(jnp.atleast_1d(gamma), key)  # type: ignore[type-var,operator]  # eqx.Module
         qs_norm = qs_norm.squeeze() if gamma.ndim == 0 else qs_norm
         qs, _ = self.normalizer.inverse_transform(qs_norm, jnp.zeros_like(qs_norm))
         return qs
+
+    def decode_phase_space(
+        self, gamma: Gamma, /, *, key: PRNGKeyArray | None = None
+    ) -> tuple[ArrayComponents, ArrayComponents]:
+        r"""Decode $\gamma$ to the reconstructed position *and* velocity.
+
+        Like :meth:`decode`, but also returns the velocity, in physical units
+        (un-centered and un-scaled by the normalizer). A running mean built
+        without velocities has no velocity to decode and raises `ValueError`.
+
+        Parameters
+        ----------
+        gamma : Array
+            Ordering parameter, shape (N,) or a scalar.
+        key : PRNGKeyArray, optional
+            JAX random key for stochastic decoding (if applicable).
+
+        Returns
+        -------
+        positions, velocities : VectorComponents
+            Reconstructed dicts of positions and velocities.
+
+        Raises
+        ------
+        TypeError
+            If the decoder is position-only (has no ``phase_space`` method).
+
+        Examples
+        --------
+        >>> import jax.numpy as jnp
+        >>> import jax.random as jr
+        >>> import phasecurvefit as pcf
+
+        >>> t = jnp.linspace(0.0, 1.0, 20)
+        >>> qs, ps = {"x": t, "y": t**2}, {"vx": 1 + t, "vy": 2 * t}
+        >>> norm = pcf.nn.StandardScalerNormalizer(qs, ps)
+        >>> kq, kv, ka = jr.split(jr.key(0), 3)
+        >>> decoder = pcf.nn.PhaseSpaceTrackNet(
+        ...     pcf.nn.TrackNet(out_size=2, key=kq), pcf.nn.TrackNet(out_size=2, key=kv)
+        ... )
+        >>> ae = pcf.nn.PathAutoencoder.make(
+        ...     norm, gamma_range=(0.0, 1.0), decoder=decoder, key=ka
+        ... )
+        >>> q, p = ae.decode_phase_space(jnp.linspace(0.0, 1.0, 5))
+        >>> q["x"].shape, p["vx"].shape
+        ((5,), (5,))
+
+        """
+        self._require_phase_space("decode_phase_space")
+        qs_norm, ps_norm = jax.vmap(self.decoder.phase_space, (0, None))(  # type: ignore[attr-defined]
+            jnp.atleast_1d(gamma), key
+        )
+        if gamma.ndim == 0:
+            qs_norm, ps_norm = qs_norm.squeeze(), ps_norm.squeeze()
+        return self.normalizer.inverse_transform(qs_norm, ps_norm)
+
+    def misalignment(self, gamma: Gamma, /) -> Float[Array, " N"]:
+        r"""Angle between the decoded velocity and the track tangent.
+
+        Both directions are taken in physical Cartesian space, not in the
+        standardized coordinates the networks see. Zero-length vectors count as
+        a right angle. A position-only decoder or a running mean has no tangent,
+        so it raises. Values near $\pi$ mean $\gamma$ runs against the velocity.
+
+        Parameters
+        ----------
+        gamma : Array
+            Ordering parameter, shape (N,) or a scalar.
+
+        Returns
+        -------
+        theta : Array
+            Angle in radians in $[0, \pi]$, shape (N,) (a scalar for scalar
+            ``gamma``).
+
+        Raises
+        ------
+        TypeError
+            If the decoder is not an `AbstractPhaseSpaceTrackNet`.
+
+        """
+        # Stricter than `decode_phase_space`, which only needs a `phase_space`
+        # method (so a running mean works there): this needs a tangent dq/dgamma.
+        if not isinstance(self.decoder, AbstractPhaseSpaceTrackNet):
+            msg = (
+                "misalignment needs a differentiable track tangent, i.e. an "
+                "AbstractPhaseSpaceTrackNet decoder (e.g. PhaseSpaceTrackNet); got "
+                f"{type(self.decoder).__name__}, which has no tangent."
+            )
+            raise TypeError(msg)
+        scales = physical_scales(self.normalizer, self.normalizer.n_spatial_dims)
+
+        def angle(g: Gamma, /) -> Float[Array, ""]:
+            v_hat, t_hat = physical_unit_vectors(self.decoder, g, scales)  # type: ignore[arg-type]
+            return jnp.arccos(jnp.clip(jnp.dot(v_hat, t_hat), -1.0, 1.0))
+
+        return jax.vmap(angle)(jnp.atleast_1d(gamma)).reshape(gamma.shape)
+
+    def _require_phase_space(self, name: str, /) -> None:
+        if not hasattr(self.decoder, "phase_space"):
+            msg = (
+                f"{name} needs a phase-space decoder with a `phase_space` method "
+                f"(e.g. PhaseSpaceTrackNet); got {type(self.decoder).__name__}."
+            )
+            raise TypeError(msg)

@@ -19,19 +19,22 @@ it just keeps the abstraction honest, and means `make_step` always receives a
 model it can actually call.
 
 Gradients must still be taken with respect to the *dynamic* half only -- that is
-what makes `freeze_encoder` work. Use `partitioned` to recover the split inside
-a step function.
+what makes `freeze_encoder` work. `eqx_step` does that split, so each network
+supplies only a loss function.
 
 """
 
-__all__ = ("AbstractEqxScanTrainer", "EqxTrainCarry")
+__all__: tuple[str, ...] = ()
 
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import KW_ONLY, dataclass
 from typing import Any
 
 import equinox as eqx
+import jax
+import jax.random as jr
 import optax
-from jaxtyping import PRNGKeyArray
+from jaxtyping import Array, Bool, PRNGKeyArray
 
 from jaxmore.nn import AbstractScanNNTrainer
 
@@ -39,13 +42,84 @@ from jaxmore.nn import AbstractScanNNTrainer
 # model; `pack_carry_state` splits it before it reaches `jax.lax.scan`.
 type EqxTrainCarry = tuple[eqx.Module, optax.OptState, PRNGKeyArray]
 
+default_optimizer = optax.adamw(learning_rate=1e-3, weight_decay=1e-7)
+
+
+@dataclass
+class PhaseConfig:
+    """Settings every training phase shares; `EqxScanTrainer.fit` reads them.
+
+    The phase configs add their own epoch default and loss weights.
+    """
+
+    _: KW_ONLY
+
+    optimizer: optax.GradientTransformation = default_optimizer
+    """Optax optimizer for training (AdamW, lr 1e-3, weight decay 1e-7 by default)."""
+
+    n_epochs: int
+    """Number of training epochs."""
+
+    batch_size: int = 100
+    """Batch size for training."""
+
+    show_pbar: bool | None = None
+    """Show an epoch progress bar via `tqdm`.
+
+    ``None`` (the default) shows one when the fit runs eagerly and none when its
+    data or key is traced (``jit``/``vmap``): a bar is a host callback, and the
+    traced path has none. ``True`` forces the bar even when traced; ``False`` never
+    shows one.
+    """
+
+
+def _resolve_pbar(show_pbar: bool | None, args: Any, /) -> bool:  # noqa: FBT001
+    """``None`` means a bar unless the data or key (``args``) is traced."""
+    if show_pbar is not None:
+        return show_pbar
+    return not any(isinstance(x, jax.core.Tracer) for x in jax.tree.leaves(args))
+
+
+def eqx_step(
+    carry: EqxTrainCarry,
+    batch_inputs: tuple[Bool[Array, " B"], tuple[Array, ...]],
+    *,
+    loss_fn: Callable[..., Array],
+    optimizer: optax.GradientTransformation,
+    filter_spec: Any,
+    **kw: Any,
+) -> tuple[Array, EqxTrainCarry]:
+    """Run one optimisation step on a batch.
+
+    Calls ``loss_fn(model, *data, mask, key=subkey, **kw)`` and differentiates
+    it w.r.t. the `filter_spec`-selected (dynamic) half of the model only.
+    `EqxScanTrainer` supplies `filter_spec` (see its `prepare_step_kw`), so the
+    step, the carry packing and the optimizer state always agree on which
+    leaves are trainable.
+    """
+    model, opt_state, key = carry
+    mask, data = batch_inputs
+    model_dynamic, model_static = eqx.partition(model, filter_spec)
+    key, subkey = jr.split(key)
+
+    @eqx.filter_value_and_grad
+    def _loss(dynamic: eqx.Module, /) -> Array:
+        model = eqx.combine(dynamic, model_static)
+        return loss_fn(model, *data, mask, key=subkey, **kw)
+
+    loss, grads = _loss(model_dynamic)
+    updates, opt_state = optimizer.update(grads, opt_state, model_dynamic)
+    model_dynamic = eqx.apply_updates(model_dynamic, updates)
+    return loss, (eqx.combine(model_dynamic, model_static), opt_state, key)
+
 
 @dataclass(frozen=True)
-class AbstractEqxScanTrainer(AbstractScanNNTrainer):
+class EqxScanTrainer(AbstractScanNNTrainer):
     """Scan trainer for Equinox models, partitioned by `filter_spec`.
 
-    Subclasses supply `init`; `make_step` and `loss_agg_fn` are constructor
-    arguments (see `jaxmore.nn.AbstractScanNNTrainer`).
+    `make_step` and `loss_agg_fn` are constructor arguments (see
+    `jaxmore.nn.AbstractScanNNTrainer`); `make_step` is usually a partial of
+    `eqx_step`.
 
     Attributes
     ----------
@@ -57,6 +131,67 @@ class AbstractEqxScanTrainer(AbstractScanNNTrainer):
     """
 
     filter_spec: Any = eqx.is_array
+
+    def init(  # type: ignore[override]
+        self,
+        model: eqx.Module,
+        data: tuple[Array, ...],
+        mask: Bool[Array, " N"],
+        /,
+        *,
+        optimizer: optax.GradientTransformation,
+        key: PRNGKeyArray,
+    ) -> tuple[EqxTrainCarry, tuple[Bool[Array, " N"], tuple[Array, ...]]]:
+        """Build the initial carry and the epoch data ``(mask, data)``."""
+        opt_state = optimizer.init(eqx.filter(model, self.filter_spec))
+        return (model, opt_state, key), (mask, data)
+
+    def fit[M: eqx.Module](
+        self,
+        model: M,
+        data: tuple[Array, ...],
+        mask: Bool[Array, " N"],
+        /,
+        config: PhaseConfig,
+        *,
+        key: PRNGKeyArray,
+    ) -> tuple[M, optax.OptState, Array]:
+        """Initialise and run the scan: ``(model, opt_state, epoch_losses)``."""
+        # Independent keys: the carry's key feeds the loss (negatives, noise) and
+        # `run`'s key drives the shuffling. One key for both would correlate them.
+        key_init, key_run = jr.split(key)
+        initial_carry, epoch_data = self.init(
+            model, data, mask, optimizer=config.optimizer, key=key_init
+        )
+        (model, opt_state, _), epoch_losses = self.run(
+            initial_carry,
+            epoch_data,
+            num_epochs=config.n_epochs,
+            batch_size=config.batch_size,
+            key=key_run,
+            show_pbar=_resolve_pbar(config.show_pbar, (data, key)),
+            # Reuse the compiled training loop across calls; jaxmore's default is eager.
+            jit=True,
+        )
+        return model, opt_state, epoch_losses
+
+    def prepare_step_kw(
+        self,
+        /,
+        *,
+        epoch_idx: Array,
+        num_epochs: int,
+        epoch_key: PRNGKeyArray,
+        **kw: Any,
+    ) -> Mapping[str, Any]:
+        """Pass `filter_spec` to `make_step`: one source of truth for the split.
+
+        Subclasses that add per-epoch kwargs must merge in ``super()``'s. ``kw``
+        holds ``total_epochs``, the length of the whole training, when the run
+        has an `EpochWindow`; schedules read it there.
+        """
+        del epoch_idx, num_epochs, epoch_key, kw
+        return {"filter_spec": self.filter_spec}
 
     def pack_carry_state(
         self, carry: EqxTrainCarry

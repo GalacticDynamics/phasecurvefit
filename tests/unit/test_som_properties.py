@@ -18,6 +18,8 @@ import phasecurvefit as pcf
 from phasecurvefit import som
 from phasecurvefit._src.orderers.base import chord_along_ordering
 
+pytestmark = pytest.mark.heavy
+
 # JAX compiles per shape, so a handful of sizes keeps this from being a
 # compilation benchmark. Deadlines are off for the same reason.
 SETTINGS = settings(
@@ -25,6 +27,12 @@ SETTINGS = settings(
     deadline=None,
     suppress_health_check=[HealthCheck.function_scoped_fixture],
 )
+
+# `n` and `n_prototypes` are array shapes, so every new value is a fresh XLA
+# compilation. Drawing them from a few buckets keeps the examples varied in
+# value but bounded in compilations (this file was dominated by compile time).
+n_obs = st.sampled_from([30, 64, 120])
+n_protos = st.sampled_from([5, 12, 20])
 
 coords = st.floats(
     min_value=-1e3, max_value=1e3, allow_nan=False, allow_infinity=False, width=32
@@ -122,7 +130,7 @@ class TestChordAlongOrdering:
     def test_unvisited_entries_are_nan(self, pos, n_hidden):
         """`nan` marks exactly the observations no stage visited."""
         n = next(iter(pos.values())).shape[0]
-        indices = jnp.concatenate(
+        indices = jnp.concat(
             [jnp.arange(n - n_hidden), jnp.full(n_hidden, -1, dtype=jnp.int32)]
         )
         chord = np.asarray(chord_along_ordering(pos, indices))
@@ -192,6 +200,9 @@ class TestMetrics:
         forward = np.asarray(metric(one(pos, 0), one(vel, 0), pos, vel, scale))
         assert np.all(forward >= 0)
         assert forward[0] == pytest.approx(0.0, abs=1e-3)
+        # zero iff identical: `polylines` nudges every point apart, so every
+        # other point is a distinct observation and must have positive distance.
+        assert np.all(forward[1:] > 0)
 
         ab = float(
             metric(one(pos, 0), one(vel, 0), many(pos, -1), many(vel, -1), scale)[0]
@@ -200,3 +211,65 @@ class TestMetrics:
             metric(one(pos, -1), one(vel, -1), many(pos, 0), many(vel, 0), scale)[0]
         )
         assert ab == pytest.approx(ba, rel=1e-4, abs=1e-4)
+
+
+class TestOrdererContract:
+    """Invariants every orderer owes its caller, whatever the curve."""
+
+    @SETTINGS
+    @given(
+        n=n_obs,
+        turns=st.floats(min_value=0.25, max_value=1.0, width=32),
+        n_prototypes=n_protos,
+    )
+    def test_ordering_is_a_permutation_of_the_visited_set(
+        self, helix, n, turns, n_prototypes
+    ):
+        """No observation is dropped, duplicated, or invented.
+
+        Standalone, the working set is ``arange(n_obs)``, so the result must be
+        a permutation of *all* observations. Uniqueness and bounds alone do not
+        say that -- they are equally satisfied by an ordering that silently
+        drops half the data.
+        """
+        pos, vel, _ = helix(n=n, turns=turns)
+        result = pcf.order(pos, vel, pcf.orderers.SOMOrderer(n_prototypes=n_prototypes))
+        idx = np.asarray(result.ordering)
+        # nothing dropped: every observation appears ...
+        assert len(idx) == n
+        assert int(result.n_visited) == n
+        assert np.array_equal(np.sort(idx), np.arange(n))
+        # ... and `indices` agrees with `n_visited`
+        assert int(result.n_visited) == int((np.asarray(result.indices) >= 0).sum())
+
+    @SETTINGS
+    @given(
+        n=n_obs,
+        n_prototypes=n_protos,
+    )
+    def test_chord_is_finite_on_every_visited_observation(self, helix, n, n_prototypes):
+        """`chord` is `nan` only where a stage declined to visit."""
+        pos, vel, _ = helix(n=n)
+        result = pcf.order(pos, vel, pcf.orderers.SOMOrderer(n_prototypes=n_prototypes))
+        chord = np.asarray(result.chord)
+        visited = np.asarray(result.indices) >= 0
+        assert np.isfinite(chord[np.asarray(result.ordering)]).all()
+        assert not visited.all() or np.isfinite(chord).all()
+
+    @SETTINGS
+    @given(n=st.sampled_from([40, 64, 120]))
+    def test_backbone_spans_the_data(self, helix, n):
+        """The backbone lies within the data's bounding box, not off in space.
+
+        A prototype that no datum reaches used to be moved to the coordinate
+        origin, which dragged the spline through a point on no part of the
+        curve. This asserts the property that regression violated.
+        """
+        pos, vel, _ = helix(n=n, radius=3.0, height=5.0)
+        result = pcf.order(pos, vel, pcf.orderers.SOMOrderer(n_prototypes=12))
+        for key, data in pos.items():
+            lo, hi = float(jnp.min(data)), float(jnp.max(data))
+            span = hi - lo
+            bb = np.asarray(result.backbone[key])
+            assert bb.min() >= lo - 0.25 * span
+            assert bb.max() <= hi + 0.25 * span

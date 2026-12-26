@@ -16,7 +16,9 @@ its arguments untouched so each stage's own dispatch selects itself.
 
 __all__: tuple[str, ...] = ("ChainOrderer",)
 
-from .base import AbstractOrderer
+from jaxtyping import Array, Float
+
+from .base import AbstractOrderer, _set_kwargs
 from phasecurvefit._src.abstract_result import AbstractResult
 from phasecurvefit._src.algorithm import StateMetadata
 from phasecurvefit._src.custom_types import VectorComponents
@@ -73,16 +75,24 @@ class ChainOrderer(AbstractOrderer):
         *,
         metadata: StateMetadata | None = None,
         init: AbstractResult | None = None,
+        weights: Float[Array, " n_obs"] | None = None,
+        position_errors: VectorComponents | None = None,
+        velocity_errors: VectorComponents | None = None,
     ) -> AbstractResult:
-        """Run each stage in turn, feeding its result to the next as ``init``."""
+        """Run each stage in turn, feeding its result to the next as ``init``.
+
+        ``weights``, ``position_errors`` and ``velocity_errors`` go to every stage.
+        """
         result = init
         for stage in self.stages:
-            if result is None:
-                # Omit ``init`` entirely so a stage written against v0.3.1's
-                # ``order()`` still works as the head of a chain.
-                result = stage.order(positions, velocities, metadata=metadata)
-            else:
-                result = stage.order(
-                    positions, velocities, metadata=metadata, init=result
-                )
+            # ``init`` is omitted while there is none, so a stage written against
+            # v0.3.1's ``order()`` still works as the head of a chain.
+            kw = _set_kwargs(
+                init=result,
+                weights=weights,
+                position_errors=position_errors,
+                velocity_errors=velocity_errors,
+            )
+            result = stage.order(positions, velocities, metadata=metadata, **kw)
+        assert result is not None  # noqa: S101  # __init__ rejects zero stages
         return result

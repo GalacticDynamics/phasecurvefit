@@ -1,8 +1,12 @@
-"""Tests for Quantity support in pcf.walk_local_flow.
+"""Tests for Quantity support in the local-flow walk and the autoencoder's frame.
 
-These tests verify that pcf.walk_local_flow works correctly with unxt Quantity inputs
-and that unit system information flows properly through the state tuple.
+These tests verify that the local-flow walk works correctly with unxt Quantity inputs
+and that unit system information flows properly through the state tuple. The last
+class checks that the autoencoder's physical frame, built from a normalizer fitted on
+Quantities, matches the one built from bare arrays.
 """
+
+from typing import Any
 
 import pytest
 
@@ -19,6 +23,7 @@ import jax.tree_util as jtu
 
 import phasecurvefit as pcf
 from phasecurvefit._src.algorithm import StateMetadata
+from phasecurvefit._src.nn.autoencoder import _PhysicalFrame
 from phasecurvefit._src.strategies import KDTree
 
 pytestmark = pytest.mark.skipif(not HAS_UNXT, reason="unxt not installed")
@@ -102,10 +107,10 @@ class TestStateMetadata:
 
 
 class TestWalkLocalFlowWithPlainArrays:
-    """Tests for pcf.walk_local_flow with plain array inputs (baseline)."""
+    """Tests for the local-flow walk with plain array inputs (baseline)."""
 
     def test_walk_local_flow_plain_arrays(self, plain_positions, plain_velocities):
-        """Test pcf.walk_local_flow works with plain array inputs."""
+        """Test the local-flow walk works with plain array inputs."""
         result = pcf.order(
             plain_positions,
             plain_velocities,
@@ -120,7 +125,7 @@ class TestWalkLocalFlowWithPlainArrays:
     def test_walk_local_flow_plain_arrays_with_kdtree_strategy(
         self, plain_positions, plain_velocities
     ):
-        """Test walk_local_flow with plain arrays and KDTree strategy.
+        """Test the local-flow walk with plain arrays and KDTree strategy.
 
         Note: KDTree strategy uses jaxkd which requires plain array data.
         It cannot directly work with Quantity objects (which would need to be
@@ -142,12 +147,12 @@ class TestWalkLocalFlowWithPlainArrays:
 
 
 class TestWalkLocalFlowWithQuantities:
-    """Tests for pcf.walk_local_flow with Quantity inputs."""
+    """Tests for the local-flow walk with Quantity inputs."""
 
     def test_walk_local_flow_quantities_basic(
         self, quantity_positions, quantity_velocities, unit_system
     ):
-        """Test pcf.walk_local_flow works with Quantity inputs."""
+        """Test the local-flow walk works with Quantity inputs."""
         lam_quantity = u.Q(0.5, "m")
 
         result = pcf.order(
@@ -165,7 +170,7 @@ class TestWalkLocalFlowWithQuantities:
     def test_walk_local_flow_quantities_preserves_units(
         self, quantity_positions, quantity_velocities, unit_system
     ):
-        """Test that pcf.walk_local_flow preserves Quantity units in output."""
+        """Test that the local-flow walk preserves Quantity units in output."""
         lam_quantity = u.Q(0.5, "m")
 
         result = pcf.order(
@@ -177,7 +182,7 @@ class TestWalkLocalFlowWithQuantities:
 
         # Check that positions have units preserved
         assert isinstance(result.positions["x"], u.AbstractQuantity)
-        assert isinstance(result.positions["y"], u.AbstractQuantity)
+        assert isinstance(result.positions["y"], u.AbstractQuantity)  # type: ignore[unreachable]  # mypy cannot see a Quantity here
         assert str(result.positions["x"].unit) == "m"
         assert str(result.positions["y"].unit) == "m"
 
@@ -232,7 +237,7 @@ class TestWalkLocalFlowWithQuantities:
     def test_walk_local_flow_quantities_custom_lam(
         self, quantity_positions, quantity_velocities, unit_system
     ):
-        """Test pcf.walk_local_flow with different lambda values."""
+        """Test the local-flow walk with different lambda values."""
         # Test with higher lambda value (more momentum-dependent)
         lam_quantity = u.Q(2.0, "m")
 
@@ -250,7 +255,7 @@ class TestWalkLocalFlowWithQuantities:
     def test_walk_local_flow_quantities_with_max_dist(
         self, quantity_positions, quantity_velocities, unit_system
     ):
-        """Test pcf.walk_local_flow with max_dist constraint."""
+        """Test the local-flow walk with max_dist constraint."""
         lam_quantity = u.Q(0.5, "m")
         max_dist = u.Q(1.5, "m")
 
@@ -268,9 +273,9 @@ class TestWalkLocalFlowWithQuantities:
     def test_walk_local_flow_quantities_with_kdtree_strategy(
         self, quantity_positions, quantity_velocities, unit_system
     ):
-        """Test walk_local_flow with Quantities and KDTree strategy.
+        """Test the local-flow walk with Quantities and KDTree strategy.
 
-        This test verifies that walk_local_flow works with both Quantities
+        This test verifies that the local-flow walk works with both Quantities
         and KDTree strategy enabled. This is the real use case from the
         notebook that requires proper quaxification.
         """
@@ -294,7 +299,7 @@ class TestWalkLocalFlowWithQuantities:
 
         # Check that Quantities are preserved in output
         assert isinstance(result.positions["x"], u.AbstractQuantity)
-        assert isinstance(result.velocities["x"], u.AbstractQuantity)
+        assert isinstance(result.velocities["x"], u.AbstractQuantity)  # type: ignore[unreachable]  # mypy cannot see a Quantity here
         assert str(result.positions["x"].unit) == "m"
         assert str(result.velocities["x"].unit) == "m / s"
 
@@ -314,57 +319,8 @@ class TestMetadataFlowing:
 class TestEpitrochoidExample:
     """Tests for self-intersecting stream example from notebook."""
 
-    def test_epitrochoid_stream_creation(self):
-        """Test creating a self-intersecting epitrochoid stream with Quantities."""
-        key = jr.key(0)
-
-        def make_epitrochoid_stream(key, n=120, noise_sigma=0.5, scale=120.0):
-            """Create an OPEN epitrochoid curve with self-intersections."""
-            # Single outer rotation: 5° to 355° with 10° gap
-            t_start = 5.0 * jnp.pi / 180.0
-            t_end = 355.0 * jnp.pi / 180.0
-            t = jnp.linspace(t_start, t_end, n)
-
-            # Epitrochoid parameters
-            R = 4.0  # Fixed circle radius
-            r = 1.0  # Rolling circle radius
-            d = 3.5  # Drawing point distance
-
-            ratio = (R + r) / r
-            x0 = scale * ((R + r) * jnp.cos(t) - d * jnp.cos(ratio * t)) / 5.0
-            y0 = scale * ((R + r) * jnp.sin(t) - d * jnp.sin(ratio * t)) / 5.0
-
-            # Derivatives for velocity
-            dx0 = scale * (-(R + r) * jnp.sin(t) + d * ratio * jnp.sin(ratio * t)) / 5.0
-            dy0 = scale * ((R + r) * jnp.cos(t) - d * ratio * jnp.cos(ratio * t)) / 5.0
-
-            # Optional small positional noise
-            kx, ky = jr.split(key)
-            x = x0 + noise_sigma * jr.normal(kx, (n,))
-            y = y0 + noise_sigma * jr.normal(ky, (n,))
-
-            # Pack into unitful quantities
-            pos = {"x": u.Q(x, "m"), "y": u.Q(y, "m")}
-            vel = {"x": u.Q(dx0, "m/s"), "y": u.Q(dy0, "m/s")}
-            return pos, vel, t
-
-        pos, vel, t = make_epitrochoid_stream(key, n=100, noise_sigma=0.5, scale=120.0)
-
-        # Verify data structure
-        assert "x" in pos
-        assert "y" in pos
-        assert "x" in vel
-        assert "y" in vel
-        assert len(pos["x"]) == 100
-        assert len(vel["x"]) == 100
-        assert len(t) == 100
-
-        # Verify units
-        assert str(pos["x"].unit) == "m"
-        assert str(vel["x"].unit) == "m / s"
-
     def test_epitrochoid_walk_with_momentum(self):
-        """Test walk_local_flow on epitrochoid with different momentum values."""
+        """Test the local-flow walk on epitrochoid with different momentum values."""
         key = jr.key(0)
 
         # Create stream
@@ -480,7 +436,67 @@ class TestEpitrochoidExample:
         jumps_no_mom = count_big_jumps(ordered_no_mom, t)
         jumps_with_mom = count_big_jumps(ordered_with_mom, t)
 
-        # With momentum, should typically have fewer big jumps
-        # (though not guaranteed on a small test case)
-        assert jumps_no_mom >= 0
-        assert jumps_with_mom >= 0
+        # At the fixed key the walk jumps 13 times without momentum and never with
+        # it, so the docstring's claim is checked with a wide margin.
+        assert jumps_with_mom < jumps_no_mom, (jumps_no_mom, jumps_with_mom)
+
+
+class TestPhysicalFrame:
+    """The autoencoder's velocity-alignment frame, built from Quantity statistics."""
+
+    @staticmethod
+    def _frame(*, quantity, order=("y", "x")):
+        x = jnp.arange(5.0)
+        pos: dict[str, Any] = {k: (3 if k == "y" else 1) * x for k in order}
+        vel: dict[str, Any] = dict(pos)
+        if quantity:
+            pos = {k: u.Q(v, "kpc") for k, v in pos.items()}
+            vel = {k: u.Q(v, "kpc/Myr") for k, v in vel.items()}
+        return _PhysicalFrame.from_normalizer(pcf.nn.StandardScalerNormalizer(pos, vel))
+
+    def test_matches_the_bare_frame(self):
+        """Quantity statistics give the same frame as bare arrays."""
+        bare, quantity = self._frame(quantity=False), self._frame(quantity=True)
+
+        assert jnp.allclose(quantity.q_scale, bare.q_scale)
+        assert jnp.allclose(quantity.p_loc, bare.p_loc)
+        assert jnp.allclose(quantity.p_scale, bare.p_scale)
+
+    def test_keeps_the_component_order(self):
+        """Quantities: the frame follows the normalizer's column order, not sorted."""
+        frame = self._frame(quantity=True)  # "y" listed first
+
+        assert jnp.allclose(frame.q_scale[0], 3 * frame.q_scale[1])
+        assert jnp.allclose(frame.p_scale[0], 3 * frame.p_scale[1])
+
+    def test_mixed_compatible_units_give_the_same_direction_in_either_order(self):
+        """Compatible units of different size give one direction in either order."""
+        s = jnp.linspace(0.0, 1.0, 30)
+        q = {"x": u.Q(10 * s, "kpc"), "y": u.Q(2 * s**2, "kpc")}
+        v = {"x": u.Q(100 + 50 * s, "km/s"), "y": u.Q(20 + 30 * s, "pc/Myr")}
+
+        def direction(order):
+            qs, vs = ({k: d[k] for k in order} for d in (q, v))
+            normalizer = pcf.nn.StandardScalerNormalizer(qs, vs)
+            frame = _PhysicalFrame.from_normalizer(normalizer)
+            _, ps = normalizer.transform(qs, vs)
+            p = ps * frame.p_scale + frame.p_loc
+            p = p / jnp.linalg.norm(p, axis=1, keepdims=True)
+            return p[:, [order.index("x"), order.index("y")]]
+
+        assert jnp.allclose(direction(("x", "y")), direction(("y", "x")), atol=1e-5)
+
+    def test_rejects_a_quantity_normalizer_that_is_not_affine(self):
+        """The affinity check also runs on Quantity statistics."""
+        x = jnp.arange(5.0)
+        pos = {"x": u.Q(x, "kpc"), "y": u.Q(3 * x, "kpc")}
+        vel = {"x": u.Q(x, "kpc/Myr"), "y": u.Q(3 * x, "kpc/Myr")}
+
+        class Squared(pcf.nn.StandardScalerNormalizer):
+            def inverse_transform(self, qs, ps):
+                out_qs, out_ps = super().inverse_transform(qs, ps)
+                new_ps = {**out_ps, "y": out_ps["y"] ** 2 / u.Q(1.0, "kpc/Myr")}
+                return out_qs, new_ps
+
+        with pytest.raises(ValueError, match="not affine"):
+            _PhysicalFrame.from_normalizer(Squared(pos, vel))

@@ -2,27 +2,36 @@
 
 __all__: tuple[str, ...] = ("LocalFlowOrderer",)
 
+import dataclasses
+
 import equinox as eqx
 import jax.numpy as jnp
 import plum
-from jaxtyping import Array, Int
-
-import dataclassish
+from jaxtyping import Array, Float, Int
 
 from .base import AbstractOrderer, chord_along_ordering
 from phasecurvefit._src.abstract_result import AbstractResult
 from phasecurvefit._src.algorithm import (
     Direction,
+    NanPolicy,
     StateMetadata,
     WalkLocalFlowResult,
     _local_flow_walk,
+)
+from phasecurvefit._src.checks import (
+    check_direction,
+    check_metric_scale,
+    check_nan_policy,
+    check_position_errors,
+    check_velocity_errors,
+    check_weights,
 )
 from phasecurvefit._src.custom_types import VectorComponents
 from phasecurvefit._src.query_config import WalkConfig
 
 
 def _resolve_start_idx(
-    start_idx: int | None, init: AbstractResult | None
+    start_idx: int | None, init: AbstractResult | None, /
 ) -> int | Int[Array, ""]:
     """Pick where the walk starts, taking it from ``init`` when unset.
 
@@ -52,7 +61,9 @@ def _resolve_start_idx(
     return jnp.where(jnp.any(visited), first, 0)
 
 
-def _with_chord(result: WalkLocalFlowResult) -> WalkLocalFlowResult:
+def _finalize(
+    result: WalkLocalFlowResult, positions: VectorComponents, /
+) -> WalkLocalFlowResult:
     """Attach the arc length along the walk path.
 
     The walk has no separate backbone -- its curve is the path through the
@@ -60,9 +71,16 @@ def _with_chord(result: WalkLocalFlowResult) -> WalkLocalFlowResult:
     path. Attached here rather than inside ``_local_flow_walk`` because
     ``chord_along_ordering`` lives in ``orderers.base``, which imports from
     ``algorithm`` -- the walk cannot call it without a cycle.
+
+    ``positions`` is a parameter, not ``result.positions``, so the Quantity
+    dispatch in ``interop_unxt`` can call this too: on unit-stripped positions,
+    before reattaching the unit to the ``chord`` it returns. This is the single
+    place any future per-result postprocessing belongs -- a step added only to
+    the plain dispatch's call site, and not here, is exactly the silent drift
+    between the two paths that cost #56, #67 and #70 (see #71).
     """
-    return dataclassish.replace(
-        result, chord=chord_along_ordering(result.positions, result.indices)
+    return dataclasses.replace(
+        result, chord=chord_along_ordering(positions, result.indices)
     )
 
 
@@ -70,9 +88,14 @@ class LocalFlowOrderer(AbstractOrderer):
     """Order tracers with the velocity-following local-flow walk.
 
     This is the primary way to run the walk, via the uniform orderer interface:
-    ``pcf.order(positions, velocities)`` uses it by default. ``order()`` handles
-    ``direction="both"`` internally via ``combine_results``. (The module-level
-    ``walk_local_flow`` is a deprecated alias for the same computation.)
+    ``pcf.order(positions, velocities, pcf.orderers.LocalFlowOrderer())``. It is
+    *not* what ``pcf.order`` runs with no orderer -- that is the MST | SOM
+    default pipeline. ``order()`` handles ``direction="both"`` internally via
+    ``combine_results``.
+
+    The walk, with its momentum-weighted metric, is the algorithm of Nibauer et
+    al. (2022); if you use it in published work, please cite that paper (see
+    :doc:`/reference/citation`).
 
     Parameters
     ----------
@@ -98,13 +121,30 @@ class LocalFlowOrderer(AbstractOrderer):
 
         An explicit ``start_idx`` always wins, chained or not.
     direction
-        ``"forward"``, ``"backward"``, or ``"both"``.
+        ``"forward"``, ``"backward"``, or ``"both"``. Under ``"both"`` each
+        half stops where it would turn back toward the start, so it covers
+        only its own side of ``start_idx``.
     max_dist
         Maximum allowed neighbor distance.
     terminate_indices
         Indices that terminate the walk when reached.
     n_max
         Maximum number of iterations.
+    nan_policy
+        What to do with a NaN velocity when the metric reads velocities (the
+        default :class:`~phasecurvefit.metrics.AlignedMomentumDistanceMetric`
+        does). A position-only metric never reads them, so never raises.
+
+        ``"raise"`` (default) raises :class:`ValueError` (under ``jit``, at run
+        time, a JAX runtime error carrying the same message). ``"omit"``
+        treats NaN as a missing measurement (catalogues often lack radial
+        velocities): any step whose metric
+        distance is not finite is scored by position alone, so from a tracer
+        without a velocity the walk takes its nearest unvisited neighbour.
+
+        A zero velocity is data (a stationary tracer), not missing: under the
+        default metric that step is plain nearest-neighbour. An infinite one
+        is neither, so it raises under either policy.
 
     """
 
@@ -115,6 +155,13 @@ class LocalFlowOrderer(AbstractOrderer):
     max_dist: float = jnp.inf
     terminate_indices: frozenset[int] | None = eqx.field(static=True, default=None)
     n_max: int | None = eqx.field(static=True, default=None)
+    nan_policy: NanPolicy = eqx.field(static=True, default="raise")
+
+    def __check_init__(self) -> None:
+        """Reject an unknown ``direction`` or ``nan_policy`` at construction."""
+        check_direction(self.direction)
+        check_nan_policy(self.nan_policy)
+        check_metric_scale(self.metric_scale)
 
     @plum.dispatch
     def order(
@@ -124,11 +171,21 @@ class LocalFlowOrderer(AbstractOrderer):
         *,
         metadata: StateMetadata | None = None,
         init: AbstractResult | None = None,
+        weights: Float[Array, " n_obs"] | None = None,
+        position_errors: VectorComponents | None = None,
+        velocity_errors: VectorComponents | None = None,
     ) -> WalkLocalFlowResult:
-        """Run the local-flow walk and return its result."""
-        kwargs: dict[str, object] = {}
-        if metadata is not None:
-            kwargs["metadata"] = metadata
+        """Run the local-flow walk and return its result.
+
+        ``weights`` and ``position_errors`` do not change the walk; they are
+        validated and carried through on the result.
+        """
+        position_errors = check_position_errors(position_errors, positions)
+        velocity_errors = check_velocity_errors(velocity_errors, velocities)
+        if weights is not None:
+            weights = check_weights(
+                weights, jnp.shape(next(iter(positions.values())))[0]
+            )
         result = _local_flow_walk(
             positions,
             velocities,
@@ -139,6 +196,12 @@ class LocalFlowOrderer(AbstractOrderer):
             n_max=self.n_max,
             config=self.config,
             direction=self.direction,
-            **kwargs,
+            nan_policy=self.nan_policy,
+            metadata=metadata,
         )
-        return _with_chord(result)
+        return dataclasses.replace(
+            _finalize(result, result.positions),
+            weights=weights,
+            position_errors=position_errors,
+            velocity_errors=velocity_errors,
+        )

@@ -1,7 +1,7 @@
 """Self-Organizing Map ordering, in JAX.
 
 The 1-D SOM of Starkman et al. (2023), re-implemented in JAX. See
-:doc:`/guides/som` for the full description.
+:doc:`/explanation/som` for the full description.
 
 References
 ----------
@@ -13,6 +13,26 @@ If you use this module, please cite that paper.
 
 """
 
-__all__: tuple[str, ...] = ("SOM1D", "chord", "densify", "fit", "init_prototypes")
+__all__: tuple[str, ...] = (
+    "SOM1D",
+    "FitResult",
+    "SOMMixture",
+    "bmu_distance",
+    "bootstrap_weights",
+    "chord",
+    "densify",
+    "fit",
+    "init_prototypes",
+)
 
-from ._src.som import SOM1D, chord, densify, fit, init_prototypes
+from ._src.som import (
+    SOM1D,
+    FitResult,
+    SOMMixture,
+    bmu_distance,
+    bootstrap_weights,
+    chord,
+    densify,
+    fit,
+    init_prototypes,
+)

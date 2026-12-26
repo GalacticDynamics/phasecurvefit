@@ -1,6 +1,5 @@
 """Tests for the JAX Self-Organizing Map core."""
 
-import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -9,7 +8,15 @@ from scipy.stats import spearmanr
 
 import phasecurvefit as pcf
 from phasecurvefit import som
-from phasecurvefit._src.som import _safe_norm
+from phasecurvefit._src.som import _bin_prototypes, _safe_norm, _tube_e_step
+
+
+def _fit(pos, vel, k=8, **kwargs):
+    """Initialise ``k`` prototypes on ``(pos, vel)`` and fit them, spatially."""
+    pq, pp = som.init_prototypes(pos, vel, n_prototypes=k)
+    return som.fit(
+        pq, pp, pos, vel, metric=pcf.metrics.SpatialDistanceMetric(), **kwargs
+    )
 
 
 def test_init_prototypes_shape(helix):
@@ -64,26 +71,16 @@ def test_init_prototypes_rejects_too_few_points():
 
 
 def test_fit_moves_prototypes_onto_the_curve(helix):
-    """Trained prototypes sit close to the helix they were fit to."""
+    """Trained prototypes sit on the helix they were fit to, in lattice order."""
     pos, vel, _ = helix(n=300)
-    pq, pp = som.init_prototypes(pos, vel, n_prototypes=12)
-    fq, fp = som.fit(
-        pq, pp, pos, vel, metric=pcf.metrics.SpatialDistanceMetric(), n_epochs=40
-    )
+    result = _fit(pos, vel, 12, n_epochs=40)
+    fq = result.prototype_positions
     # every prototype is within a small distance of some datum
     proto = jnp.stack([fq["x"], fq["y"], fq["z"]], axis=-1)
     data = jnp.stack([pos["x"], pos["y"], pos["z"]], axis=-1)
     d = jnp.linalg.norm(proto[:, None, :] - data[None, :, :], axis=-1)
     assert float(jnp.max(jnp.min(d, axis=1))) < 0.2
-
-
-def test_fit_preserves_lattice_order_along_the_curve(helix):
-    """The lattice stays monotone in the helix's z coordinate."""
-    pos, vel, _ = helix(n=300)
-    pq, pp = som.init_prototypes(pos, vel, n_prototypes=12)
-    fq, _ = som.fit(
-        pq, pp, pos, vel, metric=pcf.metrics.SpatialDistanceMetric(), n_epochs=40
-    )
+    # and the lattice stays monotone in the helix's z coordinate
     dz = jnp.diff(fq["z"])
     assert jnp.all(dz > 0) or jnp.all(dz < 0)
 
@@ -93,17 +90,197 @@ def test_fit_is_jittable(helix):
     pq, pp = som.init_prototypes(pos, vel, n_prototypes=8)
     metric = pcf.metrics.SpatialDistanceMetric()
     fn = jax.jit(lambda a, b, c, d: som.fit(a, b, c, d, metric=metric, n_epochs=5))
-    out_q, _ = fn(pq, pp, pos, vel)
-    assert out_q["x"].shape == (8,)
+    result = fn(pq, pp, pos, vel)
+    assert result.prototype_positions["x"].shape == (8,)
+    assert result.kept.shape == (100,)
 
 
 def test_fit_is_deterministic(helix):
     pos, vel, _ = helix(n=100)
     pq, pp = som.init_prototypes(pos, vel, n_prototypes=8)
     metric = pcf.metrics.SpatialDistanceMetric()
-    a, _ = som.fit(pq, pp, pos, vel, metric=metric, n_epochs=10)
-    b, _ = som.fit(pq, pp, pos, vel, metric=metric, n_epochs=10)
-    assert jnp.allclose(a["x"], b["x"])
+    a = som.fit(pq, pp, pos, vel, metric=metric, n_epochs=10)
+    b = som.fit(pq, pp, pos, vel, metric=metric, n_epochs=10)
+    assert jnp.allclose(a.prototype_positions["x"], b.prototype_positions["x"])
+
+
+def test_fit_weights_none_matches_all_ones(helix):
+    """``weights=None`` (default) is exactly the equally-weighted update."""
+    pos, vel, _ = helix(n=100)
+    pq, pp = som.init_prototypes(pos, vel, n_prototypes=8)
+    metric = pcf.metrics.SpatialDistanceMetric()
+    a = som.fit(pq, pp, pos, vel, metric=metric, n_epochs=10)
+    b = som.fit(pq, pp, pos, vel, metric=metric, n_epochs=10, weights=jnp.ones(100))
+    assert jnp.allclose(a.prototype_positions["x"], b.prototype_positions["x"])
+
+
+def test_fit_zero_weight_excludes_a_datum(helix):
+    """A zero-weighted datum pulls on no prototype, without changing any shape."""
+    pos, vel, _ = helix(n=100)
+    pq, pp = som.init_prototypes(pos, vel, n_prototypes=8)
+    metric = pcf.metrics.SpatialDistanceMetric()
+    weights = jnp.ones(100).at[0].set(0.0)
+    # Moving the excluded datum far away must not move any trained prototype,
+    # since its weighted contribution to every segment sum is zero either way.
+    moved = {k: v.at[0].add(1e3) for k, v in pos.items()}
+    a = som.fit(pq, pp, pos, vel, metric=metric, n_epochs=10, weights=weights)
+    b = som.fit(pq, pp, moved, vel, metric=metric, n_epochs=10, weights=weights)
+    assert jnp.allclose(a.prototype_positions["x"], b.prototype_positions["x"])
+
+
+def test_bmu_distance_shape_and_sign(helix):
+    pos, vel, _ = helix(n=60)
+    result = _fit(pos, vel, n_epochs=20)
+    d = som.bmu_distance(
+        pcf.metrics.SpatialDistanceMetric(),
+        0.0,
+        pos,
+        vel,
+        result.prototype_positions,
+        result.prototype_velocities,
+    )
+    assert d.shape == (60,)
+    assert bool(jnp.all(d >= 0))
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        ({"n_epochs": 0}, "n_epochs"),
+        ({"sigma_end": 0.0}, "sigma_end"),
+        ({"sigma_start": -1.0}, "sigma_start"),
+    ],
+)
+def test_fit_rejects_a_bad_schedule(helix, kwargs, match):
+    """``fit`` raises on an empty or non-positive schedule."""
+    pos, vel, _ = helix(n=30)
+    with pytest.raises(ValueError, match=match):
+        _fit(pos, vel, 6, **kwargs)
+
+
+class TestFitOutlierMixture:
+    """``fit``'s ``outlier_mixture``: curve-or-background membership."""
+
+    def test_none_keeps_everything(self, helix):
+        """``outlier_mixture=None`` (default) keeps every point at membership 1."""
+        pos, vel, _ = helix(n=60)
+        result = _fit(pos, vel, n_epochs=20)
+        assert bool(jnp.all(result.kept))
+        np.testing.assert_array_equal(result.responsibility, np.ones(60))
+
+    def test_rejects_a_wild_outlier(self, helix):
+        """A single point flung far off the curve is rejected, the rest kept."""
+        pos, vel, _ = helix(n=100, scatter=0.05)
+        pos = dict(pos)
+        pos["x"] = pos["x"].at[7].add(50.0)
+        result = _fit(pos, vel, n_epochs=20, outlier_mixture=som.SOMMixture())
+        assert not bool(result.kept[7])
+        assert int(result.kept.sum()) == 99
+
+    def test_clean_data_keeps_everything(self, helix):
+        """No spurious rejections on a curve with no outliers."""
+        pos, vel, _ = helix(n=100, scatter=0.05)
+        result = _fit(pos, vel, n_epochs=20, outlier_mixture=som.SOMMixture())
+        assert bool(jnp.all(result.kept))
+
+    def test_is_jittable_and_vmappable(self, helix):
+        """The mixture compiles under jit and maps under vmap."""
+        pos, vel, _ = helix(n=60, scatter=0.05)
+        pq, pp = som.init_prototypes(pos, vel, n_prototypes=8)
+        metric = pcf.metrics.SpatialDistanceMetric()
+
+        def run(a, b, c, d):
+            return som.fit(a, b, c, d, metric=metric, outlier_mixture=som.SOMMixture())
+
+        eager = run(pq, pp, pos, vel)
+        jitted = jax.jit(run)(pq, pp, pos, vel)
+        # float32 sums reorder under jit.
+        np.testing.assert_allclose(
+            jitted.responsibility, eager.responsibility, rtol=1e-3, atol=1e-3
+        )
+        batched = jax.vmap(run, in_axes=(None, None, 0, None))(
+            pq, pp, {k: jnp.stack([v, v]) for k, v in pos.items()}, vel
+        )
+        assert batched.responsibility.shape == (2, 60)
+
+    def test_x64_keeps_float32(self, helix):
+        """Under x64, float32 data train and return float32 throughout."""
+        pos, vel, _ = helix(n=60, scatter=0.05)
+        pos = {k: v.astype(jnp.float32) for k, v in pos.items()}
+        vel = {k: v.astype(jnp.float32) for k, v in vel.items()}
+        with jax.enable_x64(new_val=True):
+            pq, pp = som.init_prototypes(pos, vel, n_prototypes=8)
+            result = som.fit(
+                pq,
+                pp,
+                pos,
+                vel,
+                metric=pcf.metrics.SpatialDistanceMetric(),
+                outlier_mixture=som.SOMMixture(),
+            )
+        assert result.responsibility.dtype == jnp.float32
+        assert result.prototype_positions["x"].dtype == jnp.float32
+
+    def test_background_density_sets_the_crossover(self, helix):
+        """A background too faint to explain anything rejects nothing."""
+        pos, vel, _ = helix(n=100, scatter=0.05)
+        pos = dict(pos)
+        pos["x"] = pos["x"].at[7].add(50.0)
+        result = _fit(
+            pos,
+            vel,
+            n_epochs=20,
+            outlier_mixture=som.SOMMixture(background_density=1e-30),
+        )
+        assert bool(jnp.all(result.kept))
+
+    def test_weights_count_as_copies(self, helix):
+        """Weight 2 on a datum fits exactly as two coincident copies of it.
+
+        In float64, so the only difference left is summation order.
+        """
+        with jax.enable_x64(new_val=True):
+            pos, vel, _ = helix(n=80, scatter=0.05)
+            pos = {k: v.astype(jnp.float64) for k, v in pos.items()}
+            vel = {k: v.astype(jnp.float64) for k, v in vel.items()}
+            pos["x"] = pos["x"].at[3].add(5.0)  # an outlier among the doubled
+            pq, pp = som.init_prototypes(pos, vel, n_prototypes=8)
+            metric = pcf.metrics.SpatialDistanceMetric()
+            mix = som.SOMMixture()
+            w = jnp.ones(80).at[:20].set(2.0)
+            weighted = som.fit(
+                pq, pp, pos, vel, metric=metric, weights=w, outlier_mixture=mix
+            )
+
+            def dup(c):
+                return {k: jnp.concat([v, v[:20]]) for k, v in c.items()}
+
+            copies = som.fit(
+                pq, pp, dup(pos), dup(vel), metric=metric, outlier_mixture=mix
+            )
+        for k in pos:
+            np.testing.assert_allclose(
+                weighted.prototype_positions[k],
+                copies.prototype_positions[k],
+                rtol=1e-10,
+                atol=1e-10,
+            )
+        np.testing.assert_allclose(
+            weighted.responsibility, copies.responsibility[:80], rtol=1e-8, atol=1e-10
+        )
+        assert not bool(weighted.kept[3])
+
+    @pytest.mark.parametrize(
+        ("kwargs", "match"),
+        [
+            ({"background_density": 0.0}, "background_density"),
+            ({"background_inflate": 0.0}, "background_inflate"),
+        ],
+    )
+    def test_invalid_config_raises(self, kwargs, match):
+        """Out-of-range settings are rejected at construction."""
+        with pytest.raises(ValueError, match=match):
+            som.SOMMixture(**kwargs)
 
 
 def test_densify_vertex_count(line):
@@ -118,15 +295,6 @@ def test_densify_of_a_straight_line_stays_straight(line):
     bq, _ = som.densify(pos, vel, factor=8)
     assert float(jnp.max(jnp.abs(bq["y"]))) < 1e-5
     assert jnp.all(jnp.diff(bq["x"]) > 0)
-
-
-def test_densify_is_uniform_in_arc_length():
-    ang = jnp.linspace(0.0, jnp.pi, 12)
-    pos = {"x": jnp.cos(ang), "y": jnp.sin(ang)}
-    vel = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
-    bq, _ = som.densify(pos, vel, factor=10)
-    seg = jnp.hypot(jnp.diff(bq["x"]), jnp.diff(bq["y"]))
-    assert float(jnp.std(seg) / jnp.mean(seg)) < 1e-3
 
 
 def test_densify_passes_through_the_endpoints(flat_vel):
@@ -241,8 +409,10 @@ def test_chord_recovers_the_curve_order(helix, build, seeded):
     metric = pcf.metrics.SpatialDistanceMetric()
     ordering = jnp.argsort(t) if seeded else None
     pq, pp = som.init_prototypes(pos, vel, n_prototypes=20, ordering=ordering)
-    fq, fp = som.fit(pq, pp, pos, vel, metric=metric, n_epochs=60)
-    bq, bp = som.densify(fq, fp, factor=10)
+    result = som.fit(pq, pp, pos, vel, metric=metric, n_epochs=60)
+    bq, bp = som.densify(
+        result.prototype_positions, result.prototype_velocities, factor=10
+    )
     lam = som.chord(bq, bp, pos, vel, metric=metric)
     assert abs(spearmanr(np.asarray(t), np.asarray(lam)).statistic) > 0.99
 
@@ -280,9 +450,9 @@ def test_init_prototypes_rejects_a_padded_ordering(line):
     """
     n = 12
     pos, vel = line(n, 11.0)
-    padded = jnp.concatenate([jnp.arange(n - 2, -1, -1), jnp.array([-1])])
+    padded = jnp.concat([jnp.arange(n - 2, -1, -1), jnp.array([-1])])
 
-    with pytest.raises(eqx.EquinoxRuntimeError, match="only valid indices"):
+    with pytest.raises(ValueError, match="only valid indices"):
         som.init_prototypes(pos, vel, n_prototypes=5, ordering=padded)
 
     # The documented remedy works, and gives a different answer.
@@ -291,8 +461,8 @@ def test_init_prototypes_rejects_a_padded_ordering(line):
 
     # The upper bound is guarded too. An index past the end is clamped to the
     # last element rather than raising, so it mis-bins exactly like the -1 case.
-    too_big = jnp.concatenate([jnp.arange(n - 1), jnp.array([n + 7])])
-    with pytest.raises(eqx.EquinoxRuntimeError, match="only valid indices"):
+    too_big = jnp.concat([jnp.arange(n - 1), jnp.array([n + 7])])
+    with pytest.raises(ValueError, match="only valid indices"):
         som.init_prototypes(pos, vel, n_prototypes=5, ordering=too_big)
 
 
@@ -311,7 +481,7 @@ def test_fit_leaves_unreached_prototypes_in_place(flat_vel):
     pq = {"x": jnp.linspace(10.0, 10.5, n_proto), "y": jnp.zeros(n_proto)}
     pp = flat_vel(n_proto)
 
-    fq, _ = som.fit(
+    result = som.fit(
         pq,
         pp,
         pos,
@@ -323,6 +493,7 @@ def test_fit_leaves_unreached_prototypes_in_place(flat_vel):
     )
 
     # Nothing teleports to the origin, and every prototype stays near the data.
+    fq = result.prototype_positions
     assert int(jnp.sum(fq["x"] == 0.0)) == 0
     assert float(jnp.min(fq["x"])) > 9.0
 
@@ -334,7 +505,7 @@ class TestComponentKeyValidation:
         """A prototype dict missing a data component must not reach the loop."""
         pos, vel = line(20, 9.0)
         pq, pp = som.init_prototypes(pos, vel, n_prototypes=6)
-        del pq["y"]
+        pq = {k: v for k, v in pq.items() if k != "y"}
         with pytest.raises(ValueError, match="same component keys"):
             som.fit(pq, pp, pos, vel, metric=pcf.metrics.SpatialDistanceMetric())
 
@@ -398,20 +569,24 @@ class TestComponentKeyValidation:
             som.chord(bq, bp, pos, vel, metric=pcf.metrics.SpatialDistanceMetric())
 
 
-def test_densify_does_not_perturb_a_clean_backbone():
-    """The tie-breaking nudge must not touch a strictly increasing arc length.
-
-    It shifts every entry by ``i * eps``, which accumulates with vertex count,
-    so applying it unconditionally rescaled the track by ~1e-4 at large M.
-    """
+@pytest.mark.parametrize(
+    ("factor", "tol"),
+    [
+        pytest.param(10, 1e-3, id="uniform"),
+        # Tighter: the tie-breaking nudge shifts every entry by ``i * eps``,
+        # which accumulates with vertex count, so applying it unconditionally
+        # rescaled the track by ~1e-4 at large M. It showed up as a systematic
+        # spacing gradient, and must not touch a strictly increasing arc length.
+        pytest.param(40, 1e-4, id="clean-backbone-not-perturbed"),
+    ],
+)
+def test_densify_is_uniform_in_arc_length(factor, tol):
     ang = jnp.linspace(0.0, jnp.pi, 12)
     pos = {"x": jnp.cos(ang), "y": jnp.sin(ang)}
     vel = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
-    bq, _ = som.densify(pos, vel, factor=40)
+    bq, _ = som.densify(pos, vel, factor=factor)
     seg = jnp.hypot(jnp.diff(bq["x"]), jnp.diff(bq["y"]))
-    # tighter than test_densify_is_uniform_in_arc_length: the drift showed up
-    # as a systematic spacing gradient
-    assert float(jnp.std(seg) / jnp.mean(seg)) < 1e-4
+    assert float(jnp.std(seg) / jnp.mean(seg)) < tol
 
 
 def test_densify_still_handles_coincident_prototypes(flat_vel):
@@ -515,6 +690,68 @@ class TestNumericalHazards:
         assert int(jnp.sum(pq["x"] == 0.0)) == 0
         assert jnp.all(jnp.diff(pq["x"]) > 0)
         assert float(pq["x"].max()) == pytest.approx(1000.0, rel=1e-3)
+
+    def test_large_binning_is_exact_with_a_traced_count(self):
+        """Above ``2**31`` the bins come from ``ceil(j m / K)`` on the device.
+
+        A chained SOM bins a traced number of visited points ``m``, so the
+        bin starts cannot be formed on the host. Compared against the exact
+        int64 bin of each rank, with padding after the first ``m`` points.
+        """
+        big_m, k, m = 100_000, 25_000, 90_000
+        assert big_m * k > 2**31, "test no longer takes the large branch"
+        x = jnp.linspace(0.0, 1000.0, big_m)
+        pos, vel = {"x": x}, {"x": jnp.ones(big_m)}
+        pq, _ = jax.jit(lambda n: _bin_prototypes(pos, vel, n, k))(jnp.asarray(m))
+
+        seg = np.arange(m, dtype=np.int64) * k // m
+        want = np.bincount(seg, weights=np.asarray(x[:m], np.float64)) / np.bincount(
+            seg
+        )
+        np.testing.assert_allclose(pq["x"], want, rtol=1e-5)
+
+    def test_large_binning_rejects_a_lattice_it_cannot_bin_exactly(self):
+        """``j b < K**2`` must fit int32, which caps ``K`` at 46340."""
+        k = 46_341
+        pos, vel = {"x": jnp.zeros(k)}, {"x": jnp.zeros(k)}
+        with pytest.raises(ValueError, match="at most 46340"):
+            _bin_prototypes(pos, vel, k, k)
+
+    @pytest.mark.parametrize(
+        "scale",
+        [1.0, 1e-8, 1e18, 3.086e19],
+        ids=["1", "1e-8", "1e18", "kpc-in-m"],
+    )
+    def test_pca_fallback_survives_large_position_magnitude(self, scale):
+        """The PCA fallback's Gram matrix squared positions in float32.
+
+        1 kpc in SI units is ~3.086e19 m -- ordinary galactic data, stripped
+        into an SI unit system by the ``unxt`` interop. Squared in the Gram
+        (``centered.T @ centered``), that overflows float32's ~3.4e38 ceiling
+        with no exception and no NaN in the *output* -- just a wrong axis and
+        a silently corrupted ordering, since ``eigh`` of an inf-valued matrix
+        returns NaN eigenvectors that ``argsort`` still happily ranks. SVD on
+        the centred matrix directly avoids the squaring that causes this.
+        """
+        n = 100
+        noise_key, shuffle_key = jax.random.split(jax.random.key(0))
+        t = scale * jnp.linspace(0.0, 10.0, n)
+        x = t + scale * 0.01 * jax.random.normal(noise_key, (n,))
+        y = 0.5 * t
+        perm = jax.random.permutation(shuffle_key, n)
+        # Forced rather than left to the ambient dtype: with `jax_enable_x64`
+        # on, `linspace`/`normal` would come back float64, whose ~1.8e308
+        # ceiling never overflows at these scales, and the test would pass
+        # without exercising the float32 path it exists to guard.
+        pos = {"x": x[perm].astype(jnp.float32), "y": y[perm].astype(jnp.float32)}
+        vel = {
+            "x": jnp.ones(n, dtype=jnp.float32),
+            "y": jnp.full(n, 0.5, dtype=jnp.float32),
+        }
+        pq, _ = som.init_prototypes(pos, vel, n_prototypes=8)
+        assert all(jnp.all(jnp.isfinite(v)) for v in pq.values())
+        dx = jnp.diff(pq["x"])
+        assert jnp.all(dx > 0) or jnp.all(dx < 0)
 
     def test_chord_is_invariant_to_the_position_scale(self):
         """``_TINY`` guarded ``|s|^2``, which carries (length)^2 units.
@@ -661,8 +898,8 @@ class TestNumericalHazards:
         """A non-permutation passed the range check and scrambled the lattice."""
         pos = {"x": jnp.linspace(0.0, 9.0, 20), "y": jnp.zeros(20)}
         vel = {"x": jnp.ones(20), "y": jnp.zeros(20)}
-        dup = jnp.concatenate([jnp.arange(10), jnp.arange(10)])
-        with pytest.raises(eqx.EquinoxRuntimeError, match="must not repeat"):
+        dup = jnp.concat([jnp.arange(10), jnp.arange(10)])
+        with pytest.raises(ValueError, match="must not repeat"):
             som.init_prototypes(pos, vel, n_prototypes=5, ordering=dup)
 
     def test_a_visited_subset_is_still_accepted(self):
@@ -673,3 +910,19 @@ class TestNumericalHazards:
             pos, vel, n_prototypes=5, ordering=jnp.arange(0, 20, 2)
         )
         assert jnp.all(jnp.diff(pq["x"]) > 0)
+
+
+def test_tube_distance_to_a_distant_line_is_not_rounding_noise():
+    """Data on a segment far from the origin lie at distance ~0 from it.
+
+    ``|rel|^2 - t^2`` in float32 is off by ~0.1 here, which swamps the narrow
+    width a noise-free fit reaches and made which data were rejected depend on
+    the JAX version.
+    """
+    k = jnp.arange(0.0, 1000.0, 10.0)
+    q = jnp.stack([k, k], axis=1)
+    proto = jnp.array([[0.0, 0.0], [1000.0, 1000.0]])
+    _, d2 = _tube_e_step(
+        q, proto, jnp.ones(k.size), jnp.float32(0.5), jnp.float32(1e-6), jnp.log(1e-3)
+    )
+    assert jnp.all(d2 < 1e-3)

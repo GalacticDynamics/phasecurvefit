@@ -3,16 +3,24 @@
 __all__: tuple[str, ...] = ("AbstractNormalizer", "StandardScalerNormalizer")
 
 import abc
+from typing import Any
 
+import jax
 import jax.numpy as jnp
 import plum
+import wadler_lindig as wl
 from jaxtyping import Array, Float
 
-from phasecurvefit._src.custom_types import VectorComponents
+from phasecurvefit._src._repr import ReprMixin, attrs_pdoc
+from phasecurvefit._src.custom_types import ArrayComponents, VectorComponents
 
 
-class AbstractNormalizer(metaclass=abc.ABCMeta):
+class AbstractNormalizer(ReprMixin, metaclass=abc.ABCMeta):
     """Abstract base class for normalizers used in autoencoders."""
+
+    def __pdoc__(self, **kw: Any) -> wl.AbstractDoc:
+        """Return the constructor form, from the instance attributes."""
+        return attrs_pdoc(self, vars(self).items(), **kw)
 
     @abc.abstractmethod
     def __init__(
@@ -26,10 +34,37 @@ class AbstractNormalizer(metaclass=abc.ABCMeta):
     ) -> tuple[Float[Array, "N D"], Float[Array, "N D"]]:
         """Transform the data using the fitted normalizer."""
 
+    def transform_position_errors(
+        self, errors: VectorComponents
+    ) -> Float[Array, "N D"]:
+        """Rescale position errors to the normalized frame (no centering).
+
+        Not abstract, so a normalizer written before position errors existed
+        still works; it only fails when errors are actually given.
+        """
+        msg = (
+            f"{type(self).__name__} does not support position errors; "
+            "implement `transform_position_errors`."
+        )
+        raise NotImplementedError(msg)
+
+    def transform_velocity_errors(
+        self, errors: VectorComponents
+    ) -> Float[Array, "N D"]:
+        """Rescale velocity errors to the normalized frame (no centering).
+
+        Not abstract, for the same reason as `transform_position_errors`.
+        """
+        msg = (
+            f"{type(self).__name__} does not support velocity errors; "
+            "implement `transform_velocity_errors`."
+        )
+        raise NotImplementedError(msg)
+
     @abc.abstractmethod
     def inverse_transform(
         self, qs: Float[Array, "N D"], ps: Float[Array, "N D"]
-    ) -> tuple[VectorComponents, VectorComponents]:
+    ) -> tuple[ArrayComponents, ArrayComponents]:
         """Inverse transform the data back to original space."""
 
     @property
@@ -38,6 +73,10 @@ class AbstractNormalizer(metaclass=abc.ABCMeta):
         """Number of spatial dimensions the normalizer was fitted on."""
 
 
+# A pytree, so a model that holds one can be returned from ``jit``: the
+# statistics are traced values there, and an opaque leaf would keep them as
+# leaked tracers.
+@jax.tree_util.register_pytree_with_keys_class
 class StandardScalerNormalizer(AbstractNormalizer):
     """Standardize phase-space data to zero mean and unit variance.
 
@@ -83,7 +122,7 @@ class StandardScalerNormalizer(AbstractNormalizer):
     ) -> None:
         # Resolves to the plain no-op ``AbstractNormalizer.__init__`` (next in
         # the MRO), not back into this plum dispatch. Kept for static checkers.
-        super().__init__(qs, ps)
+        super().__init__(qs, ps)  # type: ignore[safe-super]  # no-op abstract init
 
         # Positions
         self.q_comps = list(qs.keys())
@@ -96,6 +135,34 @@ class StandardScalerNormalizer(AbstractNormalizer):
         vs = jnp.stack(list(ps.values()), axis=1)
         self.p_mean = jnp.mean(vs, axis=0)
         self.p_std = jnp.std(vs, axis=0) + 1e-8  # Prevent division by zero
+
+    def tree_flatten_with_keys(
+        self,
+    ) -> tuple[
+        tuple[tuple[Any, Any], ...],
+        tuple[tuple[str, ...], tuple[str, ...]],
+    ]:
+        """Flatten to the statistics, with the component names as static data."""
+        children = tuple(
+            (jax.tree_util.GetAttrKey(k), getattr(self, k))
+            for k in ("q_mean", "q_std", "p_mean", "p_std")
+        )
+        return children, (tuple(self.q_comps), tuple(self.p_comps))
+
+    @classmethod
+    def tree_unflatten(
+        cls,
+        aux: tuple[tuple[str, ...], tuple[str, ...]],
+        children: tuple[Any, ...],
+    ) -> "StandardScalerNormalizer":
+        """Rebuild from the flattened form, bypassing ``__init__``.
+
+        ``__init__`` computes the statistics, which are already in ``children``.
+        """
+        n = object.__new__(cls)
+        n.q_comps, n.p_comps = list(aux[0]), list(aux[1])
+        n.q_mean, n.q_std, n.p_mean, n.p_std = children
+        return n
 
     @plum.dispatch
     def transform(
@@ -112,9 +179,23 @@ class StandardScalerNormalizer(AbstractNormalizer):
 
         return out_qs, out_ps
 
+    @plum.dispatch
+    def transform_position_errors(
+        self, errors: VectorComponents
+    ) -> Float[Array, "N D"]:
+        """Divide position errors by the per-component scale: they don't shift."""
+        return jnp.stack([errors[k] for k in self.q_comps], axis=1) / self.q_std
+
+    @plum.dispatch
+    def transform_velocity_errors(
+        self, errors: VectorComponents
+    ) -> Float[Array, "N D"]:
+        """Divide velocity errors by the per-component scale: they don't shift."""
+        return jnp.stack([errors[k] for k in self.p_comps], axis=1) / self.p_std
+
     def inverse_transform(
         self, qs: Float[Array, "N D"], ps: Float[Array, "N D"]
-    ) -> tuple[VectorComponents, VectorComponents]:
+    ) -> tuple[ArrayComponents, ArrayComponents]:
         """Inverse the standardization to return to original data space."""
         # Positions
         qs = (qs * self.q_std) + self.q_mean

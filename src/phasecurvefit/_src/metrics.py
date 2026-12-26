@@ -1,7 +1,7 @@
 """Distance metrics for phase-space walks.
 
 This module provides pluggable distance metrics that control how the
-`walk_local_flow` algorithm selects the next point in a trajectory.
+local-flow walk selects the next point in a trajectory.
 """
 
 __all__: tuple[str, ...] = (
@@ -25,13 +25,14 @@ from .phasespace import (
     unit_direction,
     unit_velocity,
 )
+from phasecurvefit._src._repr import ReprMixin
 
 vec_euclidean_distance = jax.vmap(euclidean_distance, in_axes=(None, 0))
 vec_unit_direction = jax.vmap(unit_direction, in_axes=(None, 0))
 vec_cosine_similarity = jax.vmap(cosine_similarity, in_axes=(None, 0))
 
 
-class AbstractDistanceMetric(eqx.Module):
+class AbstractDistanceMetric(ReprMixin, eqx.Module):
     """Abstract base class for distance metrics in phase-space walks.
 
     A distance metric computes modified distances between a current point and
@@ -50,7 +51,7 @@ class AbstractDistanceMetric(eqx.Module):
     --------
     >>> import phasecurvefit as pcf
     >>> metric = pcf.metrics.AlignedMomentumDistanceMetric()
-    >>> # Use with walk_local_flow via metric parameter
+    >>> # Use with the local-flow walk via the metric parameter
 
     """
 
@@ -170,7 +171,7 @@ class SpatialDistanceMetric(AbstractDistanceMetric):
         """
         del current_vel, velocities, metric_scale
         # Compute Euclidean distances in position space (vmap over array)
-        return vec_euclidean_distance(current_pos, positions)
+        return vec_euclidean_distance(current_pos, positions)  # type: ignore[return-value]  # jax.vmap keeps the scalar signature
 
 
 @final
@@ -264,7 +265,7 @@ class AlignedMomentumDistanceMetric(AbstractDistanceMetric):
         cos_sim = vec_cosine_similarity(unit_vel, unit_dirs)
 
         # Momentum distance: d = d0 + λ * (1 - cos_sim)
-        return d0 + metric_scale * (1.0 - cos_sim)
+        return d0 + metric_scale * (1.0 - cos_sim)  # type: ignore[return-value]  # jax.vmap keeps the scalar signature
 
 
 @final
