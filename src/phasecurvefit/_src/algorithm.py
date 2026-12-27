@@ -201,23 +201,50 @@ def check_velocities(vs: VectorComponents, nan_policy: str, /) -> VectorComponen
 
 def _turned_back(
     start_x: VectorComponents,
-    start_v: VectorComponents,
     next_x: VectorComponents,
     step_length: Array,
     /,
-    *,
-    at_start: Array,
 ) -> Array:
-    """Whether a step heads back toward where the walk began.
+    """Whether the next tracer is nearer the walk's start than the current one.
 
-    On the first step (``at_start``), a step against the walk's own direction
-    at the start: nothing lies on this side, e.g. starting at an end. After
-    that, a next tracer nearer the start than to the current one. Strict, so
-    the first step -- from the start itself -- is never "nearer".
+    Strict, so the first step -- from the start itself -- is never "nearer".
     """
-    heading = sum((next_x[k] - start_x[k]) * start_v[k] for k in start_x)  # type: ignore[operator, misc]  # ArrayLike arithmetic
-    nearer_start = euclidean_distance(start_x, next_x) < step_length
-    return jnp.where(at_start, heading < 0, nearer_start)
+    return jnp.asarray(euclidean_distance(start_x, next_x) < step_length)
+
+
+def _half_candidates(
+    cand_xs: VectorComponents,
+    cur_x: VectorComponents,
+    start_x: VectorComponents,
+    start_v: VectorComponents,
+    first_step: Bool[Array, ""],
+    /,
+    *,
+    forward: bool,
+    active: bool,
+    skip_nearer: bool,
+) -> Bool[Array, " M"]:
+    """Which candidates a half of ``direction="both"`` may step to.
+
+    The first step goes only to the half's own side of the start, by the sign of
+    the position along the start velocity (``start_v`` is already negated for a
+    backward walk). The forward half keeps the start's plane, and a NaN
+    heading, so a start with no usable velocity puts every tracer ahead; the
+    backward half keeps neither, so no tracer is on both sides. With
+    ``skip_nearer``, later steps also skip any tracer nearer the start than the
+    current one, which would double back over the other half. With ``active``
+    false every candidate is allowed.
+    """
+    if not active:
+        return jnp.ones(jnp.shape(cand_xs[zeroth(cand_xs)]), dtype=bool)
+    heading = jnp.asarray(
+        sum((cand_xs[k] - start_x[k]) * start_v[k] for k in start_x)  # type: ignore[operator, misc]  # ArrayLike arithmetic
+    )
+    on_side = ~(heading < 0) if forward else heading > 0
+    nearer_start = vec_euclidean_distance(start_x, cand_xs) < vec_euclidean_distance(
+        cur_x, cand_xs
+    )
+    return (on_side | ~first_step) & (~nearer_start | (not skip_nearer))
 
 
 class WalkOptions(eqx.Module):
@@ -353,11 +380,27 @@ def _walk_body(
         cand_unvisited = unvisited[candidate_idxs]
         cand_xs = jtu.map(lambda x: x[candidate_idxs], xs)
 
+    cur_x = jtu.map(lambda x: x[cur_idx], xs)
+    spatial_ds = vec_euclidean_distance(cur_x, cand_xs)
+
+    # Under ``direction="both"`` a half keeps off the other's tracers. Its first
+    # step goes to its own side of the start. After that a metric that ignores
+    # velocity skips any tracer nearer the start than the current one, and a
+    # metric that reads velocity stops at such a tracer, below.
+    cand_unvisited = cand_unvisited & _half_candidates(
+        cand_xs,
+        cur_x,
+        start_x,
+        start_v,
+        cur_idx == start_idx,
+        forward=not opts.backward,
+        active=opts.stop_at_start,
+        skip_nearer=not config.metric.uses_velocity,
+    )
+
     # A candidate whose metric distance is not finite -- a missing (NaN)
     # velocity under ``nan_policy="omit"``, at either end -- is scored by
     # position alone. Left NaN, ``argmin`` would return the first NaN.
-    cur_x = jtu.map(lambda x: x[cur_idx], xs)
-    spatial_ds = vec_euclidean_distance(cur_x, cand_xs)
     ds = jnp.where(jnp.isfinite(ds), ds, spatial_ds)
 
     # Nearest unvisited candidate under the metric.
@@ -382,14 +425,12 @@ def _walk_body(
         jnp.logical_or(min_dist > max_dist, jnp.isinf(best_dist)),
         spatial_ds[best] > max_dist,
     )
-    # One half of ``direction="both"`` also stops where it turns back.
-    # Always evaluated (a few scalar ops) and masked, rather than branched.
+    # A half stops where its next tracer is nearer the start than the current
+    # one. A metric that ignores velocity has already skipped such tracers
+    # above, so for it this never fires. Always evaluated (a few scalar ops) and
+    # masked, rather than branched.
     turned_back = _turned_back(
-        start_x,
-        start_v,
-        jtu.map(lambda x: x[best], cand_xs),
-        spatial_ds[best],
-        at_start=cur_idx == start_idx,
+        start_x, jtu.map(lambda x: x[best], cand_xs), spatial_ds[best]
     )
     new_stop = jnp.logical_or(new_stop, opts.stop_at_start & turned_back)
 
