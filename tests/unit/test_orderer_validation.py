@@ -135,3 +135,15 @@ def test_som_fit_integer_data():
     )
     assert jnp.issubdtype(result.prototype_positions["x"].dtype, jnp.floating)
     assert bool(jnp.all(jnp.isfinite(result.prototype_positions["x"])))
+
+
+def test_negative_n_max_rejected_at_construction():
+    """A negative walk length is an error, not a silent start-only walk."""
+    with pytest.raises(ValueError, match="n_max must be non-negative"):
+        pcf.orderers.LocalFlowOrderer(n_max=-3)
+
+
+@pytest.mark.parametrize("n_max", [None, 0, 5])
+def test_n_max_accepted(n_max):
+    """``None`` and any non-negative walk length build."""
+    assert pcf.orderers.LocalFlowOrderer(n_max=n_max).n_max == n_max

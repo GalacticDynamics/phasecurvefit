@@ -8,12 +8,8 @@ from scipy.stats import spearmanr
 
 import phasecurvefit as pcf
 from phasecurvefit import som
-from phasecurvefit._src.som import (
-    _bin_prototypes,
-    _safe_norm,
-    _tube_e_step,
-    _unit_length,
-)
+from phasecurvefit._src.phasespace import safe_norm as _safe_norm
+from phasecurvefit._src.som import _bin_prototypes, _tube_e_step, _unit_length
 
 
 def _fit(pos, vel, k=8, **kwargs):
@@ -1018,10 +1014,28 @@ class TestSIMagnitudes:
         orderer = pcf.orderers.SOMOrderer(n_prototypes=10, n_epochs=6)
         q1, p1 = _arc(1.0, 1.0)
         prior = pcf.order(q1, p1, pcf.orderers.MSTOrderer())
-        unit = orderer.order(q1, p1, init=prior).chord
-        big = orderer.order(*_arc(self.scale, 1e3), init=prior).chord
+        unit = pcf.order(q1, p1, orderer, prior=prior).chord
+        q2, p2 = _arc(self.scale, 1e3)
+        big = pcf.order(q2, p2, orderer, prior=prior).chord
 
         assert big is not None
         assert unit is not None
         assert jnp.all(jnp.isfinite(big))
         np.testing.assert_allclose(big, self.scale * unit, rtol=1e-4)
+
+    def test_params_project_keeps_the_fitted_unit_frame(self):
+        """Other data is projected in the frame the fit used, then scaled back."""
+        orderer = pcf.orderers.SOMOrderer(n_prototypes=10, n_epochs=6)
+        q, p = _arc(self.scale, 1e3)
+        state = orderer.init(None, q, p)
+        state, _ = orderer.run(state, q, p, 6)
+        full = orderer.project(state, q, p).chord
+        # A sparser sample of the same curve, whose own extent differs.
+        sub_q = {k: v[:30] for k, v in q.items()}
+        sub_p = {k: v[:30] for k, v in p.items()}
+        part = orderer.project(orderer.params(state), sub_q, sub_p).chord
+
+        assert part is not None
+        assert full is not None
+        assert jnp.all(jnp.isfinite(part))
+        np.testing.assert_allclose(part, full[:30], rtol=1e-3)
