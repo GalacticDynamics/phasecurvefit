@@ -76,10 +76,12 @@ Users who wanted to compare or combine these approaches had to rewrite them.
 `phasecurvefit` puts them in one library with:
 
 1. **A common orderer interface.** `MSTOrderer`, `SOMOrderer`, `RidgeOrderer`
-   and `LocalFlowOrderer` share one call signature and one result type, and can
-   be chained, for example so a SOM refines the ordering an MST found. The
-   default, `pcf.order(pos, vel)`, is an MST backbone refined by a SOM. It needs
-   no start point.
+   and `LocalFlowOrderer` share one interface and can be chained, for example so
+   a SOM refines the ordering an MST found. Each is static configuration that
+   fits through an explicit state (`init`, `step`, `run`, `project`), so a fit
+   can be inspected, resumed and applied to new data. The default,
+   `pcf.order(pos, vel)`, is an MST backbone refined by a SOM. It needs no start
+   point.
 2. **Pluggable metrics and query strategies.** The local-flow walk scores each
    candidate step with a distance metric and considers candidates proposed by a
    query strategy (brute force or a KD-tree). The method of @Nibauer2022 is one
@@ -94,36 +96,38 @@ Users who wanted to compare or combine these approaches had to rewrite them.
    sample a probability of belonging to the curve.
 6. **Units.** Optional interoperability with `unxt` [@Starkman2025] accepts and
    returns quantities with physical units.
-7. **Tests.** The package is tested with `pytest` [@Pytest2004], including the
+7. **Uncertainty.** `pcf.bootstrap` refits the track on resampled data,
+   including per-sample weights and measurement errors, and returns the
+   ensemble of tracks.
+8. **Tests.** The package is tested with `pytest` [@Pytest2004], including the
    examples in its documentation.
 
 # Package Design
 
-An ordering is a result object holding the visited indices in order, an
-ordering coordinate along the curve and its range. Fitting a track to unordered data takes
-three steps: order the samples, set up the autoencoder's training, and train it.
+An ordering is a result object holding the visited indices in order and an
+ordering coordinate along the curve. A `TrackPipeline` combines an orderer, a
+trainer for the autoencoder and a training plan, and fits a smooth track to
+unordered data:
 
 ```python
 import jax
+import jax.numpy as jnp
 import phasecurvefit as pcf
 
 # pos, vel: dicts of arrays with the same keys, e.g. {"x": ..., "y": ...}
-result = pcf.order(pos, vel)  # MST backbone refined by a SOM
-
-trainer = pcf.nn.TrackTrainer()
-plan = pcf.nn.Plan(encoder=100, decoder=100, joint=50)
-state = trainer.init(jax.random.key(0), pos, vel, result, plan=plan)
-state, info = trainer.run(state, trainer.prepare(pos, vel, result))
-result = trainer.result(state, pos, vel, result)
+pipe = pcf.TrackPipeline()
+state, info = pipe.fit(jax.random.key(0), pos, vel)
+fit = pipe.result(state, pos, vel)  # ordering coordinate and membership
+track = fit(jnp.linspace(*fit.track_range, 300))  # evaluate the track
 ```
 
-The autoencoder trains in three phases: an encoder that maps each sample to its
-ordering coordinate, a decoder that maps the coordinate back to a phase-space
-point, and the two jointly. The first stage is any orderer, so a different
-algorithm is chosen by passing one, such as
-`pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer())`. The default orderers
-are described, with guidance on choosing between them and on checking that a
-result is right, in the documentation.
+The default pipeline orders with the MST and SOM, leaving out samples that its
+mixture model assigns to the background. The autoencoder then trains in three
+phases: an encoder that maps each sample to its ordering coordinate, a decoder
+that maps the coordinate back to the track, and the two jointly. The first stage
+is any orderer, so a different algorithm is chosen by passing one, such as
+`pcf.TrackPipeline(pcf.orderers.LocalFlowOrderer())`. Guidance on choosing an
+orderer and on checking that a result is right is in the documentation.
 
 # Acknowledgements
 
