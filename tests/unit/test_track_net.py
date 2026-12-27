@@ -1,9 +1,9 @@
 """Tests for the swappable trainable decoder (AbstractTrackNet / FourierTrackNet)."""
 
 import jax
-import numpy as np
 import jax.numpy as jnp
 import jax.random as jr
+import numpy as np
 import optax
 import pytest
 
