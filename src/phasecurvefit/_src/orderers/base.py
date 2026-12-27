@@ -456,7 +456,8 @@ class AbstractOrderer(ReprMixin, eqx.Module):
         With the State itself, ``positions`` and ``velocities`` must be the
         tracers it was fitted on, and the result is what
         :func:`~phasecurvefit.order` returns. A different number of tracers is
-        refused; other data of the same number is not detected. With
+        refused (except by the ridge, whose state holds no per-tracer data);
+        other data of the same number is not detected. With
         ``params(state)``, any tracers are ordered by projecting them onto what
         was learned. Either way, pass the ``metadata`` the state was fitted
         with: the state holds bare numbers in that unit system and does not
