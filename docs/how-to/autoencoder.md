@@ -260,6 +260,16 @@ ramp * L_couple`, plus the membership term. The position term is `lambda_q * L_q
 terms on or off. `lambda_v` is the weight of the velocity
 error, and it is ignored by position-only decoders.
 
+With `membership=` the velocity can also enter the mixture itself. Set
+`MixtureMembershipConfig(velocity_membership=True)` and the foreground density gets a
+Gaussian factor in the velocity about the track velocity (width from the decoder's
+`v_width`, or `1 / sqrt(2 * lambda_v)` without one, plus any velocity error in
+quadrature), while the background gets a flat density over the velocity extent. A star
+that sits on the track but moves against it is then background, which a position-only
+mixture cannot tell. The velocity term is then part of the mixture likelihood and is not
+added again. `velocity_background_density` overrides the flat density. Pass
+`velocity=True` to `posterior_membership` to score stars the same way.
+
 The coupling term is a log prior, in nats. `lambda_q` and `lambda_v` weight mean squared
 errors in normalized coordinates, so the three terms share a scale only if you set the
 two weights as inverse variances, `lambda_q = lambda_v = 1 / (2 sigma**2)`, with

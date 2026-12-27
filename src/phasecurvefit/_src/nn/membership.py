@@ -682,6 +682,7 @@ def mixture_membership_loss(
     rampup: FSz0 | float = 1.0,
     weights: FSzN | None = None,
     position_errors: Float[Array, "N D"] | None = None,
+    log_fg_extra: FSzN | None = None,
 ) -> tuple[FSz0, FSzN]:
     r"""Negative log-likelihood of the foreground/background mixture.
 
@@ -742,6 +743,10 @@ def mixture_membership_loss(
         intrinsic width and a poorly measured star is neither pulled hard onto
         the track nor mistaken for background. ``None`` (default) means no
         measurement error.
+    log_fg_extra : Array, shape (N,), optional
+        Extra log density multiplied into the foreground, such as the velocity
+        density of a phase-space track. ``log_bg_density`` must then include the
+        matching background factor. ``None`` (default) adds nothing.
 
     Returns
     -------
@@ -796,6 +801,8 @@ def mixture_membership_loss(
         if position_errors is None
         else _log_foreground_density_obs(resid, sigma, position_errors)
     )
+    if log_fg_extra is not None:
+        log_density = log_density + log_fg_extra
     log_fg = jnp.log(prob_eff) + log_density
     log_bg = jnp.log1p(-prob_eff) + log_bg_density
 
@@ -863,6 +870,19 @@ class MixtureMembershipConfig:
         Weight on the velocity-alignment term, which is reweighted by the
         posterior responsibility so that outliers cannot drag the track's
         tangent. Set to 0 to disable the velocity term entirely.
+    velocity_membership : bool
+        For a phase-space decoder, put the velocity into the mixture. The
+        foreground density gets a Gaussian factor in the velocity about the track
+        velocity, with the width of the decoder's ``v_width`` (or the constant
+        $1 / \\sqrt{2 \\lambda_v}$ without one) and any velocity error added in
+        quadrature. The background gets a flat density over the field's velocity
+        extent. A star whose velocity is far from the track's is then pulled
+        towards the background even if its position is on the track, and the
+        velocity residual no longer enters the loss as a separate responsibility
+        weighted term. ``False`` (default) keeps the position-only mixture.
+    velocity_background_density : float | None
+        The flat velocity background density. If None (default), computed from the
+        extent of the training velocities with ``background_inflate``.
 
     Examples
     --------
@@ -900,6 +920,9 @@ class MixtureMembershipConfig:
 
     lambda_velocity: float = 1.0
 
+    velocity_membership: bool = False
+    velocity_background_density: float | None = None
+
     __citation__: ClassVar[str] = "https://arxiv.org/abs/1008.4686"
 
     def __post_init__(self) -> None:
@@ -932,6 +955,20 @@ class MixtureMembershipConfig:
             sigma_min=self.sigma_min,
             key=key,
         )
+
+    def resolve_velocity_background_density(
+        self, vs: Real[Array, "N D"], /
+    ) -> FSz0 | float:
+        """Return the configured velocity background density, or derive it from `vs`."""
+        if self.velocity_background_density is not None:
+            if self.velocity_background_density <= 0:
+                msg = (
+                    "velocity_background_density must be positive, got "
+                    f"{self.velocity_background_density}."
+                )
+                raise ValueError(msg)
+            return self.velocity_background_density
+        return uniform_background_density(vs, inflate=self.background_inflate)
 
     def resolve_background_density(self, qs: Real[Array, "N D"], /) -> FSz0 | float:
         """Return the configured background density, or derive it from `qs`."""

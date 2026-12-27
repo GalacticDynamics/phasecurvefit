@@ -196,3 +196,5 @@ mixture model ([](../how-to/outliers.md)).
 | `width_size` | `32` | width of the network that predicts the track width |
 | `depth` | `2` | depth of that network |
 | `lambda_velocity` | `1.0` | weight of the velocity-alignment term, reweighted by membership; 0 turns it off |
+| `velocity_membership` | `False` | for a phase-space decoder, put the velocity into the mixture: a velocity Gaussian in the foreground and a flat velocity density in the background |
+| `velocity_background_density` | `None` | the flat velocity background density; `None` derives it from the extent of the training velocities |

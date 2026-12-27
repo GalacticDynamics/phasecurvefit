@@ -349,3 +349,32 @@ def test_velocity_width_tracks_the_velocity_dispersion():
         width = np.asarray(fitted[axis])
         assert width[quiet].mean() < 0.15
         assert 0.2 < width[~quiet].mean() < 0.45
+
+
+def test_velocity_membership_rejects_stars_moving_against_the_track():
+    """Stars on the track with reversed velocities become background."""
+    q, v, _ = _drifting_arc(0.0)
+    reversed_ = np.zeros(N, dtype=bool)
+    reversed_[::5] = True
+    pos, vel = _dicts(q, np.where(reversed_[:, None], -v, v))
+    membership = pcf.nn.MixtureMembershipConfig(velocity_membership=True)
+    trainer = pcf.nn.TrackTrainer(
+        batch_size=32, lambda_q=100.0, lambda_v=100.0, membership=membership
+    )
+    kq, kv, kw, kt = jr.split(jr.key(0), 4)
+    decoder = pcf.nn.PhaseSpaceTrackNet(
+        q=pcf.nn.TrackNet(out_size=2, width_size=32, depth=2, key=kq),
+        v=pcf.nn.TrackNet(out_size=2, width_size=32, depth=2, key=kv),
+        v_width=pcf.nn.VelocityWidthNet(2, key=kw),
+    )
+    ordering = pcf.orderers.OrderingResult(
+        pos, vel, jnp.arange(N), gamma_range=(0.0, 1.0)
+    )
+    state = trainer.init(kt, pos, vel, ordering, plan=PLAN, decoder=decoder)
+    state, _ = trainer.run(state, trainer.prepare(pos, vel, ordering))
+    model = trainer.result(state, pos, vel, ordering).model
+    qs, ps = model.normalizer.transform(pos, vel)
+    ws = jnp.concat([qs, ps], axis=1)
+    resp = np.asarray(pcf.nn.posterior_membership(model, ws, velocity=True))
+    assert resp[reversed_].max() < 0.1
+    assert resp[~reversed_].min() > 0.5

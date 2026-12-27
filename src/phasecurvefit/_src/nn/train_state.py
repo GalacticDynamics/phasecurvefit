@@ -180,7 +180,7 @@ def _init_state(
                 membership.make_width_net(key=jr.fold_in(key, 20)),
                 is_leaf=lambda x: x is None,
             )
-        log_bg_density = _log_bg_density(membership, all_ws)
+        log_bg_density = _log_bg_density(membership, all_ws, model.decoder)
         # The width reports the ceiling it has trained under: `start` at epoch 0.
         model = _with_final_sigma_max(model, membership, 0, plan.joint)
 

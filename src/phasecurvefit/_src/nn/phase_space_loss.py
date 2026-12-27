@@ -22,6 +22,38 @@ from phasecurvefit._src.custom_types import FLikeSz0
 from phasecurvefit._src.orderers.base import _NOT_CALLER
 
 
+def _velocity_log_density(
+    decoder: AbstractPhaseSpaceTrackNet,
+    ws: Float[Array, "B TwoF"],
+    gamma: Float[Array, " B"],
+    key: PRNGKeyArray | None,
+    /,
+    *,
+    velocity_errors: Float[Array, "B D"] | None = None,
+    lambda_v: FLikeSz0 = 1.0,
+) -> Float[Array, " B"]:
+    r"""Log density of each sample's velocity about the track velocity.
+
+    A Gaussian on each component, with variance $\sigma_v^2 + e^2$ for a velocity
+    error $e$ (``velocity_errors``, normalized units). $\sigma_v$ is the fitted
+    width of the decoder's ``v_width``, or the constant $1 / \sqrt{2 \lambda_v}$
+    without one. This is what the mixture membership multiplies into the
+    foreground density; for a fitted width it is minus the velocity term of
+    `_phase_space_sample_terms`.
+    """
+    D = ws.shape[1] // 2
+    resid = ws[:, D:] - jax.vmap(decoder.velocity, (0, None))(gamma, key)
+    if decoder.v_width is None:
+        var = jnp.broadcast_to(1.0 / (2.0 * lambda_v), resid.shape)
+    else:
+        var = jnp.square(jax.vmap(decoder.v_width, (0, None))(gamma, key))
+    if velocity_errors is not None:
+        var = var + jnp.square(velocity_errors)
+    return -jnp.sum(
+        0.5 * jnp.square(resid) / var + 0.5 * jnp.log(var), axis=1
+    ) - 0.5 * D * jnp.log(2 * jnp.pi)
+
+
 def _phase_space_sample_terms(
     decoder: AbstractPhaseSpaceTrackNet,
     ws: Float[Array, "B TwoF"],
@@ -65,22 +97,17 @@ def _phase_space_sample_terms(
 
     """
     D = ws.shape[1] // 2
-    vs_pred = jax.vmap(decoder.velocity, (0, None))(gamma, key)
-    resid_v = ws[:, D:] - vs_pred
-    v_width = decoder.v_width
-    if v_width is None:
+    if decoder.v_width is None:
+        resid_v = ws[:, D:] - jax.vmap(decoder.velocity, (0, None))(gamma, key)
         if velocity_errors is not None:
             resid_v = resid_v / jnp.sqrt(
                 1.0 + 2.0 * lambda_v * jnp.square(velocity_errors)
             )
         vel_term = lambda_v * jnp.sum(jnp.square(resid_v), axis=1)
     else:
-        var = jnp.square(jax.vmap(v_width, (0, None))(gamma, key))
-        if velocity_errors is not None:
-            var = var + jnp.square(velocity_errors)
-        vel_term = jnp.sum(
-            0.5 * jnp.square(resid_v) / var + 0.5 * jnp.log(var), axis=1
-        ) + 0.5 * D * jnp.log(2 * jnp.pi)
+        vel_term = -_velocity_log_density(
+            decoder, ws, gamma, key, velocity_errors=velocity_errors
+        )
 
     coupling = decoder.coupling
     if coupling is None:
