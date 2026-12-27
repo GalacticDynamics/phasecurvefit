@@ -419,10 +419,13 @@ class SOMOrderer(AbstractOrderer):
         perm: ISzN,
         kept: BSzN,
         sub_q: VectorComponents,
-        prior: AbstractResult | None,
         /,
     ) -> None:
         """Warn when the refined ordering disagrees wholesale with its input.
+
+        Called only when the working set came from a prior stage, which is the
+        state's own stored order: a ``prior`` handed to ``project`` alongside a
+        fitted state is ignored, so it is not what the ordering is judged against.
 
         A refinement stage normally keeps most of the order it is handed and
         adjusts locally. Wholesale disagreement has two causes and this cannot
@@ -435,7 +438,7 @@ class SOMOrderer(AbstractOrderer):
         epitrochoid, a lattice that destroys the ordering scores 0.28 while
         every lattice that improves it scores 0.89 or above.
         """
-        if prior is None or not (_is_concrete(kept) and _is_concrete(perm)):
+        if not (_is_concrete(kept) and _is_concrete(perm)):
             # Under ``jit``/``vmap`` there is no value to judge or print. ``kept``
             # can be concrete while ``perm`` is mapped: a fitted state projected
             # over batched data.
@@ -664,7 +667,7 @@ class SOMOrderer(AbstractOrderer):
         sort_key = jnp.where(kept, lam, jnp.inf)
         perm = jnp.argsort(sort_key, stable=True)
         if mask is not None:  # the working set is in a prior stage's order
-            self._warn_if_disagrees(perm, kept, phys_q, prior)
+            self._warn_if_disagrees(perm, kept, phys_q)
         ordered = jnp.where(kept[perm], work[perm], -1)
         indices = (
             jnp.full(n_obs, -1, dtype=jnp.int32)

@@ -290,6 +290,7 @@ def test_partial_walk_has_finite_gradients():
 
     grad = jax.grad(loss)(pos["x"])
     assert bool(jnp.all(jnp.isfinite(grad)))
+    assert bool(jnp.any(grad != 0.0))
     # The loss skips the unvisited NaN chords; it must not skip a visited one.
     state = walk.init(None, pos, vel)
     state, _ = walk.run(state, pos, vel, 2)

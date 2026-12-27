@@ -518,10 +518,12 @@ def test_som_warns_when_it_overhauls_the_prior_ordering():
     sub = {k: v[prior.ordering] for k, v in pos.items()}
     kept = jnp.ones(perm.shape[0], dtype=bool)
     with pytest.warns(UserWarning, match="disagrees with the one it was given"):
-        som._warn_if_disagrees(perm, kept, sub, prior)
+        som._warn_if_disagrees(perm, kept, sub)
 
 
-@pytest.mark.parametrize("entry", ["project", "pcf.order", "chain"])
+@pytest.mark.parametrize(
+    "entry", ["project", "pcf.order", "chain", "project-without-prior"]
+)
 def test_som_disagreement_warning_points_at_the_caller(entry, arc):
     """The warning names the user's line, whichever entry point they used.
 
@@ -548,6 +550,11 @@ def test_som_disagreement_warning_points_at_the_caller(entry, arc):
         ),
         "pcf.order": lambda: pcf.order(pos, vel, som, prior=prior),
         "chain": lambda: pcf.order(pos, vel, Shuffled() | som),
+        # The fitted state judges the ordering against its own stored order, so
+        # a missing ``prior`` does not silence the warning.
+        "project-without-prior": lambda: som.project(
+            som.init(None, pos, vel, prior=prior), pos, vel
+        ),
     }
     with warnings.catch_warnings(record=True) as record:
         warnings.simplefilter("always")
@@ -570,7 +577,7 @@ def test_som_is_quiet_when_it_agrees_with_the_prior_ordering(arc):
     kept = jnp.ones(perm.shape[0], dtype=bool)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        som._warn_if_disagrees(perm, kept, sub, prior)
+        som._warn_if_disagrees(perm, kept, sub)
 
 
 def test_velocity_aware_stays_concrete_under_grad():
@@ -912,9 +919,6 @@ class TestDisagreementWarningIsBestEffort:
                 return jnp.asarray(perm)
         pytest.fail("no sufficiently disagreeing permutation found")
 
-    class _Init:
-        velocity_aware = False
-
     def test_a_coincident_working_set_warns_instead_of_raising(self):
         """Every position identical makes the track length exactly zero."""
         n = 12
@@ -924,7 +928,7 @@ class TestDisagreementWarningIsBestEffort:
         kept = jnp.ones(n, dtype=bool)
 
         with pytest.warns(UserWarning, match="disagrees with the one it was given"):
-            orderer._warn_if_disagrees(perm, kept, sub_q, self._Init())  # type: ignore[arg-type]  # duck-typed stub
+            orderer._warn_if_disagrees(perm, kept, sub_q)
 
     def test_the_reported_fraction_is_unchanged_on_a_normal_track(self):
         """Cancelling ``length`` must not alter the number it used to print.
@@ -940,7 +944,7 @@ class TestDisagreementWarningIsBestEffort:
         kept = jnp.ones(n, dtype=bool)
 
         with pytest.warns(UserWarning, match="% of the track") as record:
-            orderer._warn_if_disagrees(perm, kept, sub_q, self._Init())  # type: ignore[arg-type]  # duck-typed stub
+            orderer._warn_if_disagrees(perm, kept, sub_q)
 
         expected = 100 * 0.7 / (8 - 1)
         assert f"{expected:.1f}% of the track" in str(record[0].message)
@@ -966,7 +970,7 @@ class TestDisagreementWarningIsBestEffort:
 
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            orderer._warn_if_disagrees(perm, kept, sub_q, self._Init())  # type: ignore[arg-type]  # duck-typed stub
+            orderer._warn_if_disagrees(perm, kept, sub_q)
 
 
 class TestTracingAStandaloneVersusChainedStage:
