@@ -526,7 +526,7 @@ document.write(`
 previous stage’s ordering.</p>
 <section id="chain-with">
 <h2>Chain with <code class="docutils literal notranslate"><span class="pre">|</span></code><a class="headerlink" href="#chain-with" title="Link to this heading">#</a></h2>
-<p>Join orderers with <code class="docutils literal notranslate"><span class="pre">|</span></code>. Each stage receives the previous stage’s result as <code class="docutils literal notranslate"><span class="pre">init</span></code>.
+<p>Join orderers with <code class="docutils literal notranslate"><span class="pre">|</span></code>. Each stage receives the previous stage’s result as <code class="docutils literal notranslate"><span class="pre">prior</span></code>.
 A stage that can use a prior ordering does, and one that cannot ignores it.</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
@@ -558,9 +558,22 @@ A stage that can use a prior ordering does, and one that cannot ignores it.</p>
 </div>
 </div>
 </div>
-<p>A custom orderer written without an <code class="docutils literal notranslate"><span class="pre">init</span></code> parameter can lead a chain, but raises
-<code class="docutils literal notranslate"><span class="pre">TypeError</span></code> if it is placed after another stage, rather than silently dropping the
-ordering it was handed.</p>
+<p>A chain is an orderer like any other, so it also runs step by step: <code class="docutils literal notranslate"><span class="pre">init</span></code> fits every
+stage but the last and starts the last, <code class="docutils literal notranslate"><span class="pre">run</span></code> advances the last, and <code class="docutils literal notranslate"><span class="pre">project</span></code> orders
+the samples through every stage. <code class="docutils literal notranslate"><span class="pre">pcf.order</span></code> is those three calls:</p>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">chain</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">MSTOrderer</span><span class="p">(</span><span class="n">k</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span> <span class="n">jump_cap</span><span class="o">=</span><span class="mf">3.0</span><span class="p">)</span> <span class="o">|</span> <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">SOMOrderer</span><span class="p">(</span>
+    <span class="n">n_prototypes</span><span class="o">=</span><span class="mi">12</span>
+<span class="p">)</span>
+<span class="n">state</span> <span class="o">=</span> <span class="n">chain</span><span class="o">.</span><span class="n">init</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">)</span>
+<span class="n">state</span><span class="p">,</span> <span class="n">info</span> <span class="o">=</span> <span class="n">chain</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">chain</span><span class="o">.</span><span class="n">num_steps</span><span class="p">(</span><span class="mi">60</span><span class="p">))</span>
+<span class="n">stepped</span> <span class="o">=</span> <span class="n">chain</span><span class="o">.</span><span class="n">project</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">)</span>
+<span class="k">assert</span> <span class="nb">bool</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">stepped</span><span class="o">.</span><span class="n">indices</span> <span class="o">==</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">chain</span><span class="p">)</span><span class="o">.</span><span class="n">indices</span><span class="p">))</span>
+</pre></div>
+</div>
+</div>
+</div>
 </section>
 <section id="tune-the-default-pipeline">
 <h2>Tune the default pipeline<a class="headerlink" href="#tune-the-default-pipeline" title="Link to this heading">#</a></h2>
@@ -578,8 +591,8 @@ ordering it was handed.</p>
 </div>
 </div>
 <p>It falls back to the MST alone when the MST visited fewer samples than
-<code class="docutils literal notranslate"><span class="pre">n_prototypes</span></code> (15 by default), instead of raising, and it cannot run under <code class="docutils literal notranslate"><span class="pre">jit</span></code> or
-<code class="docutils literal notranslate"><span class="pre">vmap</span></code>. Its MST stage uses different settings from <code class="docutils literal notranslate"><span class="pre">MSTOrderer()</span></code>’s defaults so that
+<code class="docutils literal notranslate"><span class="pre">n_prototypes</span></code> (15 by default), instead of raising. It runs under <code class="docutils literal notranslate"><span class="pre">jit</span></code> and <code class="docutils literal notranslate"><span class="pre">vmap</span></code>
+too (<a class="reference internal" href="jax.html"><span class="std std-doc">Compile, batch and differentiate with JAX</span></a>). Its MST stage uses different settings from <code class="docutils literal notranslate"><span class="pre">MSTOrderer()</span></code>’s defaults so that
 it works on any data without tuning (<a class="reference internal" href="../explanation/mst.html"><span class="std std-doc">The MST backbone</span></a>). A gap in a stream wider than the neighbours reach does not lose either side:</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
@@ -600,6 +613,7 @@ outlier clipping with <code class="docutils literal notranslate"><span class="pr
     <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">SOMOrderer</span><span class="p">(</span><span class="n">n_prototypes</span><span class="o">=</span><span class="mi">12</span><span class="p">)</span>
 <span class="p">)</span>
 <span class="n">result</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">chain</span><span class="p">)</span>
+<span class="k">assert</span> <span class="nb">int</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">n_visited</span><span class="p">)</span> <span class="o">==</span> <span class="mi">60</span>
 </pre></div>
 </div>
 </div>
@@ -650,15 +664,15 @@ index 0 to 1.00 walking from the MST’s end:</p>
 <p>From index 0, a random point after shuffling, the walk runs to one end and then
 jumps back to cover the rest. From the MST’s end it runs from one end to the other.</p>
 <p>An explicit <code class="docutils literal notranslate"><span class="pre">start_idx</span></code> always wins. The default, <code class="docutils literal notranslate"><span class="pre">start_idx=None</span></code>, means “take the
-start from <code class="docutils literal notranslate"><span class="pre">init</span></code>, or else start at index 0”.</p>
+start from <code class="docutils literal notranslate"><span class="pre">prior</span></code>, or else start at index 0”.</p>
 </section>
 <section id="keep-rejections-through-a-chain">
 <h2>Keep rejections through a chain<a class="headerlink" href="#keep-rejections-through-a-chain" title="Link to this heading">#</a></h2>
-<p>Every stage is handed all of the positions and velocities; <code class="docutils literal notranslate"><span class="pre">init</span></code> is extra context.
+<p>Every stage is handed all of the positions and velocities; <code class="docutils literal notranslate"><span class="pre">prior</span></code> is extra context.
 So a stage does not inherit an earlier stage’s rejections unless it is written to.
 A sample that the MST’s <code class="docutils literal notranslate"><span class="pre">edge_clip_sigma</span></code> dropped is visited again by a following
 <a class="reference internal" href="../reference/api.html#phasecurvefit.orderers.LocalFlowOrderer" title="phasecurvefit.orderers.LocalFlowOrderer"><code class="xref py py-class docutils literal notranslate"><span class="pre">LocalFlowOrderer</span></code></a>, which reads only its start index
-from <code class="docutils literal notranslate"><span class="pre">init</span></code>.</p>
+from <code class="docutils literal notranslate"><span class="pre">prior</span></code>.</p>
 <p><a class="reference internal" href="../reference/api.html#phasecurvefit.orderers.SOMOrderer" title="phasecurvefit.orderers.SOMOrderer"><code class="xref py py-class docutils literal notranslate"><span class="pre">SOMOrderer</span></code></a> is different: it works on exactly the
 samples the previous stage visited, so rejections stick through it. Check
 <code class="docutils literal notranslate"><span class="pre">n_visited</span></code> on the final result when a rejection must stick.</p>

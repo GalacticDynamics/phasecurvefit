@@ -652,7 +652,7 @@ document.write(`
     <span class="n">orient_by_velocity</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
     <span class="n">on_disconnected</span><span class="o">=</span><span class="s2">&quot;largest&quot;</span><span class="p">,</span>
 <span class="p">)</span>
-<span class="n">mstresult</span> <span class="o">=</span> <span class="n">orderer</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">qs</span><span class="p">,</span> <span class="n">ps</span><span class="p">,</span> <span class="n">metadata</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">StateMetadata</span><span class="p">(</span><span class="n">usys</span><span class="o">=</span><span class="n">usys</span><span class="p">))</span>
+<span class="n">mstresult</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">qs</span><span class="p">,</span> <span class="n">ps</span><span class="p">,</span> <span class="n">orderer</span><span class="p">,</span> <span class="n">metadata</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">StateMetadata</span><span class="p">(</span><span class="n">usys</span><span class="o">=</span><span class="n">usys</span><span class="p">))</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">&quot;coverage:&quot;</span><span class="p">,</span> <span class="nb">int</span><span class="p">((</span><span class="n">mstresult</span><span class="o">.</span><span class="n">indices</span> <span class="o">&gt;=</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()),</span> <span class="s2">&quot;/&quot;</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">is_outlier</span><span class="p">))</span>
 </pre></div>
 </div>
@@ -707,7 +707,7 @@ backbone and the <code class="docutils literal notranslate"><span class="pre">ch
 </ul>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">clipped</span> <span class="o">=</span> <span class="p">(</span>
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">chain</span> <span class="o">=</span> <span class="p">(</span>
     <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">MSTOrderer</span><span class="p">(</span>
         <span class="n">k</span><span class="o">=</span><span class="mi">16</span><span class="p">,</span>
         <span class="n">jump_cap</span><span class="o">=</span><span class="n">jump_cap</span><span class="p">,</span>
@@ -716,7 +716,8 @@ backbone and the <code class="docutils literal notranslate"><span class="pre">ch
         <span class="n">edge_clip_sigma</span><span class="o">=</span><span class="mf">8.0</span><span class="p">,</span>  <span class="c1"># reject outliers by MST edge length</span>
     <span class="p">)</span>
     <span class="o">|</span> <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">SOMOrderer</span><span class="p">()</span>
-<span class="p">)</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">qs</span><span class="p">,</span> <span class="n">ps</span><span class="p">,</span> <span class="n">metadata</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">StateMetadata</span><span class="p">(</span><span class="n">usys</span><span class="o">=</span><span class="n">usys</span><span class="p">))</span>
+<span class="p">)</span>
+<span class="n">clipped</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">qs</span><span class="p">,</span> <span class="n">ps</span><span class="p">,</span> <span class="n">chain</span><span class="p">,</span> <span class="n">metadata</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">StateMetadata</span><span class="p">(</span><span class="n">usys</span><span class="o">=</span><span class="n">usys</span><span class="p">))</span>
 
 <span class="n">o</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">is_outlier</span><span class="p">)</span>
 <span class="n">kept</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">o</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>

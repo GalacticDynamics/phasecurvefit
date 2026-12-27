@@ -35,8 +35,15 @@ This guide shows how to use the orderers, and the track fit, under `jit`, `vmap`
 projection onto its backbone is differentiable: the backbone is found from the data
 with the gradient stopped, so the gradient of a sample's `chord` with respect to its
 position is the unit tangent of the backbone there (zero where the backbone has
-no length, as when every sample coincides). Under `jit`, `bandwidth` must be a
-concrete number, not a traced value.
+no length, as when every sample coincides). Under `jit`, `bandwidth` may be a
+traced value: it must be a positive, finite scalar, which is checked only when it
+is a concrete number.
+
+Through `pcf.order` the chord of an {class}`~phasecurvefit.orderers.MSTOrderer` has a
+gradient with respect to the positions, which reaches it through the backbone
+vertices. Projecting a fixed state is different: `project` finds each tracer's nearest
+backbone vertex, so its chord has no gradient in the positions given to `project`.
+The gradient reaches the state's backbone instead.
 
 The examples below use the local-flow walk.
 
@@ -60,6 +67,8 @@ velocity = {"x": jnp.array([1.0, 1.1, 1.2, 1.3])}
 
 # The first call compiles; later calls with the same shapes reuse it
 result = order_stream(position, velocity)
+assert result.indices.tolist() == [0, 1, 2, 3]
+result.indices
 ```
 
 `start_idx` is a static field of the orderer, so to pass it as an argument, mark it
@@ -79,16 +88,16 @@ def order_from(position, velocity, start_idx):
 
 
 result = order_from(position, velocity, start_idx=0)
+assert result.indices.tolist() == [0, 1, 2, 3]
+result.indices
 ```
 
 ## Order many streams with `vmap`
 
-Stack streams of the same length along a leading axis and map over it. `jaxmore.vmap`
-takes the orderer as a static keyword:
+Stack streams of the same length along a leading axis and map over it. The orderer
+is static configuration, so close over it and map over the data:
 
 ```{code-cell} python
-from jaxmore import vmap
-
 streams_pos = [
     {"x": jnp.array([0.0, 1.0, 2.0])},
     {"x": jnp.array([3.0, 4.0, 5.0])},
@@ -103,12 +112,11 @@ streams_vel = [
 stacked_pos = {"x": jnp.stack([s["x"] for s in streams_pos])}
 stacked_vel = {"x": jnp.stack([s["x"] for s in streams_vel])}
 
-batched_fn = vmap(
-    pcf.order,
-    in_axes=(0, 0),
-    static_kw={"orderer": pcf.orderers.LocalFlowOrderer(start_idx=0, metric_scale=1.0)},
-)
+orderer = pcf.orderers.LocalFlowOrderer(start_idx=0, metric_scale=1.0)
+batched_fn = jax.vmap(lambda q, p: pcf.order(q, p, orderer))
 results = batched_fn(stacked_pos, stacked_vel)
+first = pcf.order(streams_pos[0], streams_vel[0], orderer)
+assert bool(jnp.all(results.indices[0] == first.indices))
 print(f"Ordered {results.indices.shape[0]} streams")
 ```
 
@@ -121,6 +129,7 @@ def batch_order(stacked_pos, stacked_vel):
 
 
 results = batch_order(stacked_pos, stacked_vel)
+assert results.indices.shape[0] == stacked_pos["x"].shape[0]
 ```
 
 For streams of different lengths, map over a list with `jax.tree.map` instead:
@@ -138,6 +147,7 @@ results = jax.tree.map(
     streams,
     is_leaf=lambda x: isinstance(x, dict) and "q" in x,
 )
+assert [r.indices.tolist() for r in results] == [[0, 1], [0, 1, 2]]
 ```
 
 ## Differentiate with `grad`
@@ -159,6 +169,8 @@ def loss_fn(pos):
 
 
 value, grads = jax.value_and_grad(loss_fn)(position)
+assert bool(jnp.all(jnp.isfinite(grads["x"])))
+assert bool(jnp.any(grads["x"] != 0.0))
 print(f"Loss: {value}, d(loss)/dx: {grads['x']}")
 ```
 

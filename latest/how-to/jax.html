@@ -551,8 +551,14 @@ program size grow in proportion to <code class="docutils literal notranslate"><s
 projection onto its backbone is differentiable: the backbone is found from the data
 with the gradient stopped, so the gradient of a sample’s <code class="docutils literal notranslate"><span class="pre">chord</span></code> with respect to its
 position is the unit tangent of the backbone there (zero where the backbone has
-no length, as when every sample coincides). Under <code class="docutils literal notranslate"><span class="pre">jit</span></code>, <code class="docutils literal notranslate"><span class="pre">bandwidth</span></code> must be a
-concrete number, not a traced value.</p>
+no length, as when every sample coincides). Under <code class="docutils literal notranslate"><span class="pre">jit</span></code>, <code class="docutils literal notranslate"><span class="pre">bandwidth</span></code> may be a
+traced value: it must be a positive, finite scalar, which is checked only when it
+is a concrete number.</p>
+<p>Through <code class="docutils literal notranslate"><span class="pre">pcf.order</span></code> the chord of an <a class="reference internal" href="../reference/api.html#phasecurvefit.orderers.MSTOrderer" title="phasecurvefit.orderers.MSTOrderer"><code class="xref py py-class docutils literal notranslate"><span class="pre">MSTOrderer</span></code></a> has a
+gradient with respect to the positions, which reaches it through the backbone
+vertices. Projecting a fixed state is different: <code class="docutils literal notranslate"><span class="pre">project</span></code> finds each tracer’s nearest
+backbone vertex, so its chord has no gradient in the positions given to <code class="docutils literal notranslate"><span class="pre">project</span></code>.
+The gradient reaches the state’s backbone instead.</p>
 <p>The examples below use the local-flow walk.</p>
 </section>
 <section id="compile-with-jit">
@@ -576,6 +582,13 @@ concrete number, not a traced value.</p>
 
 <span class="c1"># The first call compiles; later calls with the same shapes reuse it</span>
 <span class="n">result</span> <span class="o">=</span> <span class="n">order_stream</span><span class="p">(</span><span class="n">position</span><span class="p">,</span> <span class="n">velocity</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">result</span><span class="o">.</span><span class="n">indices</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<span class="n">result</span><span class="o">.</span><span class="n">indices</span>
+</pre></div>
+</div>
+</div>
+<div class="cell_output docutils container">
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Array([0, 1, 2, 3], dtype=int32)
 </pre></div>
 </div>
 </div>
@@ -597,6 +610,13 @@ static. Each new value then compiles again:</p>
 
 
 <span class="n">result</span> <span class="o">=</span> <span class="n">order_from</span><span class="p">(</span><span class="n">position</span><span class="p">,</span> <span class="n">velocity</span><span class="p">,</span> <span class="n">start_idx</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">result</span><span class="o">.</span><span class="n">indices</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<span class="n">result</span><span class="o">.</span><span class="n">indices</span>
+</pre></div>
+</div>
+</div>
+<div class="cell_output docutils container">
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Array([0, 1, 2, 3], dtype=int32)
 </pre></div>
 </div>
 </div>
@@ -604,13 +624,11 @@ static. Each new value then compiles again:</p>
 </section>
 <section id="order-many-streams-with-vmap">
 <h2>Order many streams with <code class="docutils literal notranslate"><span class="pre">vmap</span></code><a class="headerlink" href="#order-many-streams-with-vmap" title="Link to this heading">#</a></h2>
-<p>Stack streams of the same length along a leading axis and map over it. <code class="docutils literal notranslate"><span class="pre">jaxmore.vmap</span></code>
-takes the orderer as a static keyword:</p>
+<p>Stack streams of the same length along a leading axis and map over it. The orderer
+is static configuration, so close over it and map over the data:</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">jaxmore</span><span class="w"> </span><span class="kn">import</span> <span class="n">vmap</span>
-
-<span class="n">streams_pos</span> <span class="o">=</span> <span class="p">[</span>
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">streams_pos</span> <span class="o">=</span> <span class="p">[</span>
     <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">])},</span>
     <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">3.0</span><span class="p">,</span> <span class="mf">4.0</span><span class="p">,</span> <span class="mf">5.0</span><span class="p">])},</span>
     <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">6.0</span><span class="p">,</span> <span class="mf">7.0</span><span class="p">,</span> <span class="mf">8.0</span><span class="p">])},</span>
@@ -624,12 +642,11 @@ takes the orderer as a static keyword:</p>
 <span class="n">stacked_pos</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">stack</span><span class="p">([</span><span class="n">s</span><span class="p">[</span><span class="s2">&quot;x&quot;</span><span class="p">]</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">streams_pos</span><span class="p">])}</span>
 <span class="n">stacked_vel</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">stack</span><span class="p">([</span><span class="n">s</span><span class="p">[</span><span class="s2">&quot;x&quot;</span><span class="p">]</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">streams_vel</span><span class="p">])}</span>
 
-<span class="n">batched_fn</span> <span class="o">=</span> <span class="n">vmap</span><span class="p">(</span>
-    <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">,</span>
-    <span class="n">in_axes</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
-    <span class="n">static_kw</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;orderer&quot;</span><span class="p">:</span> <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">LocalFlowOrderer</span><span class="p">(</span><span class="n">start_idx</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">metric_scale</span><span class="o">=</span><span class="mf">1.0</span><span class="p">)},</span>
-<span class="p">)</span>
+<span class="n">orderer</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">LocalFlowOrderer</span><span class="p">(</span><span class="n">start_idx</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">metric_scale</span><span class="o">=</span><span class="mf">1.0</span><span class="p">)</span>
+<span class="n">batched_fn</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">vmap</span><span class="p">(</span><span class="k">lambda</span> <span class="n">q</span><span class="p">,</span> <span class="n">p</span><span class="p">:</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="n">p</span><span class="p">,</span> <span class="n">orderer</span><span class="p">))</span>
 <span class="n">results</span> <span class="o">=</span> <span class="n">batched_fn</span><span class="p">(</span><span class="n">stacked_pos</span><span class="p">,</span> <span class="n">stacked_vel</span><span class="p">)</span>
+<span class="n">first</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">streams_pos</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">streams_vel</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">orderer</span><span class="p">)</span>
+<span class="k">assert</span> <span class="nb">bool</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">results</span><span class="o">.</span><span class="n">indices</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="n">first</span><span class="o">.</span><span class="n">indices</span><span class="p">))</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Ordered </span><span class="si">{</span><span class="n">results</span><span class="o">.</span><span class="n">indices</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">}</span><span class="s2"> streams&quot;</span><span class="p">)</span>
 </pre></div>
 </div>
@@ -649,6 +666,7 @@ takes the orderer as a static keyword:</p>
 
 
 <span class="n">results</span> <span class="o">=</span> <span class="n">batch_order</span><span class="p">(</span><span class="n">stacked_pos</span><span class="p">,</span> <span class="n">stacked_vel</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">results</span><span class="o">.</span><span class="n">indices</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="n">stacked_pos</span><span class="p">[</span><span class="s2">&quot;x&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
 </pre></div>
 </div>
 </div>
@@ -668,6 +686,7 @@ takes the orderer as a static keyword:</p>
     <span class="n">streams</span><span class="p">,</span>
     <span class="n">is_leaf</span><span class="o">=</span><span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">and</span> <span class="s2">&quot;q&quot;</span> <span class="ow">in</span> <span class="n">x</span><span class="p">,</span>
 <span class="p">)</span>
+<span class="k">assert</span> <span class="p">[</span><span class="n">r</span><span class="o">.</span><span class="n">indices</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">results</span><span class="p">]</span> <span class="o">==</span> <span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]]</span>
 </pre></div>
 </div>
 </div>
@@ -692,6 +711,8 @@ the input positions with the ordering held fixed:</p>
 
 
 <span class="n">value</span><span class="p">,</span> <span class="n">grads</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">value_and_grad</span><span class="p">(</span><span class="n">loss_fn</span><span class="p">)(</span><span class="n">position</span><span class="p">)</span>
+<span class="k">assert</span> <span class="nb">bool</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">grads</span><span class="p">[</span><span class="s2">&quot;x&quot;</span><span class="p">])))</span>
+<span class="k">assert</span> <span class="nb">bool</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">grads</span><span class="p">[</span><span class="s2">&quot;x&quot;</span><span class="p">]</span> <span class="o">!=</span> <span class="mf">0.0</span><span class="p">))</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Loss: </span><span class="si">{</span><span class="n">value</span><span class="si">}</span><span class="s2">, d(loss)/dx: </span><span class="si">{</span><span class="n">grads</span><span class="p">[</span><span class="s1">&#39;x&#39;</span><span class="p">]</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
 </pre></div>
 </div>

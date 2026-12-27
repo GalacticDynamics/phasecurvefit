@@ -164,7 +164,7 @@ P = np.stack([np.asarray(u.ustrip(usys, qs[c])) for c in ("x", "y")], axis=1)
 med = float(np.median(cKDTree(P).query(P, k=2)[0][:, 1]))
 
 spatial = pcf.orderers.MSTOrderer(k=16, jump_cap=6.0 * med, on_disconnected="largest")
-res_spatial = spatial.order(qs, ps, metadata=pcf.StateMetadata(usys=usys))
+res_spatial = pcf.order(qs, ps, spatial, metadata=pcf.StateMetadata(usys=usys))
 plot_order(res_spatial, "Spatial MST (positions only)")
 ```
 
@@ -180,7 +180,7 @@ velaware = pcf.orderers.MSTOrderer(
     orient_by_velocity=True,
     on_disconnected="largest",
 )
-res_vel = velaware.order(qs, ps, metadata=pcf.StateMetadata(usys=usys))
+res_vel = pcf.order(qs, ps, velaware, metadata=pcf.StateMetadata(usys=usys))
 plot_order(res_vel, "Velocity-aware MST (severing)")
 ```
 
@@ -214,8 +214,11 @@ away, and a 5-petal rose has a lot of fine structure. The default 25 is far too
 coarse here — it *tangles* the ordering, and `SOMOrderer` warns when it does.
 
 ```{code-cell} ipython3
-refined = (velaware | pcf.orderers.SOMOrderer(n_prototypes=60)).order(
-    qs, ps, metadata=pcf.StateMetadata(usys=usys)
+refined = pcf.order(
+    qs,
+    ps,
+    velaware | pcf.orderers.SOMOrderer(n_prototypes=60),
+    metadata=pcf.StateMetadata(usys=usys),
 )
 plot_order(refined, "Velocity-aware MST | SOM (60 prototypes)")
 ```

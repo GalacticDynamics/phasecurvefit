@@ -516,7 +516,9 @@ points at each step, with a KD-tree. It needs the <code class="docutils literal 
 every unvisited point at each step. <a class="reference internal" href="../reference/api.html#phasecurvefit.strats.KDTree" title="phasecurvefit.strats.KDTree"><code class="xref py py-class docutils literal notranslate"><span class="pre">KDTree</span></code></a> first
 finds the <code class="docutils literal notranslate"><span class="pre">k</span></code> spatially nearest points with a KD-tree (from
 <a class="reference external" href="https://github.com/dodgebc/jaxkd">jaxkd</a>), then picks among them with the metric.
-This keeps the walk local where strands pass close together.</p>
+This keeps the walk local where strands pass close together. The tree is built once
+per <code class="docutils literal notranslate"><span class="pre">order</span></code> or <code class="docutils literal notranslate"><span class="pre">run</span></code> call, but a call to <code class="docutils literal notranslate"><span class="pre">step</span></code> builds it again, so a Python loop of
+<code class="docutils literal notranslate"><span class="pre">step</span></code> costs a tree per step.</p>
 <p>Set the strategy in the <a class="reference internal" href="../reference/api.html#phasecurvefit.WalkConfig" title="phasecurvefit.WalkConfig"><code class="xref py py-class docutils literal notranslate"><span class="pre">WalkConfig</span></code></a>:</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
