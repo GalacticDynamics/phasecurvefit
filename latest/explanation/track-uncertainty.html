@@ -648,7 +648,7 @@ covered when the offset 0 lay inside the central 68% or 95% of the members.</p>
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p><a class="reference internal" href="../reference/api.html#phasecurvefit.bootstrap_track" title="phasecurvefit.bootstrap_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">bootstrap_track()</span></code></a></p></td>
+<tr class="row-even"><td><p>bootstrap (v0.4 <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code>)</p></td>
 <td><p>0.56</p></td>
 <td><p>0.84</p></td>
 <td><p>0.027</p></td>
@@ -669,10 +669,11 @@ covered when the offset 0 lay inside the central 68% or 95% of the members.</p>
 </tbody>
 </table>
 </div>
-<p>The bootstrap row is <a class="reference internal" href="../reference/api.html#phasecurvefit.bootstrap_track" title="phasecurvefit.bootstrap_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">bootstrap_track()</span></code></a> as it shipped in v0.4. The other two
-rows were measured on an earlier version of the pipeline, before
-<a class="reference internal" href="../reference/api.html#phasecurvefit.fit_track" title="phasecurvefit.fit_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">fit_track()</span></code></a> used a <a class="reference internal" href="../reference/api.html#phasecurvefit.som.SOMMixture" title="phasecurvefit.som.SOMMixture"><code class="xref py py-class docutils literal notranslate"><span class="pre">SOMMixture</span></code></a> by
-default. On that version a bootstrap built from weights instead of rows covered 0.59
+<p>The bootstrap row is <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code> as it shipped in v0.4. In v0.5
+<a class="reference internal" href="../reference/api.html#phasecurvefit.bootstrap" title="phasecurvefit.bootstrap"><code class="xref py py-func docutils literal notranslate"><span class="pre">bootstrap()</span></code></a> replaces it, and applies each member to all the data
+instead of to its own resample, so the numbers may shift a little. The other two
+rows were measured on an earlier version of the pipeline, before the fit used a
+<a class="reference internal" href="../reference/api.html#phasecurvefit.som.SOMMixture" title="phasecurvefit.som.SOMMixture"><code class="xref py py-class docutils literal notranslate"><span class="pre">SOMMixture</span></code></a> by default. On that version a bootstrap built from weights instead of rows covered 0.59
 and 0.85, so the comparison between methods holds.</p>
 <p>The error of a single fit was 0.038 rms. The tube about the reference fit that
 <a class="reference internal" href="../reference/api.html#phasecurvefit.TrackEnsemble.radius" title="phasecurvefit.TrackEnsemble.radius"><code class="xref py py-meth docutils literal notranslate"><span class="pre">radius()</span></code></a> returns covered the truth 0.58 and 0.88 of
@@ -741,7 +742,7 @@ velocity and does not use velocity errors, so they need a phase-space decoder.</
 <section id="why-repeated-samples-are-passed-as-rows">
 <h2>Why repeated samples are passed as rows<a class="headerlink" href="#why-repeated-samples-are-passed-as-rows" title="Link to this heading">#</a></h2>
 <p>A bootstrap resample can be written as integer weights.
-<a class="reference internal" href="../reference/api.html#phasecurvefit.bootstrap_track" title="phasecurvefit.bootstrap_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">bootstrap_track()</span></code></a> passes repeated samples as repeated rows
+<a class="reference internal" href="../reference/api.html#phasecurvefit.bootstrap" title="phasecurvefit.bootstrap"><code class="xref py py-func docutils literal notranslate"><span class="pre">bootstrap()</span></code></a> passes repeated samples as repeated rows
 instead, so <code class="docutils literal notranslate"><span class="pre">weights</span></code> keep their own meaning, such as the density at each pixel, and a
 resampled sample keeps its weight.</p>
 </section>

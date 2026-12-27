@@ -624,12 +624,16 @@ other.</p>
 </section>
 <section id="fit-a-smooth-track">
 <h2>Fit a smooth track<a class="headerlink" href="#fit-a-smooth-track" title="Link to this heading">#</a></h2>
-<p><a class="reference internal" href="../reference/api.html#phasecurvefit.fit_track" title="phasecurvefit.fit_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">fit_track()</span></code></a> runs the same ordering, leaving out the samples its
-outlier mixture calls background, then trains an autoencoder that gives every point a value of <span class="math notranslate nohighlight">\(\gamma\)</span> and learns a smooth mean track
-<span class="math notranslate nohighlight">\(x(\gamma)\)</span>. Training takes a few seconds.</p>
+<p>A <a class="reference internal" href="../reference/api.html#phasecurvefit.TrackPipeline" title="phasecurvefit.TrackPipeline"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrackPipeline</span></code></a> runs the same ordering, leaving out the
+samples its outlier mixture calls background, then trains an autoencoder that gives
+every point a value of <span class="math notranslate nohighlight">\(\gamma\)</span> and learns a smooth mean track <span class="math notranslate nohighlight">\(x(\gamma)\)</span>.
+<code class="docutils literal notranslate"><span class="pre">pipe.fit</span></code> runs the whole fit and returns its state, and <code class="docutils literal notranslate"><span class="pre">pipe.result</span></code> turns the state
+into the fitted track. Training takes a few seconds.</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">ordering</span><span class="p">,</span> <span class="n">fitted</span><span class="p">,</span> <span class="n">losses</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">fit_track</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span>
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">pipe</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">TrackPipeline</span><span class="p">()</span>
+<span class="n">state</span><span class="p">,</span> <span class="n">info</span> <span class="o">=</span> <span class="n">pipe</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">)</span>
+<span class="n">fitted</span> <span class="o">=</span> <span class="n">pipe</span><span class="o">.</span><span class="n">result</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
@@ -651,7 +655,7 @@ outlier mixture calls background, then trains an autoencoder that gives every po
 </div>
 </div>
 <div class="cell_output docutils container">
-<img alt="../_images/4f9a09456212babebc56c90c773c53611290adb146060b578301d1525365f8db.png" src="../_images/4f9a09456212babebc56c90c773c53611290adb146060b578301d1525365f8db.png" />
+<img alt="../_images/ffc079cd97bdce86b44b15f2a62f2a96a886a5942bdada21186147deee57e082.png" src="../_images/ffc079cd97bdce86b44b15f2a62f2a96a886a5942bdada21186147deee57e082.png" />
 </div>
 </div>
 </section>
@@ -669,7 +673,7 @@ with <code class="docutils literal notranslate"><span class="pre">t</span></code
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>0.9997669360433502
+<div class="output stream highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>0.9998031237695234
 </pre></div>
 </div>
 </div>

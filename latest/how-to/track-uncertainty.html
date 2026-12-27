@@ -531,10 +531,10 @@ data, and draw a band whose width is the track’s uncertainty.
 is calibrated, and why it is a bootstrap and not a Bayesian neural network.</p>
 <section id="fit-the-ensemble">
 <h2>Fit the ensemble<a class="headerlink" href="#fit-the-ensemble" title="Link to this heading">#</a></h2>
-<p><a class="reference internal" href="../reference/api.html#phasecurvefit.bootstrap_track" title="phasecurvefit.bootstrap_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">bootstrap_track()</span></code></a> takes the same data and options as
-<a class="reference internal" href="../reference/api.html#phasecurvefit.fit_track" title="phasecurvefit.fit_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">fit_track()</span></code></a>. It fits the data once, then refits <code class="docutils literal notranslate"><span class="pre">n_samples</span></code>
-resamples of it, each drawn with replacement. Each resample costs one
-<a class="reference internal" href="../reference/api.html#phasecurvefit.fit_track" title="phasecurvefit.fit_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">fit_track()</span></code></a>. The epoch counts and <code class="docutils literal notranslate"><span class="pre">n_samples</span></code> here are small to
+<p><a class="reference internal" href="../reference/api.html#phasecurvefit.bootstrap" title="phasecurvefit.bootstrap"><code class="xref py py-func docutils literal notranslate"><span class="pre">bootstrap()</span></code></a> takes a <a class="reference internal" href="../reference/api.html#phasecurvefit.TrackPipeline" title="phasecurvefit.TrackPipeline"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrackPipeline</span></code></a> and
+the data. It fits the data once, then refits <code class="docutils literal notranslate"><span class="pre">n_samples</span></code> resamples of it, each drawn
+with replacement. Each resample costs one <code class="docutils literal notranslate"><span class="pre">pipe.fit</span></code>, and the resamples are fitted
+together as one vectorized program. The epoch counts and <code class="docutils literal notranslate"><span class="pre">n_samples</span></code> here are small to
 keep the example fast. On real data, keep the default epochs and use at least 20
 resamples, since the band’s 95% level comes from the tails of the members.</p>
 <div class="cell docutils container">
@@ -552,10 +552,9 @@ resamples, since the band’s 95% level comes from the tails of the members.</p>
 <span class="p">}</span>
 <span class="n">vel</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="o">-</span><span class="n">jnp</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">ang</span><span class="p">),</span> <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">ang</span><span class="p">)}</span>
 
-<span class="n">plan</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">Plan</span><span class="p">(</span><span class="n">encoder</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">decoder</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">joint</span><span class="o">=</span><span class="mi">50</span><span class="p">)</span>
-<span class="n">ensemble</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">bootstrap_track</span><span class="p">(</span>
-    <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">n_samples</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">plan</span><span class="o">=</span><span class="n">plan</span>
-<span class="p">)</span>
+<span class="n">plan</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">Plan</span><span class="p">(</span><span class="n">encoder</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">decoder</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">joint</span><span class="o">=</span><span class="mi">50</span><span class="p">)</span>
+<span class="n">pipe</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">TrackPipeline</span><span class="p">(</span><span class="n">plan</span><span class="o">=</span><span class="n">plan</span><span class="p">)</span>
+<span class="n">ensemble</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">bootstrap</span><span class="p">(</span><span class="n">pipe</span><span class="p">,</span> <span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">n_samples</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
 <span class="nb">len</span><span class="p">(</span><span class="n">ensemble</span><span class="o">.</span><span class="n">members</span><span class="p">)</span>
 </pre></div>
 </div>
@@ -567,8 +566,9 @@ resamples, since the band’s 95% level comes from the tails of the members.</p>
 </div>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">ensemble.reference</span></code> is the fit to all the data, an
-<a class="reference internal" href="../reference/api.html#phasecurvefit.nn.AutoencoderResult" title="phasecurvefit.nn.AutoencoderResult"><code class="xref py py-class docutils literal notranslate"><span class="pre">AutoencoderResult</span></code></a> like the one <code class="docutils literal notranslate"><span class="pre">fit_track</span></code> returns.
-<code class="docutils literal notranslate"><span class="pre">ensemble.members</span></code> are the fits to the resamples.</p>
+<a class="reference internal" href="../reference/api.html#phasecurvefit.TrackResult" title="phasecurvefit.TrackResult"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrackResult</span></code></a> like the one <code class="docutils literal notranslate"><span class="pre">pipe.result</span></code> returns.
+<code class="docutils literal notranslate"><span class="pre">ensemble.members</span></code> are the fits to the resamples, each applied to all the data, so
+every member has a <span class="math notranslate nohighlight">\(\gamma\)</span> for every sample.</p>
 </section>
 <section id="draw-the-band">
 <h2>Draw the band<a class="headerlink" href="#draw-the-band" title="Link to this heading">#</a></h2>
@@ -608,7 +608,7 @@ the track, and not at equal <span class="math notranslate nohighlight">\(\gamma\
 </div>
 </div>
 <div class="cell_output docutils container">
-<img alt="../_images/a9d8602307f467bc9767d0a58eead50d2805bd17083fe40146b6e9e0d4ca350b.png" src="../_images/a9d8602307f467bc9767d0a58eead50d2805bd17083fe40146b6e9e0d4ca350b.png" />
+<img alt="../_images/a879a405853d122e879bb5d130e85f08c9c79af76cb9c19915654ba0d417b6a9.png" src="../_images/a879a405853d122e879bb5d130e85f08c9c79af76cb9c19915654ba0d417b6a9.png" />
 </div>
 </div>
 <p>The radius is NaN where fewer than the requested fraction of members reach that far,
@@ -637,8 +637,8 @@ of a different shape, such as a separate width in each direction across a 3-D tr
 <h2>With measurement errors<a class="headerlink" href="#with-measurement-errors" title="Link to this heading">#</a></h2>
 <p>If you know each tracer’s position error, pass it as <code class="docutils literal notranslate"><span class="pre">position_errors</span></code>, a dict with
 the same keys as the positions, holding the 1σ error of each tracer, in the units of
-the positions or, for Quantities, any unit that converts to them. Both <a class="reference internal" href="../reference/api.html#phasecurvefit.fit_track" title="phasecurvefit.fit_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">fit_track()</span></code></a> and
-<a class="reference internal" href="../reference/api.html#phasecurvefit.bootstrap_track" title="phasecurvefit.bootstrap_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">bootstrap_track()</span></code></a> take it, and a resampled tracer keeps its
+the positions or, for Quantities, any unit that converts to them. Both <code class="docutils literal notranslate"><span class="pre">pipe.fit</span></code> and
+<a class="reference internal" href="../reference/api.html#phasecurvefit.bootstrap" title="phasecurvefit.bootstrap"><code class="xref py py-func docutils literal notranslate"><span class="pre">bootstrap()</span></code></a> take it, and a resampled tracer keeps its
 error. With a <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.MixtureMembershipConfig" title="phasecurvefit.nn.MixtureMembershipConfig"><code class="xref py py-class docutils literal notranslate"><span class="pre">MixtureMembershipConfig</span></code></a> the errors enter the
 likelihood, so the fitted width <code class="docutils literal notranslate"><span class="pre">model.width</span></code> is the width of the track itself, with
 the measurement error taken out. Without one, each position residual is weighted by
@@ -649,20 +649,15 @@ orderers do not use them yet.</p>
 <div class="cell_input docutils container">
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">err</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">full</span><span class="p">(</span><span class="mi">200</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">),</span> <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">full</span><span class="p">(</span><span class="mi">200</span><span class="p">,</span> <span class="mf">0.2</span><span class="p">)}</span>
 <span class="n">trainer</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackTrainer</span><span class="p">(</span><span class="n">membership</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">MixtureMembershipConfig</span><span class="p">())</span>
-<span class="n">_</span><span class="p">,</span> <span class="n">fitted</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">fit_track</span><span class="p">(</span>
-    <span class="n">pos</span><span class="p">,</span>
-    <span class="n">vel</span><span class="p">,</span>
-    <span class="n">key</span><span class="o">=</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span>
-    <span class="n">position_errors</span><span class="o">=</span><span class="n">err</span><span class="p">,</span>
-    <span class="n">trainer</span><span class="o">=</span><span class="n">trainer</span><span class="p">,</span>
-    <span class="n">plan</span><span class="o">=</span><span class="n">plan</span><span class="p">,</span>
-<span class="p">)</span>
+<span class="n">pipe_err</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">TrackPipeline</span><span class="p">(</span><span class="n">trainer</span><span class="o">=</span><span class="n">trainer</span><span class="p">,</span> <span class="n">plan</span><span class="o">=</span><span class="n">plan</span><span class="p">)</span>
+<span class="n">state</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">pipe_err</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">position_errors</span><span class="o">=</span><span class="n">err</span><span class="p">)</span>
+<span class="n">fitted</span> <span class="o">=</span> <span class="n">pipe_err</span><span class="o">.</span><span class="n">result</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">)</span>
 <span class="n">fitted</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">width</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="mf">0.0</span><span class="p">))</span>
 </pre></div>
 </div>
 </div>
 <div class="cell_output docutils container">
-<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Array(0.04721454, dtype=float32)
+<div class="output text_plain highlight-myst-ansi notranslate"><div class="highlight"><pre><span></span>Array(0.02431327, dtype=float32)
 </pre></div>
 </div>
 </div>
@@ -670,7 +665,7 @@ orderers do not use them yet.</p>
 <p>The width is in the normalized units of the networks, like <code class="docutils literal notranslate"><span class="pre">sigma_init</span></code>. The errors
 are used only in the last, joint phase of training. The MST and SOM ordering ignores
 them, and so do velocities, whose errors are not used at all. The band from
-<code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code> is still the spread over resamples, and the measurement error is not
+<code class="docutils literal notranslate"><span class="pre">bootstrap</span></code> is still the spread over resamples, and the measurement error is not
 added to it a second time.</p>
 </section>
 <section id="with-weights">

@@ -537,7 +537,7 @@ along the curve, and an ordering coordinate <span class="math notranslate nohigh
 curve to the other.</p></li>
 <li><p><strong>A smooth track.</strong> An autoencoder learns <span class="math notranslate nohighlight">\(\gamma\)</span> for every sample, including any
 the ordering left out, and a mean track <span class="math notranslate nohighlight">\(x(\gamma)\)</span> that you can evaluate at any
-<span class="math notranslate nohighlight">\(\gamma\)</span>. <a class="reference internal" href="../reference/api.html#phasecurvefit.fit_track" title="phasecurvefit.fit_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">fit_track()</span></code></a> runs the ordering and the fit in one call.</p></li>
+<span class="math notranslate nohighlight">\(\gamma\)</span>. <a class="reference internal" href="../reference/api.html#phasecurvefit.TrackPipeline" title="phasecurvefit.TrackPipeline"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrackPipeline</span></code></a> runs the ordering and the fit together.</p></li>
 <li><p><strong>Membership.</strong> A stream-plus-background mixture model gives each sample a
 probability of belonging to the curve, for data with interlopers.</p></li>
 </ul>
@@ -547,11 +547,12 @@ probability of belonging to the curve, for data with interlopers.</p></li>
 tree of the nearest-neighbour graph gives a backbone whose longest path runs from one
 end of the curve to the other, so no start point is needed. A one-dimensional
 self-organizing map then averages over many samples along that backbone, which
-smooths the ordering against local noise. Both stages weigh position against
+smooths the ordering against local noise. The map needs at least 15 samples, so for fewer,
+pass <code class="docutils literal notranslate"><span class="pre">pcf.orderers.MSTOrderer()</span></code> as the orderer. Both stages weigh position against
 velocity: two nearby samples moving in different directions are kept apart, so where
 a curve crosses itself the ordering crosses straight over. The velocities also set
 the direction, so that <span class="math notranslate nohighlight">\(\gamma\)</span> increases along the flow. On a curve that crosses
-itself many times, a walk that follows the velocity does better. <a class="reference internal" href="../reference/api.html#phasecurvefit.fit_track" title="phasecurvefit.fit_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">fit_track()</span></code></a> adds the
+itself many times, a walk that follows the velocity does better. <a class="reference internal" href="../reference/api.html#phasecurvefit.TrackPipeline" title="phasecurvefit.TrackPipeline"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrackPipeline</span></code></a> adds the
 autoencoder on top.</p>
 <p>Other orderers can replace either stage. The local-flow walk follows the velocity
 field from a start point, step by step, and is the better choice when a curve

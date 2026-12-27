@@ -11,12 +11,12 @@
 <meta property="og:type" content="website" />
 <meta property="og:url" content="how-to/autoencoder.html" />
 <meta property="og:site_name" content="phasecurvefit" />
-<meta property="og:description" content="This guide shows how to give every sample a value of\gamma, including samples an orderer left out, and fit a smooth mean track through them. The autoencoder explains how the network is trained. In ..." />
+<meta property="og:description" content="This guide shows how to give every sample a value of\gamma, including samples an orderer left out, and fit a smooth mean track through them. The autoencoder explains how the network is trained. Wit..." />
 <meta property="og:image:width" content="1146" />
 <meta property="og:image:height" content="600" />
 <meta property="og:image" content="_images/social_previews/summary_how-to_autoencoder_568643a5.png" />
-<meta property="og:image:alt" content="This guide shows how to give every sample a value of\gamma, including samples an orderer left out, and fit a smooth mean track through them. The autoencoder explains how the network is trained. In ..." />
-<meta name="description" content="This guide shows how to give every sample a value of\gamma, including samples an orderer left out, and fit a smooth mean track through them. The autoencoder explains how the network is trained. In ..." />
+<meta property="og:image:alt" content="This guide shows how to give every sample a value of\gamma, including samples an orderer left out, and fit a smooth mean track through them. The autoencoder explains how the network is trained. Wit..." />
+<meta name="description" content="This guide shows how to give every sample a value of\gamma, including samples an orderer left out, and fit a smooth mean track through them. The autoencoder explains how the network is trained. Wit..." />
 <meta name="twitter:card" content="summary_large_image" />
 
     <title>Fill gaps and fit a track with the autoencoder &#8212; phasecurvefit</title>
@@ -507,7 +507,7 @@ document.write(`
             </div>
             <nav aria-label="Page">
                 <ul class="visible nav section-nav flex-column">
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#in-one-call">In one call</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#with-a-pipeline">With a pipeline</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#step-by-step">Step by step</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#read-the-result">Read the result</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#change-the-training-settings">Change the training settings</a><ul class="visible nav section-nav flex-column">
@@ -537,10 +537,11 @@ document.write(`
 <p>This guide shows how to give every sample a value of <span class="math notranslate nohighlight">\(\gamma\)</span>, including samples an
 orderer left out, and fit a smooth mean track through them.
 <a class="reference internal" href="../explanation/autoencoder.html"><span class="std std-doc">The autoencoder</span></a> explains how the network is trained.</p>
-<section id="in-one-call">
-<h2>In one call<a class="headerlink" href="#in-one-call" title="Link to this heading">#</a></h2>
-<p><a class="reference internal" href="../reference/api.html#phasecurvefit.fit_track" title="phasecurvefit.fit_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">fit_track()</span></code></a> runs the default pipeline, builds an autoencoder,
-and trains it:</p>
+<section id="with-a-pipeline">
+<h2>With a pipeline<a class="headerlink" href="#with-a-pipeline" title="Link to this heading">#</a></h2>
+<p>A <a class="reference internal" href="../reference/api.html#phasecurvefit.TrackPipeline" title="phasecurvefit.TrackPipeline"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrackPipeline</span></code></a> orders the samples, builds an autoencoder,
+and trains it. <code class="docutils literal notranslate"><span class="pre">fit</span></code> runs the whole fit and returns its state and a record of the
+losses, and <code class="docutils literal notranslate"><span class="pre">result</span></code> reads the fitted track from the state:</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">jax</span>
@@ -551,25 +552,41 @@ and trains it:</p>
 <span class="n">pos</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">50</span><span class="p">),</span> <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">pi</span><span class="p">,</span> <span class="mi">50</span><span class="p">))}</span>
 <span class="n">vel</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="mi">50</span><span class="p">),</span> <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">pi</span><span class="p">,</span> <span class="mi">50</span><span class="p">))}</span>
 
-<span class="n">ordering</span><span class="p">,</span> <span class="n">result</span><span class="p">,</span> <span class="n">losses</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">fit_track</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">))</span>
+<span class="n">pipe</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">TrackPipeline</span><span class="p">()</span>
+<span class="n">state</span><span class="p">,</span> <span class="n">info</span> <span class="o">=</span> <span class="n">pipe</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">)</span>
+<span class="n">ordering</span> <span class="o">=</span> <span class="n">pipe</span><span class="o">.</span><span class="n">project</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">pipe</span><span class="o">.</span><span class="n">result</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">)</span>
+<span class="n">losses</span> <span class="o">=</span> <span class="n">info</span><span class="o">.</span><span class="n">train</span><span class="o">.</span><span class="n">loss</span>
 </pre></div>
 </div>
 </div>
 </div>
-<p><code class="docutils literal notranslate"><span class="pre">ordering</span></code> is the default pipeline’s result, <code class="docutils literal notranslate"><span class="pre">result</span></code> the trained
-<a class="reference internal" href="../reference/api.html#phasecurvefit.nn.AutoencoderResult" title="phasecurvefit.nn.AutoencoderResult"><code class="xref py py-class docutils literal notranslate"><span class="pre">AutoencoderResult</span></code></a>, and <code class="docutils literal notranslate"><span class="pre">losses</span></code> the training loss per
-epoch.</p>
-<p>By default <code class="docutils literal notranslate"><span class="pre">fit_track</span></code> leaves out of the ordering the samples its outlier mixture
+<p><code class="docutils literal notranslate"><span class="pre">ordering</span></code> is the orderer’s result, <code class="docutils literal notranslate"><span class="pre">result</span></code> the trained
+<a class="reference internal" href="../reference/api.html#phasecurvefit.TrackResult" title="phasecurvefit.TrackResult"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrackResult</span></code></a>, and <code class="docutils literal notranslate"><span class="pre">losses</span></code> the training loss per
+epoch. The state remembers how far each stage has run, so
+<code class="docutils literal notranslate"><span class="pre">pipe.run(state,</span> <span class="pre">pos,</span> <span class="pre">vel,</span> <span class="pre">num_epochs={&quot;joint&quot;:</span> <span class="pre">100})</span></code> trains the joint phase for
+100 more epochs. Pass the same data to every call on a state: <code class="docutils literal notranslate"><span class="pre">run</span></code> raises a
+<code class="docutils literal notranslate"><span class="pre">ValueError</span></code> on other data.</p>
+<p>By default the pipeline leaves out of the ordering the samples its outlier mixture
 calls background, so the track does not bend out to interlopers at its ends
 (<a class="reference internal" href="../explanation/autoencoder.html"><span class="std std-doc">The autoencoder</span></a> explains how). Left-out samples have <code class="docutils literal notranslate"><span class="pre">-1</span></code> in
 <code class="docutils literal notranslate"><span class="pre">ordering.indices</span></code>. The fitted <code class="docutils literal notranslate"><span class="pre">result.indices</span></code> lists the members (probability at or
 above the threshold) in order of <span class="math notranslate nohighlight">\(\gamma\)</span>, padded with <code class="docutils literal notranslate"><span class="pre">-1</span></code> to one entry per sample.
-Pass <code class="docutils literal notranslate"><span class="pre">outlier_mixture=None</span></code> to keep every sample in the ordering:</p>
+To keep every sample in the ordering, pass the same orderer without the mixture,
+which is what <code class="docutils literal notranslate"><span class="pre">pcf.order(pos,</span> <span class="pre">vel)</span></code> runs:</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
-<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">ordering</span><span class="p">,</span> <span class="n">result</span><span class="p">,</span> <span class="n">losses</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">fit_track</span><span class="p">(</span>
-    <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">outlier_mixture</span><span class="o">=</span><span class="kc">None</span>
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">mst</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">MSTOrderer</span><span class="p">(</span>
+    <span class="n">jump_cap</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="s2">&quot;inf&quot;</span><span class="p">),</span>
+    <span class="n">velocity_factor</span><span class="o">=</span><span class="mf">30.0</span><span class="p">,</span>
+    <span class="n">orient_by_velocity</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">on_disconnected</span><span class="o">=</span><span class="s2">&quot;connect&quot;</span><span class="p">,</span>
+    <span class="n">nan_policy</span><span class="o">=</span><span class="s2">&quot;omit&quot;</span><span class="p">,</span>
 <span class="p">)</span>
+<span class="n">som</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">SOMOrderer</span><span class="p">(</span><span class="n">n_prototypes</span><span class="o">=</span><span class="mi">15</span><span class="p">,</span> <span class="n">nan_policy</span><span class="o">=</span><span class="s2">&quot;omit&quot;</span><span class="p">)</span>
+<span class="n">pipe</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">TrackPipeline</span><span class="p">(</span><span class="n">orderer</span><span class="o">=</span><span class="n">mst</span> <span class="o">|</span> <span class="n">som</span><span class="p">)</span>
+<span class="n">state</span><span class="p">,</span> <span class="n">info</span> <span class="o">=</span> <span class="n">pipe</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">pipe</span><span class="o">.</span><span class="n">result</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
@@ -577,9 +594,9 @@ Pass <code class="docutils literal notranslate"><span class="pre">outlier_mixtur
 </section>
 <section id="step-by-step">
 <h2>Step by step<a class="headerlink" href="#step-by-step" title="Link to this heading">#</a></h2>
-<p>Build the pieces yourself to use a different orderer or another decoder. A
+<p>Build the pieces yourself to train on an ordering you already have. A
 <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.TrackTrainer" title="phasecurvefit.nn.TrackTrainer"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrackTrainer</span></code></a> holds the loss weights, and a
-<a class="reference internal" href="../reference/api.html#phasecurvefit.nn.Plan" title="phasecurvefit.nn.Plan"><code class="xref py py-class docutils literal notranslate"><span class="pre">Plan</span></code></a> holds the number of epochs of each phase. The trainer
+<a class="reference internal" href="../reference/api.html#phasecurvefit.Plan" title="phasecurvefit.Plan"><code class="xref py py-class docutils literal notranslate"><span class="pre">Plan</span></code></a> holds the number of epochs of each phase. The trainer
 accepts any orderer’s result. <code class="docutils literal notranslate"><span class="pre">init</span></code> builds the autoencoder, <code class="docutils literal notranslate"><span class="pre">prepare</span></code> packs the data,
 <code class="docutils literal notranslate"><span class="pre">run</span></code> trains, and <code class="docutils literal notranslate"><span class="pre">result</span></code> reads the fit:</p>
 <div class="cell docutils container">
@@ -632,7 +649,7 @@ read the loss curve and check the final model.</p>
 </section>
 <section id="change-the-training-settings">
 <h2>Change the training settings<a class="headerlink" href="#change-the-training-settings" title="Link to this heading">#</a></h2>
-<p>The <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.Plan" title="phasecurvefit.nn.Plan"><code class="xref py py-class docutils literal notranslate"><span class="pre">Plan</span></code></a> sets the epochs of each phase, and the
+<p>The <a class="reference internal" href="../reference/api.html#phasecurvefit.Plan" title="phasecurvefit.Plan"><code class="xref py py-class docutils literal notranslate"><span class="pre">Plan</span></code></a> sets the epochs of each phase, and the
 <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.TrackTrainer" title="phasecurvefit.nn.TrackTrainer"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrackTrainer</span></code></a> sets the loss weights:</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
@@ -654,7 +671,7 @@ read the loss curve and check the final model.</p>
 </div>
 </div>
 </div>
-<p><code class="docutils literal notranslate"><span class="pre">fit_track</span></code> takes the same two objects as <code class="docutils literal notranslate"><span class="pre">trainer=</span></code> and <code class="docutils literal notranslate"><span class="pre">plan=</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">pcf.TrackPipeline(trainer=trainer,</span> <span class="pre">plan=plan)</span></code> takes the same two objects.</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">lambda_p</span></code> is the <code class="docutils literal notranslate"><span class="pre">(start,</span> <span class="pre">stop)</span></code> of the velocity-alignment ramp in the joint
 phase. Larger values weight the velocity term more. On the mock stream of the
@@ -678,7 +695,7 @@ explains why):</p>
 </div>
 <p>If the image is a mask, such as a segmentation map, also pass <code class="docutils literal notranslate"><span class="pre">track_ends=&quot;mask&quot;</span></code> when
 you read the result, so the track ends where the curve inside the mask ends, rather
-than partway into the mask’s rounded ends. <code class="docutils literal notranslate"><span class="pre">trainer.result</span></code> and <code class="docutils literal notranslate"><span class="pre">fit_track</span></code> both take
+than partway into the mask’s rounded ends. <code class="docutils literal notranslate"><span class="pre">trainer.result</span></code> and <code class="docutils literal notranslate"><span class="pre">pipe.result</span></code> both take
 it:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">result</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">result</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">ordering</span><span class="p">,</span> <span class="n">track_ends</span><span class="o">=</span><span class="s2">&quot;mask&quot;</span><span class="p">)</span>
 </pre></div>
@@ -880,7 +897,7 @@ when it is accurate enough.</p>
   </div>
   <nav class="bd-toc-nav page-toc">
     <ul class="visible nav section-nav flex-column">
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#in-one-call">In one call</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#with-a-pipeline">With a pipeline</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#step-by-step">Step by step</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#read-the-result">Read the result</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#change-the-training-settings">Change the training settings</a><ul class="visible nav section-nav flex-column">

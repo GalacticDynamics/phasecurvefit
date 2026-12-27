@@ -709,7 +709,7 @@ the true curve.</p>
 needs the few bins of line density just inside it to be non-empty. A track that
 bends out to a handful of interlopers passes them one at a time, with empty bins
 in between, and that stretch is cut. This applies to every trained result.</p></li>
-<li><p><a class="reference internal" href="../reference/api.html#phasecurvefit.fit_track" title="phasecurvefit.fit_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">fit_track()</span></code></a> can order with the SOM’s outlier mixture,
+<li><p><a class="reference internal" href="../reference/api.html#phasecurvefit.TrackPipeline" title="phasecurvefit.TrackPipeline"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrackPipeline</span></code></a> can order with the SOM’s outlier mixture,
 <code class="docutils literal notranslate"><span class="pre">outlier_mixture=SOMMixture()</span></code> (<a class="reference internal" href="som.html"><span class="std std-doc">The self-organizing map</span></a>). A sample the mixture calls background
 is left out of the ordering, so the encoder learns it as a non-member and the track
 has no reason to reach for it. On the gapped stream this left out 13 of the 16

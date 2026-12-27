@@ -532,7 +532,7 @@ document.write(`
 <code class="docutils literal notranslate"><span class="pre">pcf.order(positions,</span> <span class="pre">velocities)</span></code> with no orderer used to run the
 velocity-following local-flow walk (in v0.3.1 and v0.3.2; v0.3.0 required an
 orderer argument); it now runs
-<a class="reference internal" href="../api.html#phasecurvefit.orderers.default_pipeline" title="phasecurvefit.orderers.default_pipeline"><code class="xref py py-func docutils literal notranslate"><span class="pre">default_pipeline()</span></code></a>, i.e.
+<code class="docutils literal notranslate"><span class="pre">pcf.orderers.default_pipeline</span></code> (removed in v0.5), i.e.
 <code class="docutils literal notranslate"><span class="pre">MSTOrderer(...)</span> <span class="pre">|</span> <span class="pre">SOMOrderer(...)</span></code>. This is a <strong>breaking change</strong> to the package’s
 primary entry point. Code that passes an orderer explicitly is unaffected.</p>
 <p>v0.4 also <strong>removes <code class="docutils literal notranslate"><span class="pre">pcf.walk_local_flow</span></code></strong>, which has warned since v0.3.1; see
@@ -644,7 +644,9 @@ visited tracers, so <code class="docutils literal notranslate"><span class="pre"
 <h2>Small inputs fall back to the MST<a class="headerlink" href="#small-inputs-fall-back-to-the-mst" title="Link to this heading">#</a></h2>
 <p>The SOM needs at least <code class="docutils literal notranslate"><span class="pre">n_prototypes</span></code> (default 15) tracers to bin. Rather than
 raise on small inputs — the library’s own examples are five points — the default
-skips the SOM stage and returns the MST ordering alone:</p>
+skips the SOM stage and returns the MST ordering alone. v0.5 removed this
+fallback: the default now raises below 15 tracers, so pass
+<code class="docutils literal notranslate"><span class="pre">pcf.orderers.MSTOrderer()</span></code> for small inputs:</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
@@ -653,7 +655,9 @@ skips the SOM stage and returns the MST ordering alone:</p>
 <span class="n">pos</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">])}</span>
 <span class="n">vel</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">])}</span>
 
-<span class="n">result</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">)</span>  <span class="c1"># 3 &lt; 15 tracers: MST alone</span>
+<span class="c1"># v0.4: pcf.order(pos, vel) fell back to this. v0.5: name it.</span>
+<span class="n">mst</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">MSTOrderer</span><span class="p">(</span><span class="n">orient_by_velocity</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">mst</span><span class="p">)</span>
 <span class="k">assert</span> <span class="n">result</span><span class="o">.</span><span class="n">gamma_range</span> <span class="o">==</span> <span class="p">(</span><span class="o">-</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span>
 <span class="k">assert</span> <span class="n">result</span><span class="o">.</span><span class="n">indices</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
 </pre></div>
@@ -725,9 +729,9 @@ the chain and pass it:</p>
 module: a Self-Organizing Map ordering stage (Starkman et al. 2023).</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">a</span> <span class="pre">|</span> <span class="pre">b</span></code> and <a class="reference internal" href="../api.html#phasecurvefit.orderers.ChainOrderer" title="phasecurvefit.orderers.ChainOrderer"><code class="xref py py-class docutils literal notranslate"><span class="pre">ChainOrderer</span></code></a>: run orderers in
 sequence, each receiving the previous result as <code class="docutils literal notranslate"><span class="pre">init</span></code>.</p></li>
-<li><p><a class="reference internal" href="../api.html#phasecurvefit.orderers.default_pipeline" title="phasecurvefit.orderers.default_pipeline"><code class="xref py py-func docutils literal notranslate"><span class="pre">default_pipeline()</span></code></a>: the function behind the new
+<li><p><code class="docutils literal notranslate"><span class="pre">pcf.orderers.default_pipeline</span></code> (removed in v0.5): the function behind the new
 default.</p></li>
-<li><p><a class="reference internal" href="../api.html#phasecurvefit.fit_track" title="phasecurvefit.fit_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">fit_track()</span></code></a>: order, refine, and train the autoencoder in one
+<li><p><code class="docutils literal notranslate"><span class="pre">pcf.fit_track</span></code> (removed in v0.5): order, refine, and train the autoencoder in one
 call (it uses the default pipeline).</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">MSTOrderer(velocity_factor=...)</span></code>: the velocity penalty of <code class="docutils literal notranslate"><span class="pre">velocity_weight</span></code> in
 units of the median neighbour distance, so it needs no unit. The default pipeline

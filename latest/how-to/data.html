@@ -545,11 +545,15 @@ use the same keys. Any number of coordinates works.</p>
     <span class="s2">&quot;z&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">]),</span>
 <span class="p">}</span>
 
-<span class="n">result</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">position</span><span class="p">,</span> <span class="n">velocity</span><span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">position</span><span class="p">,</span> <span class="n">velocity</span><span class="p">,</span> <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">MSTOrderer</span><span class="p">())</span>
 </pre></div>
 </div>
 </div>
 </div>
+<p>These examples have only a few samples, so they pass
+<a class="reference internal" href="../reference/api.html#phasecurvefit.orderers.MSTOrderer" title="phasecurvefit.orderers.MSTOrderer"><code class="xref py py-class docutils literal notranslate"><span class="pre">MSTOrderer</span></code></a> as the orderer. With no orderer,
+<code class="docutils literal notranslate"><span class="pre">pcf.order</span></code> runs the default pipeline, whose self-organizing map needs at least 15
+samples, and raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> for fewer.</p>
 <p>The keys must match: <code class="docutils literal notranslate"><span class="pre">pcf.order</span></code> raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> naming the keys that are
 missing or extra. Dictionaries are JAX PyTrees, so <code class="docutils literal notranslate"><span class="pre">jax.tree.map</span></code> applies a function
 to every coordinate at once, and the orderers work under <code class="docutils literal notranslate"><span class="pre">jit</span></code> and <code class="docutils literal notranslate"><span class="pre">vmap</span></code>
@@ -568,7 +572,7 @@ to every coordinate at once, and the orderers work under <code class="docutils l
 
 <span class="n">pos_jax</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">tree</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">,</span> <span class="n">pos_numpy</span><span class="p">)</span>
 <span class="n">vel_jax</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">tree</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">,</span> <span class="n">vel_numpy</span><span class="p">)</span>
-<span class="n">result</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">pos_jax</span><span class="p">,</span> <span class="n">vel_jax</span><span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">pos_jax</span><span class="p">,</span> <span class="n">vel_jax</span><span class="p">,</span> <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">MSTOrderer</span><span class="p">())</span>
 </pre></div>
 </div>
 </div>
@@ -578,13 +582,15 @@ to every coordinate at once, and the orderers work under <code class="docutils l
 </section>
 <section id="missing-velocities">
 <h2>Missing velocities<a class="headerlink" href="#missing-velocities" title="Link to this heading">#</a></h2>
-<p>The default pipeline accepts samples whose velocities are missing (NaN). Such a
+<p>The default pipeline accepts samples whose velocities are missing (NaN), and so does
+an <a class="reference internal" href="../reference/api.html#phasecurvefit.orderers.MSTOrderer" title="phasecurvefit.orderers.MSTOrderer"><code class="xref py py-class docutils literal notranslate"><span class="pre">MSTOrderer</span></code></a> with <code class="docutils literal notranslate"><span class="pre">nan_policy=&quot;omit&quot;</span></code>. Such a
 sample joins the ordering by position alone, at its nearest neighbour, and is
 skipped when the ordering is oriented.</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">vel_missing</span> <span class="o">=</span> <span class="p">{</span><span class="n">k</span><span class="p">:</span> <span class="n">v</span><span class="o">.</span><span class="n">at</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">nan</span><span class="p">)</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">velocity</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
-<span class="n">result</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">position</span><span class="p">,</span> <span class="n">vel_missing</span><span class="p">)</span>
+<span class="n">mst</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">MSTOrderer</span><span class="p">(</span><span class="n">nan_policy</span><span class="o">=</span><span class="s2">&quot;omit&quot;</span><span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">position</span><span class="p">,</span> <span class="n">vel_missing</span><span class="p">,</span> <span class="n">mst</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">n_visited</span><span class="p">))</span>  <span class="c1"># all 3 samples are ordered</span>
 </pre></div>
 </div>
@@ -604,7 +610,7 @@ and the autoencoder reads them from there:</p>
 <div class="cell docutils container">
 <div class="cell_input docutils container">
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">w</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">])</span>
-<span class="n">result</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">position</span><span class="p">,</span> <span class="n">velocity</span><span class="p">,</span> <span class="n">weights</span><span class="o">=</span><span class="n">w</span><span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">position</span><span class="p">,</span> <span class="n">velocity</span><span class="p">,</span> <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">MSTOrderer</span><span class="p">(),</span> <span class="n">weights</span><span class="o">=</span><span class="n">w</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">weights</span><span class="p">)</span>  <span class="c1"># [1. 2. 1.]</span>
 </pre></div>
 </div>
@@ -615,7 +621,7 @@ and the autoencoder reads them from there:</p>
 </div>
 </div>
 </div>
-<p><code class="docutils literal notranslate"><span class="pre">pcf.fit_track</span></code> and every orderer take <code class="docutils literal notranslate"><span class="pre">weights</span></code> too. A weight of 2 counts like
+<p><a class="reference internal" href="../reference/api.html#phasecurvefit.TrackPipeline" title="phasecurvefit.TrackPipeline"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrackPipeline</span></code></a> and every orderer take <code class="docutils literal notranslate"><span class="pre">weights</span></code> too. A weight of 2 counts like
 two copies of that sample:</p>
 <ul class="simple">
 <li><p>The self-organizing map fits the weighted density. The MST and the local-flow

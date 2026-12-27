@@ -515,8 +515,8 @@ document.write(`
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#sommixture"><code class="docutils literal notranslate"><span class="pre">SOMMixture</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#fit-track"><code class="docutils literal notranslate"><span class="pre">fit_track</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#bootstrap-track"><code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#trackpipeline"><code class="docutils literal notranslate"><span class="pre">TrackPipeline</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#bootstrap"><code class="docutils literal notranslate"><span class="pre">bootstrap</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#tracktrainer"><code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#plan"><code class="docutils literal notranslate"><span class="pre">Plan</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mixturemembershipconfig"><code class="docutils literal notranslate"><span class="pre">MixtureMembershipConfig</span></code></a></li>
@@ -783,10 +783,34 @@ or background mixture (<a class="reference internal" href="../how-to/som.html"><
 </div>
 </section>
 </section>
-<section id="fit-track">
-<h2><code class="docutils literal notranslate"><span class="pre">fit_track</span></code><a class="headerlink" href="#fit-track" title="Link to this heading">#</a></h2>
-<p><a class="reference internal" href="api.html#phasecurvefit.fit_track" title="phasecurvefit.fit_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">fit_track()</span></code></a>: order, then train an autoencoder, in one call
-(<a class="reference internal" href="../how-to/autoencoder.html"><span class="std std-doc">Fill gaps and fit a track with the autoencoder</span></a>).</p>
+<section id="trackpipeline">
+<h2><code class="docutils literal notranslate"><span class="pre">TrackPipeline</span></code><a class="headerlink" href="#trackpipeline" title="Link to this heading">#</a></h2>
+<p><a class="reference internal" href="api.html#phasecurvefit.TrackPipeline" title="phasecurvefit.TrackPipeline"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrackPipeline</span></code></a>: order, then train an autoencoder, as one fit
+(<a class="reference internal" href="../how-to/autoencoder.html"><span class="std std-doc">Fill gaps and fit a track with the autoencoder</span></a>). The pipeline holds only configuration:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Option</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">orderer</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>the ordering stage; <code class="docutils literal notranslate"><span class="pre">None</span></code> is an MST backbone refined by a 15-prototype SOM with a <code class="docutils literal notranslate"><span class="pre">SOMMixture</span></code>, which leaves out of the ordering samples it calls background (<a class="reference internal" href="../explanation/autoencoder.html"><span class="std std-doc">The autoencoder</span></a>); it needs at least 15 samples</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">trainer</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>a <code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code>; <code class="docutils literal notranslate"><span class="pre">None</span></code> uses its defaults</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">plan</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>a <code class="docutils literal notranslate"><span class="pre">Plan</span></code> of steps per stage; <code class="docutils literal notranslate"><span class="pre">None</span></code> is <code class="docutils literal notranslate"><span class="pre">Plan()</span></code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">init</span></code> and <code class="docutils literal notranslate"><span class="pre">fit</span></code> take the data and these options:</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <thead>
 <tr class="row-odd"><th class="head"><p>Option</p></th>
@@ -797,53 +821,48 @@ or background mixture (<a class="reference internal" href="../how-to/som.html"><
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">key</span></code></p></td>
 <td><p>required</p></td>
-<td><p>random key, split for the model and for training</p></td>
+<td><p>random key, split for the orderer and for the networks</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">metadata</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
-<td><p>passed to the default pipeline</p></td>
+<td><p>a <code class="docutils literal notranslate"><span class="pre">StateMetadata</span></code> with the unit system of Quantity data; later calls read it from the state</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">weights</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
-<td><p>per-sample weights, passed to the default pipeline and on to training</p></td>
+<td><p>per-sample weights, passed to the orderer and on to training</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">position_errors</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
 <td><p>1σ position error of each sample, a dict with the positions’ keys; used in the joint phase of training (see <a class="reference internal" href="../how-to/track-uncertainty.html"><span class="std std-doc">Put an uncertainty band on the track</span></a>)</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">n_prototypes</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">15</span></code></p></td>
-<td><p>SOM lattice points; with fewer samples the SOM stage is skipped</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">outlier_mixture</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">SOMMixture()</span></code></p></td>
-<td><p>a <code class="docutils literal notranslate"><span class="pre">SOMMixture</span></code> for the SOM stage, to leave out of the ordering samples it calls background; <code class="docutils literal notranslate"><span class="pre">None</span></code> keeps every sample (<a class="reference internal" href="../explanation/autoencoder.html"><span class="std std-doc">The autoencoder</span></a>)</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">trainer</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
-<td><p>a <code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code>; <code class="docutils literal notranslate"><span class="pre">None</span></code> uses its defaults</p></td>
+<td><p>1σ velocity error of each sample, a dict with the velocities’ keys; used by a phase-space decoder</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">plan</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
-<td><p>a <code class="docutils literal notranslate"><span class="pre">Plan</span></code> of epochs per phase; <code class="docutils literal notranslate"><span class="pre">None</span></code> is <code class="docutils literal notranslate"><span class="pre">Plan()</span></code></p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">decoder</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">decoder</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
 <td><p>the track net: <code class="docutils literal notranslate"><span class="pre">None</span></code> (a position-only <code class="docutils literal notranslate"><span class="pre">TrackNet</span></code>), a module such as a <code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet</span></code>, or a function from a key to one</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">track_ends</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">&quot;half_max&quot;</span></code></p></td>
-<td><p>how <code class="docutils literal notranslate"><span class="pre">track_range</span></code> finds the ends: <code class="docutils literal notranslate"><span class="pre">&quot;half_max&quot;</span></code> where the line density falls to half, or <code class="docutils literal notranslate"><span class="pre">&quot;mask&quot;</span></code> from the caps of a mask made by thickening a curve (<a class="reference internal" href="../explanation/density-fields.html"><span class="std std-doc">Density fields</span></a>)</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">from_params</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>the <code class="docutils literal notranslate"><span class="pre">FitParams</span></code> of an earlier fit to start the networks from</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">normalizer</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&quot;auto&quot;</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&quot;auto&quot;</span></code> fits it to the data or keeps the one of <code class="docutils literal notranslate"><span class="pre">from_params</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;refit&quot;</span></code> always fits it, or pass a normalizer</p></td>
 </tr>
 </tbody>
 </table>
 </div>
+<p><code class="docutils literal notranslate"><span class="pre">run(state,</span> <span class="pre">q,</span> <span class="pre">p,</span> <span class="pre">num_epochs=...)</span></code> takes <code class="docutils literal notranslate"><span class="pre">num_epochs</span></code>: <code class="docutils literal notranslate"><span class="pre">None</span></code> runs what the plan has
+left, and a mapping such as <code class="docutils literal notranslate"><span class="pre">{&quot;joint&quot;:</span> <span class="pre">100}</span></code> runs that many more steps of each stage
+it names. <code class="docutils literal notranslate"><span class="pre">result</span></code> takes <code class="docutils literal notranslate"><span class="pre">track_ends</span></code> (see <code class="docutils literal notranslate"><span class="pre">TrackTrainer.result</span></code> below).</p>
 </section>
-<section id="bootstrap-track">
-<h2><code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code><a class="headerlink" href="#bootstrap-track" title="Link to this heading">#</a></h2>
-<p><a class="reference internal" href="api.html#phasecurvefit.bootstrap_track" title="phasecurvefit.bootstrap_track"><code class="xref py py-func docutils literal notranslate"><span class="pre">bootstrap_track()</span></code></a>: a fit and fits to bootstrap resamples, for the
-track’s uncertainty (<a class="reference internal" href="../how-to/track-uncertainty.html"><span class="std std-doc">Put an uncertainty band on the track</span></a>). It takes every option of
-<code class="docutils literal notranslate"><span class="pre">fit_track</span></code> and passes it to each fit.</p>
+<section id="bootstrap">
+<h2><code class="docutils literal notranslate"><span class="pre">bootstrap</span></code><a class="headerlink" href="#bootstrap" title="Link to this heading">#</a></h2>
+<p><a class="reference internal" href="api.html#phasecurvefit.bootstrap" title="phasecurvefit.bootstrap"><code class="xref py py-func docutils literal notranslate"><span class="pre">bootstrap()</span></code></a>: a fit and fits to bootstrap resamples, for the
+track’s uncertainty (<a class="reference internal" href="../how-to/track-uncertainty.html"><span class="std std-doc">Put an uncertainty band on the track</span></a>). It takes a
+<code class="docutils literal notranslate"><span class="pre">TrackPipeline</span></code> and runs <code class="docutils literal notranslate"><span class="pre">pipe.fit</span></code> on all the data and on each resample.</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <thead>
 <tr class="row-odd"><th class="head"><p>Option</p></th>
@@ -858,15 +877,23 @@ track’s uncertainty (<a class="reference internal" href="../how-to/track-uncer
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">n_samples</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">20</span></code></p></td>
-<td><p>number of resamples; each costs one <code class="docutils literal notranslate"><span class="pre">fit_track</span></code></p></td>
+<td><p>number of resamples; each costs one <code class="docutils literal notranslate"><span class="pre">pipe.fit</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">weights</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">decoder</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>as for <code class="docutils literal notranslate"><span class="pre">TrackPipeline.init</span></code>; a function from a key gives each member fresh weights</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">weights</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
 <td><p>per-sample weights, resampled with the samples</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">position_errors</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">position_errors</span></code>, <code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
-<td><p>per-sample position errors, resampled with their samples</p></td>
+<td><p>per-sample errors, resampled with their samples</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">metadata</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>a <code class="docutils literal notranslate"><span class="pre">StateMetadata</span></code> with the unit system of Quantity data</p></td>
 </tr>
 </tbody>
 </table>
@@ -956,11 +983,14 @@ number of epochs is a <code class="docutils literal notranslate"><span class="pr
 </tbody>
 </table>
 </div>
-<p><code class="docutils literal notranslate"><span class="pre">TrackTrainer.result</span></code> takes <code class="docutils literal notranslate"><span class="pre">track_ends</span></code>, which <code class="docutils literal notranslate"><span class="pre">fit_track</span></code> passes on (see above).</p>
+<p><code class="docutils literal notranslate"><span class="pre">TrackTrainer.result</span></code> and <code class="docutils literal notranslate"><span class="pre">TrackPipeline.result</span></code> take <code class="docutils literal notranslate"><span class="pre">track_ends</span></code>: <code class="docutils literal notranslate"><span class="pre">&quot;half_max&quot;</span></code> (the
+default) puts each end of <code class="docutils literal notranslate"><span class="pre">track_range</span></code> where the line density falls to half, and
+<code class="docutils literal notranslate"><span class="pre">&quot;mask&quot;</span></code> puts it from the caps of a mask made by thickening a curve
+(<a class="reference internal" href="../explanation/density-fields.html"><span class="std std-doc">Density fields</span></a>).</p>
 </section>
 <section id="plan">
 <h2><code class="docutils literal notranslate"><span class="pre">Plan</span></code><a class="headerlink" href="#plan" title="Link to this heading">#</a></h2>
-<p><a class="reference internal" href="api.html#phasecurvefit.nn.Plan" title="phasecurvefit.nn.Plan"><code class="xref py py-class docutils literal notranslate"><span class="pre">Plan</span></code></a>: the number of epochs of each training phase. It sets
+<p><a class="reference internal" href="api.html#phasecurvefit.Plan" title="phasecurvefit.Plan"><code class="xref py py-class docutils literal notranslate"><span class="pre">Plan</span></code></a>: the number of epochs of each training phase. It sets
 the length of every schedule of the training.</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <thead>
@@ -970,15 +1000,19 @@ the length of every schedule of the training.</p>
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">encoder</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">order</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>steps of a <code class="docutils literal notranslate"><span class="pre">TrackPipeline</span></code>’s orderer, whichever it is; <code class="docutils literal notranslate"><span class="pre">None</span></code> runs the orderer’s own count (10 epochs for a SOM, 0 for an MST); <code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code> ignores it</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">encoder</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">800</span></code></p></td>
 <td><p>phase 1 epochs</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">decoder</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">decoder</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">100</span></code></p></td>
 <td><p>phase 2 epochs</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">joint</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">joint</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">200</span></code></p></td>
 <td><p>phase 3 epochs</p></td>
 </tr>
@@ -1093,8 +1127,8 @@ mixture model (<a class="reference internal" href="../how-to/outliers.html"><spa
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#sommixture"><code class="docutils literal notranslate"><span class="pre">SOMMixture</span></code></a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#fit-track"><code class="docutils literal notranslate"><span class="pre">fit_track</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#bootstrap-track"><code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#trackpipeline"><code class="docutils literal notranslate"><span class="pre">TrackPipeline</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#bootstrap"><code class="docutils literal notranslate"><span class="pre">bootstrap</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#tracktrainer"><code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#plan"><code class="docutils literal notranslate"><span class="pre">Plan</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mixturemembershipconfig"><code class="docutils literal notranslate"><span class="pre">MixtureMembershipConfig</span></code></a></li>

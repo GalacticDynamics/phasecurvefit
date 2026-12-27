@@ -521,7 +521,6 @@ document.write(`
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#training-with-a-tracktrainer">Training with a <code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-different-decoder">A different decoder</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#measurement-errors">Measurement errors</a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#fit-track-and-bootstrap-track"><code class="docutils literal notranslate"><span class="pre">fit_track</span></code> and <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#an-encoderexternaldecoder">An <code class="docutils literal notranslate"><span class="pre">EncoderExternalDecoder</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#running-a-phase-in-pieces">Running a phase in pieces</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#schedules">Schedules</a></li>
@@ -529,6 +528,18 @@ document.write(`
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#why-your-numbers-changed">Why your numbers changed</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#which-error-comes-first">Which error comes first</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#if-you-subclass-the-trainers">If you subclass the trainers</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#trackpipeline-replaces-fit-track-and-bootstrap-track"><code class="docutils literal notranslate"><span class="pre">TrackPipeline</span></code> replaces <code class="docutils literal notranslate"><span class="pre">fit_track</span></code> and <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#id4">Replacements</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#fit-track"><code class="docutils literal notranslate"><span class="pre">fit_track</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#bootstrap-track"><code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#default-pipeline"><code class="docutils literal notranslate"><span class="pre">default_pipeline</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#fewer-than-15-tracers">Fewer than 15 tracers</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#plan-order"><code class="docutils literal notranslate"><span class="pre">Plan.order</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-data-check">The data check</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#restarting-a-stage">Restarting a stage</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#params">Params</a></li>
 </ul>
 </li>
 </ul>
@@ -548,9 +559,10 @@ document.write(`
 and the default weight on it, <code class="docutils literal notranslate"><span class="pre">TrackTrainer.lambda_p</span></code>, changes from the <code class="docutils literal notranslate"><span class="pre">(1.0,</span> <span class="pre">5.0)</span></code> of
 v0.4’s <code class="docutils literal notranslate"><span class="pre">TrainingConfig</span></code> to <code class="docutils literal notranslate"><span class="pre">(0.1,</span> <span class="pre">0.5)</span></code>. <code class="docutils literal notranslate"><span class="pre">train_autoencoder</span></code> and <code class="docutils literal notranslate"><span class="pre">TrainingConfig</span></code> are
 also replaced by <code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code>, which trains in pieces; see
-<a class="reference internal" href="#resumable-phases">the last part of this page</a>. Both are <strong>breaking changes</strong>: the
-removed names raise an <code class="docutils literal notranslate"><span class="pre">AttributeError</span></code>, and <code class="docutils literal notranslate"><span class="pre">fit_track</span></code> and <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code> return
-different tracks with their default settings. Code that sets <code class="docutils literal notranslate"><span class="pre">lambda_p</span></code> itself keeps
+<a class="reference internal" href="#resumable-phases"><span class="std std-ref">The TrackTrainer and running the phases in pieces</span></a>. <code class="docutils literal notranslate"><span class="pre">fit_track</span></code> and <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code> are replaced by
+<code class="docutils literal notranslate"><span class="pre">TrackPipeline</span></code> and <code class="docutils literal notranslate"><span class="pre">bootstrap</span></code>; see <a class="reference internal" href="#track-pipeline"><span class="std std-ref">TrackPipeline replaces fit_track and bootstrap_track</span></a>. These are <strong>breaking
+changes</strong>: the removed names raise an <code class="docutils literal notranslate"><span class="pre">AttributeError</span></code>, and a fit with the default
+settings returns a different track. Code that sets <code class="docutils literal notranslate"><span class="pre">lambda_p</span></code> itself keeps
 that value, and the value now has a different effect.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
@@ -812,7 +824,7 @@ that move numbers you may have saved.</p>
 calls them raises an <code class="docutils literal notranslate"><span class="pre">AttributeError</span></code>. The <a class="reference internal" href="#replacements">table below</a> gives the
 replacement of each.</p>
 <p>Every function that trains a network returns different numbers for the same key than
-in v0.4: <code class="docutils literal notranslate"><span class="pre">fit_track</span></code>, <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code>, <code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code>, <code class="docutils literal notranslate"><span class="pre">train_ordering_net</span></code>,
+in v0.4: <code class="docutils literal notranslate"><span class="pre">TrackPipeline</span></code>, <code class="docutils literal notranslate"><span class="pre">bootstrap</span></code>, <code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code>, <code class="docutils literal notranslate"><span class="pre">train_ordering_net</span></code>,
 <code class="docutils literal notranslate"><span class="pre">train_track_net</span></code> and <code class="docutils literal notranslate"><span class="pre">train_ordering_and_track_net</span></code>, and so does training an
 <code class="docutils literal notranslate"><span class="pre">EncoderExternalDecoder</span></code>. A seeded fit from v0.4 will not reproduce. Compare runs by
 their spread over several keys, as described <a class="reference internal" href="#why-your-numbers-changed">below</a>.</p>
@@ -845,7 +857,7 @@ their spread over several keys, as described <a class="reference internal" href=
 </tr>
 <tr class="row-even"><td><p>How the ends of the track are found</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">TrainingConfig(track_ends=)</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">TrackTrainer.result(...,</span> <span class="pre">track_ends=)</span></code> and <code class="docutils literal notranslate"><span class="pre">fit_track(track_ends=)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">TrackTrainer.result(...,</span> <span class="pre">track_ends=)</span></code> and <code class="docutils literal notranslate"><span class="pre">TrackPipeline.result(...,</span> <span class="pre">track_ends=)</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p>Running a phase in pieces</p></td>
 <td><p>not possible</p></td>
@@ -907,7 +919,7 @@ their spread over several keys, as described <a class="reference internal" href=
 <td><p><code class="docutils literal notranslate"><span class="pre">TrackTrainer(freeze_encoder=x)</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">TrainingConfig(track_ends=&quot;mask&quot;)</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">trainer.result(...,</span> <span class="pre">track_ends=&quot;mask&quot;)</span></code> or <code class="docutils literal notranslate"><span class="pre">fit_track(...,</span> <span class="pre">track_ends=&quot;mask&quot;)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">trainer.result(...,</span> <span class="pre">track_ends=&quot;mask&quot;)</span></code> or <code class="docutils literal notranslate"><span class="pre">pipe.result(...,</span> <span class="pre">track_ends=&quot;mask&quot;)</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">TrainingConfig(show_pbar=...)</span></code></p></td>
 <td><p>drop it; this path draws no progress bar</p></td>
@@ -919,7 +931,7 @@ their spread over several keys, as described <a class="reference internal" href=
 <td><p><code class="docutils literal notranslate"><span class="pre">trainer.init(key,</span> <span class="pre">q,</span> <span class="pre">p,</span> <span class="pre">ordering,</span> <span class="pre">plan=plan,</span> <span class="pre">decoder=D)</span></code>; <code class="docutils literal notranslate"><span class="pre">D</span></code> may be a function from a key to a decoder</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">fit_track(...,</span> <span class="pre">training_config=cfg)</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">fit_track(...,</span> <span class="pre">trainer=TrackTrainer(...),</span> <span class="pre">plan=Plan(...))</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">TrackPipeline(trainer=TrackTrainer(...),</span> <span class="pre">plan=Plan(...))</span></code>, see <a class="reference internal" href="#track-pipeline"><span class="std std-ref">TrackPipeline replaces fit_track and bootstrap_track</span></a></p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">train_autoencoder(EncoderExternalDecoder(...),</span> <span class="pre">...)</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">train_ordering_net</span></code> for the encoder, then <code class="docutils literal notranslate"><span class="pre">decoder.update</span></code></p></td>
@@ -934,7 +946,8 @@ their spread over several keys, as described <a class="reference internal" href=
 <li><p><code class="docutils literal notranslate"><span class="pre">phasecurvefit.nn.train_autoencoder</span></code>, for a <code class="docutils literal notranslate"><span class="pre">PathAutoencoder</span></code>, for an
 <code class="docutils literal notranslate"><span class="pre">EncoderExternalDecoder</span></code>, and on arrays.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">phasecurvefit.nn.TrainingConfig</span></code>.</p></li>
-<li><p>The <code class="docutils literal notranslate"><span class="pre">training_config</span></code> keyword of <code class="docutils literal notranslate"><span class="pre">fit_track</span></code> and <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">fit_track</span></code> and <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code>, with their <code class="docutils literal notranslate"><span class="pre">training_config</span></code> keyword; see
+<a class="reference internal" href="#track-pipeline"><span class="std std-ref">TrackPipeline replaces fit_track and bootstrap_track</span></a>.</p></li>
 </ul>
 </section>
 <section id="training-with-a-tracktrainer">
@@ -981,7 +994,7 @@ how to replace a call of <code class="docutils literal notranslate"><span class=
 <span class="n">state</span><span class="p">,</span> <span class="n">info</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">data</span><span class="p">)</span>
 <span class="n">fit</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">result</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">ordering</span><span class="p">)</span>
 
-<span class="k">assert</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">fit</span><span class="p">,</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">AutoencoderResult</span><span class="p">)</span>
+<span class="k">assert</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">fit</span><span class="p">,</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackResult</span><span class="p">)</span>
 <span class="k">assert</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">state</span><span class="o">.</span><span class="n">model</span><span class="p">,</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">PathAutoencoder</span><span class="p">)</span>
 <span class="k">assert</span> <span class="n">info</span><span class="o">.</span><span class="n">loss</span><span class="o">.</span><span class="n">shape</span> <span class="o">==</span> <span class="p">(</span><span class="mi">6</span><span class="p">,)</span>
 <span class="k">assert</span> <span class="n">info</span><span class="o">.</span><span class="n">phase</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
@@ -1048,36 +1061,6 @@ velocity errors need a phase-space decoder.</p>
 <span class="n">ps_data</span> <span class="o">=</span> <span class="n">ps_trainer</span><span class="o">.</span><span class="n">prepare</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">ordering</span><span class="p">,</span> <span class="n">velocity_errors</span><span class="o">=</span><span class="n">vel_err</span><span class="p">)</span>
 <span class="n">ps_state</span><span class="p">,</span> <span class="n">ps_info</span> <span class="o">=</span> <span class="n">ps_trainer</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">ps_state</span><span class="p">,</span> <span class="n">ps_data</span><span class="p">)</span>
 <span class="k">assert</span> <span class="n">ps_info</span><span class="o">.</span><span class="n">loss</span><span class="o">.</span><span class="n">shape</span> <span class="o">==</span> <span class="p">(</span><span class="mi">6</span><span class="p">,)</span>
-</pre></div>
-</div>
-</div>
-</div>
-</section>
-<section id="fit-track-and-bootstrap-track">
-<h3><code class="docutils literal notranslate"><span class="pre">fit_track</span></code> and <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code><a class="headerlink" href="#fit-track-and-bootstrap-track" title="Link to this heading">#</a></h3>
-<p><code class="docutils literal notranslate"><span class="pre">fit_track(...,</span> <span class="pre">training_config=cfg)</span></code> becomes <code class="docutils literal notranslate"><span class="pre">fit_track(...,</span> <span class="pre">trainer=,</span> <span class="pre">plan=)</span></code>. It
-also takes <code class="docutils literal notranslate"><span class="pre">decoder</span></code> and <code class="docutils literal notranslate"><span class="pre">track_ends</span></code>, and <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code> passes all four on to
-each fit.</p>
-<!-- skip: next -->
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">config</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrainingConfig</span><span class="p">(</span><span class="n">n_epochs_encoder</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">n_epochs_decoder</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">n_epochs_both</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
-<span class="n">ordering</span><span class="p">,</span> <span class="n">fitted</span><span class="p">,</span> <span class="n">losses</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">fit_track</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">k</span><span class="p">,</span> <span class="n">training_config</span><span class="o">=</span><span class="n">config</span><span class="p">)</span>
-</pre></div>
-</div>
-<div class="cell docutils container">
-<div class="cell_input docutils container">
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">ang</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">pi</span><span class="p">,</span> <span class="mi">60</span><span class="p">)</span>
-<span class="n">arc_pos</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="mf">5.0</span> <span class="o">*</span> <span class="n">jnp</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">ang</span><span class="p">),</span> <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="mf">5.0</span> <span class="o">*</span> <span class="n">jnp</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">ang</span><span class="p">)}</span>
-<span class="n">arc_vel</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="o">-</span><span class="n">jnp</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">ang</span><span class="p">),</span> <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">ang</span><span class="p">)}</span>
-<span class="n">arc_ordering</span><span class="p">,</span> <span class="n">fitted</span><span class="p">,</span> <span class="n">losses</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">fit_track</span><span class="p">(</span>
-    <span class="n">arc_pos</span><span class="p">,</span>
-    <span class="n">arc_vel</span><span class="p">,</span>
-    <span class="n">key</span><span class="o">=</span><span class="n">jr</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span>
-    <span class="n">n_prototypes</span><span class="o">=</span><span class="mi">12</span><span class="p">,</span>
-    <span class="n">trainer</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackTrainer</span><span class="p">(),</span>
-    <span class="n">plan</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">Plan</span><span class="p">(</span><span class="n">encoder</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">decoder</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">joint</span><span class="o">=</span><span class="mi">2</span><span class="p">),</span>
-<span class="p">)</span>
-<span class="k">assert</span> <span class="n">losses</span><span class="o">.</span><span class="n">shape</span> <span class="o">==</span> <span class="p">(</span><span class="mi">6</span><span class="p">,)</span>
-<span class="k">assert</span> <span class="n">fitted</span><span class="o">.</span><span class="n">gamma</span><span class="o">.</span><span class="n">shape</span> <span class="o">==</span> <span class="p">(</span><span class="mi">60</span><span class="p">,)</span>
 </pre></div>
 </div>
 </div>
@@ -1266,10 +1249,10 @@ batch to batch, which the loss noise comes from, from
 membership and the running mean from <code class="docutils literal notranslate"><span class="pre">jr.fold_in(key,</span> <span class="pre">10)</span></code>, <code class="docutils literal notranslate"><span class="pre">11</span></code> and <code class="docutils literal notranslate"><span class="pre">12</span></code>; and the
 width net from <code class="docutils literal notranslate"><span class="pre">jr.fold_in(key,</span> <span class="pre">20)</span></code>. That moves the batches, the random negatives
 of the encoder and the noise of the loss in all three phases, and so also
-<code class="docutils literal notranslate"><span class="pre">fit_track</span></code> and <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code>, which call it.</p></li>
+<code class="docutils literal notranslate"><span class="pre">TrackPipeline</span></code> and <code class="docutils literal notranslate"><span class="pre">bootstrap</span></code>, which call it.</p></li>
 <li><p>A fix to partial orderings (#317, since v0.4.0): the decoder’s training mask and
 the bounds the ordering net draws its negatives from now use the visited slots.
-It moves <code class="docutils literal notranslate"><span class="pre">train_ordering_net</span></code> and the autoencoder training, and so <code class="docutils literal notranslate"><span class="pre">fit_track</span></code>, for
+It moves <code class="docutils literal notranslate"><span class="pre">train_ordering_net</span></code> and the autoencoder training, and so <code class="docutils literal notranslate"><span class="pre">TrackPipeline</span></code>, for
 an <code class="docutils literal notranslate"><span class="pre">OrderingResult</span></code> with skipped (<code class="docutils literal notranslate"><span class="pre">-1</span></code>) slots that are not in tracer order.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">init</span></code> takes one key and splits it, once for the networks’ first weights and once
 for training. The first weights are therefore not those <code class="docutils literal notranslate"><span class="pre">PathAutoencoder.make</span></code> gave
@@ -1311,6 +1294,265 @@ you make first: <code class="docutils literal notranslate"><span class="pre">ini
 <code class="docutils literal notranslate"><span class="pre">train_track_net</span></code>, <code class="docutils literal notranslate"><span class="pre">train_ordering_and_track_net</span></code>) pass no window, so their hooks are
 called as before. <code class="docutils literal notranslate"><span class="pre">total_epochs</span></code> is the planned length of the whole phase, and the
 hooks get the global epoch index in <code class="docutils literal notranslate"><span class="pre">epoch_idx</span></code>.</p>
+</section>
+</section>
+<section id="trackpipeline-replaces-fit-track-and-bootstrap-track">
+<span id="track-pipeline"></span><h2><code class="docutils literal notranslate"><span class="pre">TrackPipeline</span></code> replaces <code class="docutils literal notranslate"><span class="pre">fit_track</span></code> and <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code><a class="headerlink" href="#trackpipeline-replaces-fit-track-and-bootstrap-track" title="Link to this heading">#</a></h2>
+<p>v0.5 replaces <code class="docutils literal notranslate"><span class="pre">fit_track</span></code> with a <a class="reference internal" href="../api.html#phasecurvefit.TrackPipeline" title="phasecurvefit.TrackPipeline"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrackPipeline</span></code></a>, and
+<code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code> with <a class="reference internal" href="../api.html#phasecurvefit.bootstrap" title="phasecurvefit.bootstrap"><code class="xref py py-func docutils literal notranslate"><span class="pre">bootstrap()</span></code></a>. A pipeline holds the orderer,
+the <code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code> and the <code class="docutils literal notranslate"><span class="pre">Plan</span></code>, and fits in steps with a state, as the
+<code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code> does. <code class="docutils literal notranslate"><span class="pre">pcf.orderers.default_pipeline</span></code> is removed too, and
+<code class="docutils literal notranslate"><span class="pre">pcf.nn.AutoencoderResult</span></code> is renamed <a class="reference internal" href="../api.html#phasecurvefit.TrackResult" title="phasecurvefit.TrackResult"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrackResult</span></code></a>.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p><code class="docutils literal notranslate"><span class="pre">fit_track</span></code>, <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code> and <code class="docutils literal notranslate"><span class="pre">default_pipeline</span></code> are removed, with no wrappers.
+Code that calls them raises an <code class="docutils literal notranslate"><span class="pre">AttributeError</span></code>. <code class="docutils literal notranslate"><span class="pre">pcf.order(q,</span> <span class="pre">p)</span></code> with no orderer
+now raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> for fewer than 15 tracers, where v0.4 fell back to the MST
+alone. <code class="docutils literal notranslate"><span class="pre">Plan</span></code> has a new first field, <code class="docutils literal notranslate"><span class="pre">order</span></code>, so a <code class="docutils literal notranslate"><span class="pre">Plan</span></code> built with positional counts
+reads them one field later.</p>
+</div>
+<section id="id4">
+<h3>Replacements<a class="headerlink" href="#id4" title="Link to this heading">#</a></h3>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>v0.4</p></th>
+<th class="head"><p>v0.5</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ordering,</span> <span class="pre">fit,</span> <span class="pre">losses</span> <span class="pre">=</span> <span class="pre">pcf.fit_track(q,</span> <span class="pre">p,</span> <span class="pre">key=k,</span> <span class="pre">trainer=tr,</span> <span class="pre">plan=plan)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">pipe</span> <span class="pre">=</span> <span class="pre">pcf.TrackPipeline(trainer=tr,</span> <span class="pre">plan=plan)</span></code>, <code class="docutils literal notranslate"><span class="pre">state,</span> <span class="pre">info</span> <span class="pre">=</span> <span class="pre">pipe.fit(k,</span> <span class="pre">q,</span> <span class="pre">p)</span></code>, <code class="docutils literal notranslate"><span class="pre">ordering</span> <span class="pre">=</span> <span class="pre">pipe.project(state,</span> <span class="pre">q,</span> <span class="pre">p)</span></code>, <code class="docutils literal notranslate"><span class="pre">fit</span> <span class="pre">=</span> <span class="pre">pipe.result(state,</span> <span class="pre">q,</span> <span class="pre">p)</span></code>, <code class="docutils literal notranslate"><span class="pre">losses</span> <span class="pre">=</span> <span class="pre">info.train.loss</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">fit_track(...,</span> <span class="pre">decoder=d,</span> <span class="pre">weights=w,</span> <span class="pre">position_errors=e,</span> <span class="pre">velocity_errors=ev,</span> <span class="pre">metadata=m)</span></code></p></td>
+<td><p>the same keywords of <code class="docutils literal notranslate"><span class="pre">pipe.fit</span></code>; pass <code class="docutils literal notranslate"><span class="pre">weights</span></code> and the errors to the later calls too</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">fit_track(...,</span> <span class="pre">track_ends=ends)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">pipe.result(state,</span> <span class="pre">q,</span> <span class="pre">p,</span> <span class="pre">track_ends=ends)</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">fit_track(...,</span> <span class="pre">n_prototypes=K,</span> <span class="pre">outlier_mixture=mix)</span></code></p></td>
+<td><p>an orderer, <code class="docutils literal notranslate"><span class="pre">TrackPipeline(orderer=mst</span> <span class="pre">|</span> <span class="pre">SOMOrderer(n_prototypes=K,</span> <span class="pre">outlier_mixture=mix,</span> <span class="pre">nan_policy=&quot;omit&quot;))</span></code>, with <code class="docutils literal notranslate"><span class="pre">mst</span></code> as <a class="reference internal" href="#default-pipeline-removed">below</a></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pcf.bootstrap_track(q,</span> <span class="pre">p,</span> <span class="pre">key=k,</span> <span class="pre">n_samples=n,</span> <span class="pre">**options)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">pcf.bootstrap(pipe,</span> <span class="pre">k,</span> <span class="pre">q,</span> <span class="pre">p,</span> <span class="pre">n_samples=n)</span></code>, with the pipeline built from the options</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pcf.orderers.default_pipeline(q,</span> <span class="pre">p)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">pcf.order(q,</span> <span class="pre">p)</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pcf.orderers.default_pipeline(q,</span> <span class="pre">p,</span> <span class="pre">n_prototypes=K,</span> <span class="pre">**som_options)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">pcf.order(q,</span> <span class="pre">p,</span> <span class="pre">mst</span> <span class="pre">|</span> <span class="pre">SOMOrderer(n_prototypes=K,</span> <span class="pre">**som_options))</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pcf.nn.AutoencoderResult</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">pcf.TrackResult</span></code>, also <code class="docutils literal notranslate"><span class="pre">pcf.nn.TrackResult</span></code>, with the same fields</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pcf.nn.Plan(encoder=a,</span> <span class="pre">decoder=b,</span> <span class="pre">joint=c)</span></code></p></td>
+<td><p>the same, or <code class="docutils literal notranslate"><span class="pre">pcf.Plan(...)</span></code>; add <code class="docutils literal notranslate"><span class="pre">order=</span></code> to set the orderer’s steps</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="fit-track">
+<h3><code class="docutils literal notranslate"><span class="pre">fit_track</span></code><a class="headerlink" href="#fit-track" title="Link to this heading">#</a></h3>
+<p>In v0.4 one call ordered, trained and returned three things:</p>
+<!-- skip: next -->
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">ordering</span><span class="p">,</span> <span class="n">fitted</span><span class="p">,</span> <span class="n">losses</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">fit_track</span><span class="p">(</span>
+    <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">k</span><span class="p">,</span> <span class="n">trainer</span><span class="o">=</span><span class="n">trainer</span><span class="p">,</span> <span class="n">plan</span><span class="o">=</span><span class="n">plan</span><span class="p">,</span> <span class="n">track_ends</span><span class="o">=</span><span class="s2">&quot;half_max&quot;</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>In v0.5 <code class="docutils literal notranslate"><span class="pre">fit</span></code> runs the whole plan and returns a <a class="reference internal" href="../api.html#phasecurvefit.FitState" title="phasecurvefit.FitState"><code class="xref py py-class docutils literal notranslate"><span class="pre">FitState</span></code></a> and
+a <a class="reference internal" href="../api.html#phasecurvefit.FitInfo" title="phasecurvefit.FitInfo"><code class="xref py py-class docutils literal notranslate"><span class="pre">FitInfo</span></code></a>. <code class="docutils literal notranslate"><span class="pre">project</span></code> gives the ordering, and <code class="docutils literal notranslate"><span class="pre">result</span></code> the
+track. The pipeline is the same as the one <code class="docutils literal notranslate"><span class="pre">fit_track</span></code> built: the default orderer is
+an MST backbone refined by a 15-prototype SOM with a <code class="docutils literal notranslate"><span class="pre">SOMMixture</span></code>.</p>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">ang</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">pi</span><span class="p">,</span> <span class="mi">60</span><span class="p">)</span>
+<span class="n">arc_pos</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="mf">5.0</span> <span class="o">*</span> <span class="n">jnp</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">ang</span><span class="p">),</span> <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="mf">5.0</span> <span class="o">*</span> <span class="n">jnp</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">ang</span><span class="p">)}</span>
+<span class="n">arc_vel</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="o">-</span><span class="n">jnp</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">ang</span><span class="p">),</span> <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">ang</span><span class="p">)}</span>
+
+<span class="n">pipe</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">TrackPipeline</span><span class="p">(</span>
+    <span class="n">trainer</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackTrainer</span><span class="p">(),</span> <span class="n">plan</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">Plan</span><span class="p">(</span><span class="n">encoder</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">decoder</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">joint</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+<span class="p">)</span>
+<span class="n">fit_state</span><span class="p">,</span> <span class="n">fit_info</span> <span class="o">=</span> <span class="n">pipe</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">jr</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">arc_pos</span><span class="p">,</span> <span class="n">arc_vel</span><span class="p">)</span>
+<span class="n">arc_ordering</span> <span class="o">=</span> <span class="n">pipe</span><span class="o">.</span><span class="n">project</span><span class="p">(</span><span class="n">fit_state</span><span class="p">,</span> <span class="n">arc_pos</span><span class="p">,</span> <span class="n">arc_vel</span><span class="p">)</span>
+<span class="n">fitted</span> <span class="o">=</span> <span class="n">pipe</span><span class="o">.</span><span class="n">result</span><span class="p">(</span><span class="n">fit_state</span><span class="p">,</span> <span class="n">arc_pos</span><span class="p">,</span> <span class="n">arc_vel</span><span class="p">,</span> <span class="n">track_ends</span><span class="o">=</span><span class="s2">&quot;half_max&quot;</span><span class="p">)</span>
+<span class="n">losses</span> <span class="o">=</span> <span class="n">fit_info</span><span class="o">.</span><span class="n">train</span><span class="o">.</span><span class="n">loss</span>
+
+<span class="k">assert</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">arc_ordering</span><span class="p">,</span> <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">OrderingResult</span><span class="p">)</span>
+<span class="k">assert</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">fitted</span><span class="p">,</span> <span class="n">pcf</span><span class="o">.</span><span class="n">TrackResult</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">losses</span><span class="o">.</span><span class="n">shape</span> <span class="o">==</span> <span class="p">(</span><span class="mi">15</span><span class="p">,)</span>
+<span class="k">assert</span> <span class="n">fit_info</span><span class="o">.</span><span class="n">order</span><span class="o">.</span><span class="n">step</span><span class="o">.</span><span class="n">shape</span> <span class="o">==</span> <span class="p">(</span><span class="mi">10</span><span class="p">,)</span>
+<span class="k">assert</span> <span class="n">fitted</span><span class="o">.</span><span class="n">gamma</span><span class="o">.</span><span class="n">shape</span> <span class="o">==</span> <span class="p">(</span><span class="mi">60</span><span class="p">,)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">fit_info.train.loss</span></code> is the loss of each network epoch, as <code class="docutils literal notranslate"><span class="pre">losses</span></code> was, and
+<code class="docutils literal notranslate"><span class="pre">fit_info.order.step</span></code> counts the SOM’s epochs. <code class="docutils literal notranslate"><span class="pre">fit</span></code> traces under <code class="docutils literal notranslate"><span class="pre">eqx.filter_jit</span></code> and
+<code class="docutils literal notranslate"><span class="pre">eqx.filter_vmap</span></code>.</p>
+</section>
+<section id="bootstrap-track">
+<h3><code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code><a class="headerlink" href="#bootstrap-track" title="Link to this heading">#</a></h3>
+<!-- skip: next -->
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">ensemble</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">bootstrap_track</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">k</span><span class="p">,</span> <span class="n">n_samples</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">plan</span><span class="o">=</span><span class="n">plan</span><span class="p">)</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">bootstrap</span></code> takes the pipeline in place of the options, then the key and the data. It
+fits the resamples as one <code class="docutils literal notranslate"><span class="pre">eqx.filter_vmap</span></code> program. Each member is then applied to
+all the data, where in v0.4 it was applied to its own resample, so every member has a
+<span class="math notranslate nohighlight">\(\gamma\)</span> for every tracer, in the tracers’ order.</p>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">ensemble</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">bootstrap</span><span class="p">(</span><span class="n">pipe</span><span class="p">,</span> <span class="n">jr</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span> <span class="n">arc_pos</span><span class="p">,</span> <span class="n">arc_vel</span><span class="p">,</span> <span class="n">n_samples</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+
+<span class="k">assert</span> <span class="nb">len</span><span class="p">(</span><span class="n">ensemble</span><span class="o">.</span><span class="n">members</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span>
+<span class="k">for</span> <span class="n">member</span> <span class="ow">in</span> <span class="n">ensemble</span><span class="o">.</span><span class="n">members</span><span class="p">:</span>
+    <span class="k">assert</span> <span class="n">member</span><span class="o">.</span><span class="n">gamma</span><span class="o">.</span><span class="n">shape</span> <span class="o">==</span> <span class="p">(</span><span class="mi">60</span><span class="p">,)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">TrackEnsemble.offsets</span></code> and <code class="docutils literal notranslate"><span class="pre">TrackEnsemble.radius</span></code> are unchanged.
+<code class="docutils literal notranslate"><span class="pre">TrackEnsemble.from_params</span></code> builds an ensemble from members’ params that you fitted
+yourself.</p>
+</section>
+<section id="default-pipeline">
+<span id="default-pipeline-removed"></span><h3><code class="docutils literal notranslate"><span class="pre">default_pipeline</span></code><a class="headerlink" href="#default-pipeline" title="Link to this heading">#</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">pcf.order(q,</span> <span class="pre">p)</span></code> with no orderer runs what <code class="docutils literal notranslate"><span class="pre">default_pipeline(q,</span> <span class="pre">p)</span></code> ran. To change
+the SOM, build the chain:</p>
+<!-- skip: next -->
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">result</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">default_pipeline</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">n_prototypes</span><span class="o">=</span><span class="mi">12</span><span class="p">)</span>
+</pre></div>
+</div>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">mst</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">MSTOrderer</span><span class="p">(</span>
+    <span class="n">jump_cap</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="s2">&quot;inf&quot;</span><span class="p">),</span>
+    <span class="n">velocity_factor</span><span class="o">=</span><span class="mf">30.0</span><span class="p">,</span>
+    <span class="n">orient_by_velocity</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">on_disconnected</span><span class="o">=</span><span class="s2">&quot;connect&quot;</span><span class="p">,</span>
+    <span class="n">nan_policy</span><span class="o">=</span><span class="s2">&quot;omit&quot;</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">chain</span> <span class="o">=</span> <span class="n">mst</span> <span class="o">|</span> <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">SOMOrderer</span><span class="p">(</span><span class="n">n_prototypes</span><span class="o">=</span><span class="mi">12</span><span class="p">,</span> <span class="n">nan_policy</span><span class="o">=</span><span class="s2">&quot;omit&quot;</span><span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">arc_pos</span><span class="p">,</span> <span class="n">arc_vel</span><span class="p">,</span> <span class="n">chain</span><span class="p">)</span>
+
+<span class="k">assert</span> <span class="nb">int</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">n_visited</span><span class="p">)</span> <span class="o">==</span> <span class="mi">60</span>
+<span class="k">assert</span> <span class="n">result</span><span class="o">.</span><span class="n">gamma_range</span> <span class="o">==</span> <span class="p">(</span><span class="o">-</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+</section>
+<section id="fewer-than-15-tracers">
+<h3>Fewer than 15 tracers<a class="headerlink" href="#fewer-than-15-tracers" title="Link to this heading">#</a></h3>
+<p>The SOM of the default orderer has 15 prototypes. In v0.4 <code class="docutils literal notranslate"><span class="pre">default_pipeline</span></code> fell back
+to the MST alone when it had fewer tracers than that. In v0.5 the default orderer
+raises a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>, in <code class="docutils literal notranslate"><span class="pre">pcf.order</span></code> and in a <code class="docutils literal notranslate"><span class="pre">TrackPipeline</span></code>, so a fit never
+changes method with the size of the data. Pass an <code class="docutils literal notranslate"><span class="pre">MSTOrderer</span></code> for small data:</p>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">few_pos</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mf">5.0</span><span class="p">),</span> <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">5</span><span class="p">)}</span>
+<span class="n">few_vel</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="mi">5</span><span class="p">),</span> <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">5</span><span class="p">)}</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">few_pos</span><span class="p">,</span> <span class="n">few_vel</span><span class="p">)</span>
+<span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
+    <span class="k">pass</span>
+<span class="k">else</span><span class="p">:</span>
+    <span class="k">raise</span> <span class="ne">AssertionError</span><span class="p">(</span><span class="s2">&quot;the default orderer ordered 5 tracers&quot;</span><span class="p">)</span>
+
+<span class="n">few</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">order</span><span class="p">(</span><span class="n">few_pos</span><span class="p">,</span> <span class="n">few_vel</span><span class="p">,</span> <span class="n">pcf</span><span class="o">.</span><span class="n">orderers</span><span class="o">.</span><span class="n">MSTOrderer</span><span class="p">())</span>
+<span class="k">assert</span> <span class="nb">int</span><span class="p">(</span><span class="n">few</span><span class="o">.</span><span class="n">n_visited</span><span class="p">)</span> <span class="o">==</span> <span class="mi">5</span>
+</pre></div>
+</div>
+</div>
+</div>
+</section>
+<section id="plan-order">
+<h3><code class="docutils literal notranslate"><span class="pre">Plan.order</span></code><a class="headerlink" href="#plan-order" title="Link to this heading">#</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">Plan</span></code> has a new first field, <code class="docutils literal notranslate"><span class="pre">order</span></code>: the number of steps a pipeline runs its orderer
+for, whichever orderer that is. <code class="docutils literal notranslate"><span class="pre">None</span></code>, the default, runs the orderer’s own count: 10
+epochs for a SOM, and 0 for an MST, which does its work in <code class="docutils literal notranslate"><span class="pre">init</span></code>. A <code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code>
+ignores it. Pass the counts of a <code class="docutils literal notranslate"><span class="pre">Plan</span></code> by keyword: <code class="docutils literal notranslate"><span class="pre">Plan(800,</span> <span class="pre">100,</span> <span class="pre">200)</span></code> now sets
+<code class="docutils literal notranslate"><span class="pre">order=800</span></code>.</p>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">assert</span> <span class="nb">repr</span><span class="p">(</span><span class="n">pcf</span><span class="o">.</span><span class="n">Plan</span><span class="p">())</span> <span class="o">==</span> <span class="s2">&quot;Plan(order=None, encoder=800, decoder=100, joint=200)&quot;</span>
+<span class="k">assert</span> <span class="n">pcf</span><span class="o">.</span><span class="n">Plan</span> <span class="ow">is</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">Plan</span>
+
+<span class="n">short</span> <span class="o">=</span> <span class="n">pipe</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">plan</span><span class="o">=</span><span class="n">pipe</span><span class="o">.</span><span class="n">plan</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">order</span><span class="o">=</span><span class="mi">3</span><span class="p">))</span>
+<span class="n">short_state</span><span class="p">,</span> <span class="n">short_info</span> <span class="o">=</span> <span class="n">short</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">jr</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">arc_pos</span><span class="p">,</span> <span class="n">arc_vel</span><span class="p">)</span>
+<span class="k">assert</span> <span class="nb">int</span><span class="p">(</span><span class="n">short_state</span><span class="o">.</span><span class="n">order_done</span><span class="p">)</span> <span class="o">==</span> <span class="mi">3</span>
+<span class="k">assert</span> <span class="n">short_info</span><span class="o">.</span><span class="n">order</span><span class="o">.</span><span class="n">step</span><span class="o">.</span><span class="n">shape</span> <span class="o">==</span> <span class="p">(</span><span class="mi">3</span><span class="p">,)</span>
+</pre></div>
+</div>
+</div>
+</div>
+</section>
+<section id="the-data-check">
+<h3>The data check<a class="headerlink" href="#the-data-check" title="Link to this heading">#</a></h3>
+<p>A <code class="docutils literal notranslate"><span class="pre">FitState</span></code> holds a hash of the data it was started on: the positions, velocities,
+weights and errors, in their order and units. <code class="docutils literal notranslate"><span class="pre">run</span></code> on other data raises a
+<code class="docutils literal notranslate"><span class="pre">ValueError</span></code>, or an <code class="docutils literal notranslate"><span class="pre">EquinoxRuntimeError</span></code> under <code class="docutils literal notranslate"><span class="pre">jit</span></code>. Pass <code class="docutils literal notranslate"><span class="pre">allow_new_data=True</span></code> to
+train on other data on purpose.</p>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">shifted</span> <span class="o">=</span> <span class="p">{</span><span class="n">k</span><span class="p">:</span> <span class="n">v</span> <span class="o">+</span> <span class="mf">1.0</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">arc_pos</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">pipe</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">fit_state</span><span class="p">,</span> <span class="n">shifted</span><span class="p">,</span> <span class="n">arc_vel</span><span class="p">,</span> <span class="n">num_epochs</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;joint&quot;</span><span class="p">:</span> <span class="mi">1</span><span class="p">})</span>
+<span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
+    <span class="k">pass</span>
+<span class="k">else</span><span class="p">:</span>
+    <span class="k">raise</span> <span class="ne">AssertionError</span><span class="p">(</span><span class="s2">&quot;run trained on other data&quot;</span><span class="p">)</span>
+
+<span class="n">more_state</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">pipe</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">fit_state</span><span class="p">,</span> <span class="n">arc_pos</span><span class="p">,</span> <span class="n">arc_vel</span><span class="p">,</span> <span class="n">num_epochs</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;joint&quot;</span><span class="p">:</span> <span class="mi">5</span><span class="p">})</span>
+<span class="k">assert</span> <span class="n">more_state</span><span class="o">.</span><span class="n">train</span><span class="o">.</span><span class="n">done</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="mi">5</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">10</span><span class="p">]</span>
+</pre></div>
+</div>
+</div>
+</div>
+</section>
+<section id="restarting-a-stage">
+<h3>Restarting a stage<a class="headerlink" href="#restarting-a-stage" title="Link to this heading">#</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">restart</span></code> starts a stage, and every stage after it, again. A network phase starts from
+where the phase before it ended, so the earlier phases are not trained again.
+<code class="docutils literal notranslate"><span class="pre">at=&quot;order&quot;</span></code> orders again from the start and so needs the data.</p>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">again</span> <span class="o">=</span> <span class="n">pipe</span><span class="o">.</span><span class="n">restart</span><span class="p">(</span><span class="n">more_state</span><span class="p">,</span> <span class="n">jr</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">2</span><span class="p">),</span> <span class="n">at</span><span class="o">=</span><span class="s2">&quot;joint&quot;</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">again</span><span class="o">.</span><span class="n">train</span><span class="o">.</span><span class="n">done</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="mi">5</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
+<span class="n">again</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">pipe</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">again</span><span class="p">,</span> <span class="n">arc_pos</span><span class="p">,</span> <span class="n">arc_vel</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">again</span><span class="o">.</span><span class="n">train</span><span class="o">.</span><span class="n">done</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="mi">5</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">5</span><span class="p">]</span>
+
+<span class="n">reordered</span> <span class="o">=</span> <span class="n">pipe</span><span class="o">.</span><span class="n">restart</span><span class="p">(</span><span class="n">fit_state</span><span class="p">,</span> <span class="n">jr</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">2</span><span class="p">),</span> <span class="n">at</span><span class="o">=</span><span class="s2">&quot;order&quot;</span><span class="p">,</span> <span class="n">q</span><span class="o">=</span><span class="n">arc_pos</span><span class="p">,</span> <span class="n">p</span><span class="o">=</span><span class="n">arc_vel</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">reordered</span><span class="o">.</span><span class="n">train</span><span class="o">.</span><span class="n">done</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
+<span class="k">assert</span> <span class="nb">int</span><span class="p">(</span><span class="n">reordered</span><span class="o">.</span><span class="n">order_done</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span>
+</pre></div>
+</div>
+</div>
+</div>
+</section>
+<section id="params">
+<h3>Params<a class="headerlink" href="#params" title="Link to this heading">#</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">params</span></code> returns the part of a state that applies to any data, a
+<a class="reference internal" href="../api.html#phasecurvefit.FitParams" title="phasecurvefit.FitParams"><code class="xref py py-class docutils literal notranslate"><span class="pre">FitParams</span></code></a>. Save it, apply it to other tracers with <code class="docutils literal notranslate"><span class="pre">result</span></code>
+or <code class="docutils literal notranslate"><span class="pre">project</span></code>, or start another fit from it with <code class="docutils literal notranslate"><span class="pre">from_params</span></code>, which copies the
+networks’ weights and normalizer and fits the orderer afresh. <code class="docutils literal notranslate"><span class="pre">parts=(&quot;nn&quot;,)</span></code> leaves
+the orderer out.</p>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">params</span> <span class="o">=</span> <span class="n">pipe</span><span class="o">.</span><span class="n">params</span><span class="p">(</span><span class="n">fit_state</span><span class="p">)</span>
+<span class="k">assert</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">pcf</span><span class="o">.</span><span class="n">FitParams</span><span class="p">)</span>
+<span class="n">saved_fit</span> <span class="o">=</span> <span class="n">pipe</span><span class="o">.</span><span class="n">result</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">arc_pos</span><span class="p">,</span> <span class="n">arc_vel</span><span class="p">)</span>
+<span class="k">assert</span> <span class="n">jnp</span><span class="o">.</span><span class="n">allclose</span><span class="p">(</span><span class="n">saved_fit</span><span class="o">.</span><span class="n">gamma</span><span class="p">,</span> <span class="n">fitted</span><span class="o">.</span><span class="n">gamma</span><span class="p">)</span>
+
+<span class="n">warm</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">pipe</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span>
+    <span class="n">jr</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">3</span><span class="p">),</span> <span class="n">arc_pos</span><span class="p">,</span> <span class="n">arc_vel</span><span class="p">,</span> <span class="n">from_params</span><span class="o">=</span><span class="n">pipe</span><span class="o">.</span><span class="n">params</span><span class="p">(</span><span class="n">fit_state</span><span class="p">,</span> <span class="n">parts</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;nn&quot;</span><span class="p">,))</span>
+<span class="p">)</span>
+<span class="k">assert</span> <span class="n">warm</span><span class="o">.</span><span class="n">train</span><span class="o">.</span><span class="n">done</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="mi">5</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">5</span><span class="p">]</span>
+</pre></div>
+</div>
+</div>
+</div>
 </section>
 </section>
 </section>
@@ -1374,7 +1616,6 @@ hooks get the global epoch index in <code class="docutils literal notranslate"><
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#training-with-a-tracktrainer">Training with a <code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-different-decoder">A different decoder</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#measurement-errors">Measurement errors</a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#fit-track-and-bootstrap-track"><code class="docutils literal notranslate"><span class="pre">fit_track</span></code> and <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#an-encoderexternaldecoder">An <code class="docutils literal notranslate"><span class="pre">EncoderExternalDecoder</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#running-a-phase-in-pieces">Running a phase in pieces</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#schedules">Schedules</a></li>
@@ -1382,6 +1623,18 @@ hooks get the global epoch index in <code class="docutils literal notranslate"><
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#why-your-numbers-changed">Why your numbers changed</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#which-error-comes-first">Which error comes first</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#if-you-subclass-the-trainers">If you subclass the trainers</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#trackpipeline-replaces-fit-track-and-bootstrap-track"><code class="docutils literal notranslate"><span class="pre">TrackPipeline</span></code> replaces <code class="docutils literal notranslate"><span class="pre">fit_track</span></code> and <code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#id4">Replacements</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#fit-track"><code class="docutils literal notranslate"><span class="pre">fit_track</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#bootstrap-track"><code class="docutils literal notranslate"><span class="pre">bootstrap_track</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#default-pipeline"><code class="docutils literal notranslate"><span class="pre">default_pipeline</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#fewer-than-15-tracers">Fewer than 15 tracers</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#plan-order"><code class="docutils literal notranslate"><span class="pre">Plan.order</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-data-check">The data check</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#restarting-a-stage">Restarting a stage</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#params">Params</a></li>
 </ul>
 </li>
 </ul>
