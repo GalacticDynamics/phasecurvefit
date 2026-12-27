@@ -434,7 +434,7 @@ class TestOrderCarriesErrors:
         assert bool(jnp.all(res.velocity_errors["y"] == verr["y"]))
         assert res.position_errors is None
 
-    def test_default_pipeline_carries_errors(self, curve, verr):
+    def test_default_orderer_carries_errors(self, curve, verr):
         """The default pipeline (MST then SOM) carries them."""
         res = pcf.order(curve.positions, curve.velocities, velocity_errors=verr)
         assert bool(jnp.all(res.velocity_errors["x"] == verr["x"]))

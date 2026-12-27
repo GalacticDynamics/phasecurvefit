@@ -103,7 +103,8 @@ class TrainState(eqx.Module):
         Log of the flat background density of the mixture membership, fixed at
         ``init`` from the data (0 without membership).
     key_data
-        Raw data of the base key; phase and epoch keys are ``fold_in``s of it.
+        Raw data of the base key; phase and epoch keys are made from it with
+        ``fold_in``.
     carry_key_data
         Raw data of each phase's optimizer-carry key, which the step threads
         from batch to batch.

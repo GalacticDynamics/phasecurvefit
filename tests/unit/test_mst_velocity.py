@@ -421,7 +421,7 @@ class TestMissingVelocities:
         steps = np.diff(t[np.asarray(res.ordering)])
         assert np.all(steps > 0)
 
-    def test_default_pipeline_omits_missing_velocities(self):
+    def test_default_orderer_omits_missing_velocities(self):
         """``pcf.order`` with no orderer must not reject a catalogue with gaps."""
         _, pos, vel = _line()
         vel = {"x": vel["x"].at[10:15].set(jnp.nan), "y": vel["y"]}
