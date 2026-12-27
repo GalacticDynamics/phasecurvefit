@@ -217,7 +217,9 @@ def test_sample_term_adds_the_error_to_the_intrinsic_width():
         model.decoder, ws, gamma, None, jr.key(0), velocity_errors=err, lambda_v=lam
     )
     v_pred = jax.vmap(model.decoder.velocity)(gamma)
-    want = jnp.sum(jnp.square(ws[:, 2:] - v_pred) / (1 + 2 * lam * err**2), axis=1)
+    want = lam * jnp.sum(
+        jnp.square(ws[:, 2:] - v_pred) / (1 + 2 * lam * err**2), axis=1
+    )
     np.testing.assert_allclose(got, want, rtol=1e-5)
 
 

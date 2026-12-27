@@ -143,8 +143,10 @@ adds to that variance, $\sigma_v^2 + e^2$, so each squared residual is divided b
 $1 + 2 \lambda_v e^2$, in normalized units. A zero error leaves the loss as it was, an
 error well below $\sigma_v$ changes little, and an error well above it drops the
 tracer's velocity from the fit. It works the same with and without the mixture model.
-The width $\sigma_v$ is one constant for every axis and every $\gamma$, set by
-`lambda_v`; fitting it as a function of $\gamma$ is a planned extension. The
+By default the width $\sigma_v$ is one constant for every axis and every $\gamma$, set
+by `lambda_v`. Give the decoder a `VelocityWidthNet` and $\sigma_v(\gamma)$ is fitted
+instead, one width per axis. The velocity term is then the Gaussian negative log
+likelihood with variance $\sigma_v(\gamma)^2 + e^2$, and `lambda_v` is not used. The
 velocity-alignment term of a position-only decoder uses only the direction of the
 velocity and does not use velocity errors, so they need a phase-space decoder.
 

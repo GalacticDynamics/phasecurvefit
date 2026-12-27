@@ -216,7 +216,8 @@ class TrackTrainer(eqx.Module):
         Weight of the velocity reconstruction of a phase-space decoder (phases 2
         and 3). It stands for an intrinsic velocity width
         $\sigma_v^2 = 1 / (2 \lambda_v)$, which velocity errors add to in
-        quadrature.
+        quadrature. Phase 3 does not use it when the decoder has a ``v_width``,
+        whose fitted $\sigma_v(\gamma)$ sets the width instead.
     target_window
         Width in $\gamma$ of the running mean the decoder fits in phase 2.
     weight_by_density

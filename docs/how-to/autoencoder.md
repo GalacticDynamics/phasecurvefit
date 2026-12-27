@@ -250,8 +250,21 @@ two weights as inverse variances, `lambda_q = lambda_v = 1 / (2 sigma**2)`, with
 the default weight of 1 the coupling can outweigh the data. A fixed coupling then bends
 the position track to hide a real misalignment, and a learned strength rises
 everywhere. `TrackTrainer.init` warns when a decoder has a coupling and both weights
-are left at 1. A planned fitted velocity dispersion $\sigma_v(\gamma)$ will set the
-velocity weight automatically.
+are left at 1. To fit the velocity width instead of choosing it, give the decoder a
+`VelocityWidthNet`:
+
+```python
+decoder = pcf.nn.PhaseSpaceTrackNet(
+    q=pcf.nn.TrackNet(out_size=2, key=kq),
+    v=pcf.nn.TrackNet(out_size=2, key=kv),
+    v_width=pcf.nn.VelocityWidthNet(2, key=kw),
+)
+```
+
+The velocity term becomes the Gaussian negative log likelihood with a width
+$\sigma_v(\gamma)$ for each component, `lambda_v` is not used, and only `lambda_q` needs
+setting. After training, `result.velocity_width(gamma)` returns the fitted widths in
+physical units.
 
 The learned strength also needs a long phase 3 to show contrast along the track. The
 validation stream has a stretch where the velocity is tilted off the track. There the

@@ -164,6 +164,14 @@ class TrackResult(AbstractResult):
         """
         return self.model.misalignment(self._in_range(gamma))
 
+    def velocity_width(self, gamma: Array, /) -> ArrayComponents:
+        r"""Fitted velocity dispersion $\sigma_v(\gamma)$, in physical units.
+
+        See `AbstractAutoencoder.velocity_width`. ``gamma`` must lie within
+        `gamma_range`.
+        """
+        return self.model.velocity_width(self._in_range(gamma))
+
     def coupling_kappa(self, gamma: Array, /) -> Array:
         r"""Return the decoder's coupling concentration $\kappa(\gamma)$.
 

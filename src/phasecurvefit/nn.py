@@ -36,6 +36,7 @@ __all__: tuple[str, ...] = (
     "FourierTrackNet",
     "AbstractPhaseSpaceTrackNet",
     "PhaseSpaceTrackNet",
+    "VelocityWidthNet",
     # Velocity-tangent couplings
     "AbstractCoupling",
     "SoftTangentCoupling",
@@ -104,6 +105,7 @@ from ._src.nn.order_net import (
 from ._src.nn.phase_space_track_net import (
     AbstractPhaseSpaceTrackNet,
     PhaseSpaceTrackNet,
+    VelocityWidthNet,
 )
 from ._src.nn.plan import Plan
 from ._src.nn.result import TrackResult, fill_ordering_gaps

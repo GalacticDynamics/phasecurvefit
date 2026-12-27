@@ -619,7 +619,7 @@ def _mixture_decoder_loss(
     # A phase-space decoder replaces the tangent term below with its velocity
     # and coupling terms, averaged with the same gradient-stopped member mass.
     if isinstance(model.decoder, AbstractPhaseSpaceTrackNet):
-        sq_v, nlp = _phase_space_sample_terms(
+        vel_term, nlp = _phase_space_sample_terms(
             model.decoder,
             ws,
             gamma,
@@ -640,7 +640,7 @@ def _mixture_decoder_loss(
                 )
             )
 
-        loss = nll + lambda_v * resp_mean(sq_v)
+        loss = nll + resp_mean(vel_term)
         if nlp is not None:
             loss = loss + coupling_rampup * resp_mean(nlp)
         return loss
@@ -759,7 +759,9 @@ def compute_decoder_loss(
     quadrature: each squared velocity residual is divided by
     $1 + 2 \lambda_v e^2$ (see `_phase_space_sample_terms`). So zero error leaves
     the loss as it was, and a poorly measured velocity weighs less, in both the
-    default and the mixture loss.
+    default and the mixture loss. If the decoder has a ``v_width`` the velocity
+    term is instead the Gaussian negative log likelihood with variance
+    $\sigma_v(\gamma)^2 + e^2$, and ``lambda_v`` is not used.
 
     """
     # Get phase-space q,p separation index
@@ -835,7 +837,7 @@ def compute_decoder_loss(
             sq_q = jnp.sum(
                 jnp.square((ws[:, :D] - q_predict) / position_errors), axis=1
             )
-            sq_v, nlp = _phase_space_sample_terms(
+            vel_term, nlp = _phase_space_sample_terms(
                 decoder,
                 ws,
                 gamma_predict,
@@ -845,7 +847,7 @@ def compute_decoder_loss(
                 lambda_v=lambda_v,
             )
             loss = lambda_q * masked_mean(weights * sq_q, member_mask)
-            loss = loss + lambda_v * masked_mean(weights * sq_v, member_mask)
+            loss = loss + masked_mean(weights * vel_term, member_mask)
             if nlp is not None:
                 loss = loss + coupling_rampup * masked_mean(weights * nlp, member_mask)
             return jnp.asarray(loss)
