@@ -32,8 +32,6 @@ from phasecurvefit.nn import (
     VelocityWidthNet,
 )
 
-pytest.importorskip("scipy")
-
 N = 24
 
 
