@@ -79,6 +79,7 @@ class TrainData(eqx.Module):
     position_errors: VectorComponents | None
     velocity_errors: VectorComponents | None
     valid: Bool[Array, " M"]
+    exclude: Bool[Array, " M"] | None = None
 
 
 class TrainInfo(eqx.Module):
@@ -127,6 +128,18 @@ def _pad_rows(x: Any, n_pad: int, /) -> Any:
         ),
         x,
     )
+
+
+def _pad_exclude(exclude: Any, n: int, n_pad: int, /) -> Bool[Array, " M"]:
+    """Check ``exclude`` is one boolean per tracer and pad it with ``False``."""
+    exclude = jnp.asarray(exclude)
+    if exclude.shape != (n,) or exclude.dtype != jnp.bool_:
+        msg = (
+            f"exclude must be a boolean array of shape ({n},), one per tracer; "
+            f"got {exclude.dtype} of shape {exclude.shape}."
+        )
+        raise ValueError(msg)
+    return jnp.pad(exclude, (0, n_pad), constant_values=False)
 
 
 def _check_phase_counts(num_epochs: Mapping[str, int], /) -> dict[str, int]:
@@ -314,6 +327,7 @@ class TrackTrainer(eqx.Module):
         weights: Float[Array, " N"] | None = None,
         position_errors: VectorComponents | None = None,
         velocity_errors: VectorComponents | None = None,
+        exclude: Bool[Array, " N"] | None = None,
     ) -> TrainData:
         r"""Return the data as `TrainData`: fixed shape, padded and masked.
 
@@ -339,6 +353,15 @@ class TrackTrainer(eqx.Module):
             position residual by its inverse variance. Velocity errors need a
             phase-space decoder: each squared velocity residual is divided by
             $1 + 2 \lambda_v e^2$. ``None`` takes the ordering's own.
+        exclude
+            Tracers to keep out of the fit of the track, e.g. the progenitor
+            and the dense clump round it, which sit off the stream's smooth
+            track and would drag it. ``True`` marks a tracer to leave out. An
+            excluded tracer still has its place in the ordering (so the
+            ordering parameter is unchanged), but the decoder and the joint
+            phase neither fit it nor count it. It is still given a ``gamma``
+            and membership by `TrackTrainer.project`. ``None`` (the default)
+            excludes none.
 
         Returns
         -------
@@ -372,6 +395,7 @@ class TrackTrainer(eqx.Module):
             position_errors=_pad_rows(position_errors, n_pad),
             velocity_errors=_pad_rows(velocity_errors, n_pad),
             valid=jnp.arange(n + n_pad) < n,
+            exclude=None if exclude is None else _pad_exclude(exclude, n, n_pad),
         )
 
     # ---------------------------------------------------------------
@@ -393,6 +417,7 @@ class TrackTrainer(eqx.Module):
             if data.velocity_errors is None
             else norm.transform_velocity_errors(data.velocity_errors),
             "valid": data.valid,
+            "exclude": data.exclude,
         }
         # Checked here, not only by the joint phase, so that a plan with no joint
         # epochs refuses the same input as one with joint epochs.

@@ -1386,6 +1386,7 @@ def _decoder_targets(
     /,
     *,
     member_threshold: float,
+    exclude: Bool[Array, " N"] | None = None,
     target_window: float = 0.05,
     is_phase_space: bool,
     encode_key: PRNGKeyArray,
@@ -1401,11 +1402,12 @@ def _decoder_targets(
     Returns ``(gamma_ord, mean_qs, mean_ps, decoder_mask)``: the ordering's own
     gamma of each tracer, the running-mean positions (and velocities, for a
     phase-space decoder) the decoder fits there, and the tracers that train it.
+    Tracers flagged in ``exclude`` (the progenitor, say) do not train it and do
+    not enter the running means, but still get a ``gamma``.
     The encoder is not trained in the decoder phase, so every piece of it gets the
     same targets.
     """
     # Use the trained encoder to compute membership for all samples.
-    # TODO: add an optional exclusion for the progenitor
     _, prob = _encode_all(encoder, all_ws, encode_key)
     is_member = prob > member_threshold
 
@@ -1449,6 +1451,8 @@ def _decoder_targets(
     # only on a full ordering.
     is_ordered = _visited_mask(ordering_indices)
     decoder_mask = is_member & is_ordered
+    if exclude is not None:
+        decoder_mask = decoder_mask & ~exclude
 
     D = all_ws.shape[1] // 2
     all_qs = all_ws[:, :D]
