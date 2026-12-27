@@ -558,7 +558,7 @@ class TestExclude:
         return pcf.TrackPipeline(plan=pcf.Plan(encoder=2, decoder=2, joint=2))
 
     def test_fit_takes_exclude_and_it_changes_the_fit(self):
-        """fit passes exclude to training, and the decoder differs."""
+        """Fit passes exclude to training, and the decoder differs."""
         q, p, mask = self._data()
         pipe = self._pipe()
         plain, _ = pipe.fit(KEY, q, p)
@@ -567,7 +567,7 @@ class TestExclude:
         assert not _same_tree(plain.train.model.decoder, cut.train.model.decoder)
 
     def test_run_and_step_take_exclude(self):
-        """run and step accept exclude."""
+        """Run and step accept exclude."""
         q, p, mask = self._data()
         pipe = self._pipe()
         state = pipe.init(KEY, q, p)
@@ -576,7 +576,7 @@ class TestExclude:
         assert bool(jnp.all(jnp.isfinite(info.train.loss)))
 
     def test_bootstrap_resamples_exclude_with_the_tracers(self):
-        """bootstrap resamples exclude with the tracers."""
+        """Bootstrap resamples exclude with the tracers."""
         q, p, mask = self._data()
         ens = pcf.bootstrap(self._pipe(), KEY, q, p, n_samples=2, exclude=mask)
         assert len(ens.members) == 2
