@@ -226,8 +226,10 @@ share what the trunk learns about the track's shape, and the decoder has about h
 parameters of two networks of the same size. It takes the same `coupling` and `v_width`
 options:
 
-```python
-decoder = pcf.nn.SharedPhaseSpaceTrackNet(2, width_size=32, depth=2, key=key)
+```{code-cell} python
+decoder = pcf.nn.SharedPhaseSpaceTrackNet(
+    2, width_size=32, depth=2, key=jax.random.key(0)
+)
 ```
 
 Use it when the position and the velocity curves have the same structure, for example
