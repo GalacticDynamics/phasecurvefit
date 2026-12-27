@@ -267,6 +267,49 @@ def _sigma_clip_edges(
     return nodes[alive]
 
 
+_LINK_KS = (2, 4, 8, 16)  # neighbours tried before a component gets its own tree
+
+
+def _small_links(
+    P: np.ndarray, labels: np.ndarray, n_comp: int, workers: int, /
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Shortest link out of each component, where its points' neighbours show it.
+
+    Queries one k-d tree of every point. A point's nearest outside point is the
+    first neighbour with another label, so a component's best hit is exact once
+    it is no farther than the ``k``-th neighbour of every point that had no hit
+    (those points' outside points all lie beyond it). Components that never get
+    there in ``_LINK_KS`` are left with a NaN length.
+    """
+    rows = np.zeros(n_comp, dtype=np.intp)
+    cols = np.zeros(n_comp, dtype=np.intp)
+    lengths = np.full(n_comp, np.nan)
+    tree = cKDTree(P)
+    for k in _LINK_KS:
+        pending = np.isnan(lengths)
+        if not pending.any():
+            break
+        pts = np.flatnonzero(pending[labels])
+        lab = labels[pts]
+        d, idx = tree.query(P[pts], k=min(k, len(P)), workers=workers)
+        out = labels[idx] != lab[:, None]
+        hit = out.any(axis=1)
+        r = np.arange(len(pts))
+        first = out.argmax(axis=1)
+        dh = np.where(hit, d[r, first], np.inf)
+        oh = idx[r, first]
+        # Per component: nearest hit, then lowest outside index, as the full
+        # query would pick.
+        order = np.lexsort((pts, oh, dh, lab))
+        head = order[np.r_[True, lab[order][1:] != lab[order][:-1]]]
+        floor = np.full(n_comp, np.inf)
+        np.minimum.at(floor, lab[~hit], d[~hit, -1])
+        exact = dh[head] <= floor[lab[head]]
+        for i in head[exact]:
+            rows[lab[i]], cols[lab[i]], lengths[lab[i]] = pts[i], oh[i], dh[i]
+    return rows, cols, lengths
+
+
 def _connect_components(
     P: np.ndarray, graph: csr_matrix, /, *, workers: int
 ) -> csr_matrix:
@@ -278,24 +321,27 @@ def _connect_components(
     rounds. The bridge edges are spatial lengths only -- they deliberately
     ignore ``jump_cap`` and velocity severing, which are what split the graph.
 
-    Performance: one k-d tree per component per round, ``O(m n log n)``. Fine for
-    the few pieces a gap or a clump produces; a ``jump_cap`` far below the
-    spacing shatters the graph into ~``n`` pieces and makes this slow. Switch to
-    a single k-d tree with a growing ``k`` if that case ever matters.
+    Performance: a component whose nearest outside point turns up among the
+    first few neighbours of its own points is bridged from one shared k-d tree
+    (``_small_links``): a ``jump_cap`` far below the spacing shatters the graph
+    into ~``n`` such pieces. The others, large and dense with their neighbours
+    far away, get a k-d tree of their own per round, ``O(n log n)`` each.
     """
     n = P.shape[0]
     tiny = np.finfo(graph.dtype).tiny  # scipy treats zero weights as missing
     n_comp, labels = connected_components(graph, directed=False)
     while n_comp > 1:
-        rows, cols, lengths = [], [], []
-        for c in range(n_comp):
+        rows, cols, lengths = _small_links(P, labels, n_comp, workers)
+        for c in np.flatnonzero(np.isnan(lengths)):  # no exact link found yet
             inside = np.flatnonzero(labels == c)
             outside = np.flatnonzero(labels != c)
             dist, nearest = cKDTree(P[inside]).query(P[outside], workers=workers)
             best = int(np.argmin(dist))
-            rows.append(inside[nearest[best]])
-            cols.append(outside[best])
-            lengths.append(dist[best])
+            rows[c], cols[c], lengths[c] = (
+                inside[nearest[best]],
+                outside[best],
+                dist[best],
+            )
         bridges = csr_matrix((np.maximum(lengths, tiny), (rows, cols)), shape=(n, n))
         graph = graph.maximum(bridges.maximum(bridges.T))
         n_comp, labels = connected_components(graph, directed=False)
