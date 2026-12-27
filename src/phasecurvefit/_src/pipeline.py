@@ -38,7 +38,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
-from jaxtyping import Array, Float, Int, PRNGKeyArray, UInt32
+from jaxtyping import Array, Bool, Float, Int, PRNGKeyArray, UInt32
 
 from zeroth import zeroth
 
@@ -454,8 +454,10 @@ class TrackPipeline(ReprMixin, eqx.Module):
         """`init`, then `run` the whole plan. It traces under ``jit`` and ``vmap``.
 
         ``init_kw`` are the keywords of `init`; the weights and errors among
-        them go to `run` too.
+        them go to `run` too. ``exclude`` (see `run`) is the one keyword that
+        only `run` takes.
         """
+        exclude = init_kw.pop("exclude", None)
         state = self.init(key, q, p, **init_kw)
         counts: dict[str, int] = dict(zip(_PHASES, self.plan.counts, strict=True))
         counts["order"] = self._n_order(_n_obs(q), self.plan)
@@ -463,7 +465,15 @@ class TrackPipeline(ReprMixin, eqx.Module):
             k: init_kw.get(k) for k in ("weights", "position_errors", "velocity_errors")
         }
         # The state was just made from this data: no need to hash it again.
-        return self.run(state, q, p, num_epochs=counts, allow_new_data=True, **data_kw)
+        return self.run(
+            state,
+            q,
+            p,
+            num_epochs=counts,
+            allow_new_data=True,
+            exclude=exclude,
+            **data_kw,
+        )
 
     def run(
         self,
@@ -476,6 +486,7 @@ class TrackPipeline(ReprMixin, eqx.Module):
         weights: Float[Array, " N"] | None = None,
         position_errors: VectorComponents | None = None,
         velocity_errors: VectorComponents | None = None,
+        exclude: Bool[Array, " N"] | None = None,
         allow_new_data: bool = False,
     ) -> tuple[FitState, FitInfo]:
         """Advance the fit: finish the plan, or run some more steps of some stages.
@@ -493,6 +504,12 @@ class TrackPipeline(ReprMixin, eqx.Module):
             The data the state was started on. A different value, order or unit
             raises: a ``ValueError`` on concrete data, an
             ``EquinoxRuntimeError`` under ``jit``.
+        exclude
+            Tracers to keep out of the track fit, e.g. the progenitor: a
+            boolean array, ``True`` where a tracer is left out (see
+            `TrackTrainer.prepare`). They still take part in the ordering. It
+            is not part of the data the state is checked against, so give the
+            same mask to every call of a fit.
         num_epochs
             ``None`` (the default) runs what the plan has left. It reads the
             state's counters, so it needs a concrete state (not under ``jit``),
@@ -551,7 +568,7 @@ class TrackPipeline(ReprMixin, eqx.Module):
                 velocity_errors=velocity_errors,
                 **okw,
             )
-            data = self.trainer.prepare(q, p, ordering)
+            data = self.trainer.prepare(q, p, ordering, exclude=exclude)
             train, train_info = self.trainer.run(train, data, num_epochs=net)
 
         new = FitState(
@@ -597,6 +614,7 @@ class TrackPipeline(ReprMixin, eqx.Module):
         weights: Float[Array, " N"] | None = None,
         position_errors: VectorComponents | None = None,
         velocity_errors: VectorComponents | None = None,
+        exclude: Bool[Array, " N"] | None = None,
     ) -> tuple[FitState, FitInfo]:
         """Run one step of the first stage the plan has left; eager only.
 
@@ -612,6 +630,7 @@ class TrackPipeline(ReprMixin, eqx.Module):
             weights=weights,
             position_errors=position_errors,
             velocity_errors=velocity_errors,
+            exclude=exclude,
         )
 
     def restart(
@@ -936,6 +955,7 @@ def bootstrap(
     weights: Float[Array, " N"] | None = None,
     position_errors: VectorComponents | None = None,
     velocity_errors: VectorComponents | None = None,
+    exclude: Bool[Array, " N"] | None = None,
     metadata: StateMetadata | None = None,
 ) -> TrackEnsemble:
     r"""Fit a track and its uncertainty, by refitting bootstrap resamples.
@@ -969,6 +989,9 @@ def bootstrap(
         weights.
     weights, position_errors, velocity_errors, metadata
         As for `TrackPipeline.init`; resampled with the tracers.
+    exclude
+        Tracers to keep out of the track fit (`TrackPipeline.run`); resampled
+        with the tracers, so a repeated progenitor stays excluded.
 
     Returns
     -------
@@ -1006,6 +1029,7 @@ def bootstrap(
         weights=weights,
         position_errors=position_errors,
         velocity_errors=velocity_errors,
+        exclude=exclude,
         **kw,
     )
 
@@ -1022,6 +1046,7 @@ def bootstrap(
             velocity_errors=None
             if velocity_errors is None
             else _take(velocity_errors, idx),
+            exclude=None if exclude is None else jnp.asarray(exclude)[idx],
             **kw,
         )
         return pipe.params(state)

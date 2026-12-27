@@ -312,6 +312,7 @@ def _build_phase(
     position_errors: Array | None,
     velocity_errors: Array | None,
     valid: Array,
+    exclude: Array | None = None,
 ) -> tuple[Any, Any, Any, Any, Any]:
     """Set up phase ``p``: ``(trainer, data, mask, carry, normalizer)``.
 
@@ -322,6 +323,10 @@ def _build_phase(
     are the size-bucket padding of `TrainData`, which no phase trains on. The
     first two phases see only ordered tracers, and padding is never ordered; the
     joint phase leaves padding out of its member mask and gives it weight 0.
+    ``exclude`` flags tracers kept out of the track fit: the decoder and joint
+    phases give them no say (the decoder's mask drops them, the joint phase's
+    weight is 0). The encoder phase is unchanged, so they keep their place in
+    the ordering.
     """
     key = _as_key(state.key_data)
     carry_key = _as_key(state.carry_key_data[p])
@@ -346,6 +351,7 @@ def _build_phase(
             ordering_indices,
             weights,
             member_threshold=config.member_threshold,
+            exclude=exclude,
             target_window=config.target_window,
             is_phase_space=isinstance(model.decoder, AbstractPhaseSpaceTrackNet),
             encode_key=jr.fold_in(key, _ENCODE_KEY),
@@ -366,11 +372,16 @@ def _build_phase(
     if weights is None:
         # Weight 0 switches the padding off; 1 elsewhere is the same as no weights.
         weights = valid.astype(all_ws.dtype)
+    if exclude is not None:
+        weights = jnp.where(exclude, 0.0, weights).astype(weights.dtype)
+    is_member = (prob > config.member_threshold) & valid
+    if exclude is not None:
+        is_member = is_member & ~exclude
     trainer, data, mask, normalizer = _joint_problem(
         model,
         encoder,
         all_ws,
-        (prob > config.member_threshold) & valid,
+        is_member,
         jcfg,
         weights=weights,
         position_errors=position_errors,
@@ -447,6 +458,7 @@ def _run_phase(
     position_errors: Float[Array, "N D"] | None,
     velocity_errors: Float[Array, "N D"] | None,
     valid: Bool[Array, " N"],
+    exclude: Bool[Array, " N"] | None = None,
 ) -> tuple[TrainState, Float[Array, " {num_epochs}"]]:
     r"""Train one phase for ``num_epochs`` more epochs.
 
@@ -484,6 +496,7 @@ def _run_phase(
         position_errors=position_errors,
         velocity_errors=velocity_errors,
         valid=valid,
+        exclude=exclude,
     )
     step_key = jr.fold_in(_as_key(state.key_data), p)
     (part, opt, carry_key), losses = trainer.run(

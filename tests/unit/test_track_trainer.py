@@ -365,3 +365,41 @@ def test_a_phase_space_decoder_trains_with_both_errors():
     data = trainer.prepare(pos, vel, ordering, position_errors=err, velocity_errors=err)
     state, info = trainer.run(state, data)
     assert bool(jnp.all(jnp.isfinite(info.loss)))
+
+
+# ----------------------------------------------------------- progenitor exclusion
+
+
+def _exclude_first(k: int = 5) -> jax.Array:
+    return jnp.arange(N) < k
+
+
+def test_prepare_pads_exclude_with_false():
+    pos, vel, ordering = _data()
+    data = _trainer().prepare(pos, vel, ordering, exclude=_exclude_first())
+    assert data.exclude is not None
+    assert data.exclude.shape == (bucket(N),)
+    assert int(data.exclude.sum()) == 5
+    assert not bool(data.exclude[N:].any())
+
+
+def test_prepare_exclude_defaults_to_none():
+    assert _prepared().exclude is None
+
+
+@pytest.mark.parametrize("bad", [jnp.zeros(N - 1, dtype=bool), jnp.zeros(N)])
+def test_prepare_rejects_a_malformed_exclude(bad):
+    pos, vel, ordering = _data()
+    with pytest.raises(ValueError, match="exclude must be a boolean array"):
+        _trainer().prepare(pos, vel, ordering, exclude=bad)
+
+
+@pytest.mark.parametrize("membership", [False, True])
+def test_exclusion_changes_the_fit_and_it_stays_finite(membership):
+    pos, vel, ordering = _data()
+    trainer = _trainer(membership=membership)
+    data = trainer.prepare(pos, vel, ordering, exclude=_exclude_first(10))
+    state, info = trainer.run(_init(membership=membership), data)
+    assert bool(jnp.all(jnp.isfinite(info.loss)))
+    plain, _ = _trained(membership=membership)
+    assert not _same(state.model.decoder, plain.model.decoder)

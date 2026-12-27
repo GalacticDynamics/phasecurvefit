@@ -538,3 +538,45 @@ def test_default_order_needs_15_tracers():
     p = {"x": jnp.ones(10)}
     with pytest.raises(ValueError, match="at least 15"):
         pcf.order(q, p)
+
+
+# --- exclusion ------------------------------------------------------------------------
+
+
+class TestExclude:
+    """``exclude`` keeps tracers out of the track fit, through every entry point."""
+
+    @staticmethod
+    def _data():
+        ang = jnp.linspace(0.0, jnp.pi, 40)
+        q = {"x": 5.0 * jnp.cos(ang), "y": 5.0 * jnp.sin(ang)}
+        p = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
+        return q, p, jnp.arange(40) < 8
+
+    @staticmethod
+    def _pipe():
+        return pcf.TrackPipeline(plan=pcf.Plan(encoder=2, decoder=2, joint=2))
+
+    def test_fit_takes_exclude_and_it_changes_the_fit(self):
+        """Fit passes exclude to training, and the decoder differs."""
+        q, p, mask = self._data()
+        pipe = self._pipe()
+        plain, _ = pipe.fit(KEY, q, p)
+        cut, info = pipe.fit(KEY, q, p, exclude=mask)
+        assert bool(jnp.all(jnp.isfinite(info.train.loss)))
+        assert not _same_tree(plain.train.model.decoder, cut.train.model.decoder)
+
+    def test_run_and_step_take_exclude(self):
+        """Run and step accept exclude."""
+        q, p, mask = self._data()
+        pipe = self._pipe()
+        state = pipe.init(KEY, q, p)
+        state, _ = pipe.step(state, q, p, exclude=mask)
+        state, info = pipe.run(state, q, p, exclude=mask)
+        assert bool(jnp.all(jnp.isfinite(info.train.loss)))
+
+    def test_bootstrap_resamples_exclude_with_the_tracers(self):
+        """Bootstrap resamples exclude with the tracers."""
+        q, p, mask = self._data()
+        ens = pcf.bootstrap(self._pipe(), KEY, q, p, n_samples=2, exclude=mask)
+        assert len(ens.members) == 2

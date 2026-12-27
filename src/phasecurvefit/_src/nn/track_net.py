@@ -351,8 +351,11 @@ def decoder_loss(
     sq_spatial_dist = jnp.sum(jnp.square(resid), axis=1)
     spatial_l2 = masked_mean(weights * sq_spatial_dist, mask)
 
-    # Velocity Alignment
-    # TODO: replace this with the metric information
+    # Velocity alignment. For unit vectors ||t - p||^2 = 2 (1 - cos(theta)), twice
+    # the alignment term of `AlignedMomentumDistanceMetric` (d0 + lambda (1 - cos)),
+    # so the decoder is pulled along the direction of travel by the same quantity
+    # the orderer's metric scores. A zero vector (no direction) contributes
+    # ||t||^2 or ||p||^2 rather than a spurious 2.
     sq_tangent_dist = jnp.sum(jnp.square(t_hat - p_hat), axis=1)
     tangent_l2 = masked_mean(weights * sq_tangent_dist, mask)
 

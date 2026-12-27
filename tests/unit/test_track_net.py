@@ -3,11 +3,16 @@
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import numpy as np
 import optax
 import pytest
 
 import phasecurvefit as pcf
-from phasecurvefit._src.nn.track_net import TrackTrainingConfig, train_track_net
+from phasecurvefit._src.nn.track_net import (
+    TrackTrainingConfig,
+    decoder_loss,
+    train_track_net,
+)
 from phasecurvefit._src.nn.train_state import _decoder_config, _joint_config
 
 
@@ -278,3 +283,23 @@ def test_train_track_net_uses_weights_for_a_phase_space_decoder():
 
     w = jnp.where(jnp.arange(n) < n // 2, 5.0, 0.1)
     assert not jnp.allclose(fit(w), fit(jnp.ones(n)), atol=1e-4)
+
+
+def test_tangent_term_is_the_metric_alignment_term():
+    """On unit vectors the tangent term is 2 (1 - cos), the orderer metric's term."""
+    ang = jnp.linspace(0.1, 1.2, 6)
+    t_hat = jnp.stack([jnp.cos(ang), jnp.sin(ang)], axis=1)
+    p_hat = jnp.stack([jnp.cos(2 * ang), jnp.sin(2 * ang)], axis=1)
+    q = jnp.zeros((6, 2))
+    loss = decoder_loss(
+        qs_meas=q,
+        weights=jnp.ones(6),
+        qs_pred=q,
+        t_hat=t_hat,
+        p_hat=p_hat,
+        mask=jnp.ones(6, dtype=bool),
+        lambda_q=1.0,
+        lambda_p=1.0,
+    )
+    cos = jnp.sum(t_hat * p_hat, axis=1)
+    np.testing.assert_allclose(loss, 0.5 * jnp.mean(2 * (1 - cos)), rtol=1e-5)
