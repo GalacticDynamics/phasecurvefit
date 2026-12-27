@@ -125,32 +125,39 @@ def _phase_space_train_kw(
     return step_kw, trainer_kw
 
 
-def _warn_default_weights_with_coupling(
-    decoder: AbstractTrackNet, lambda_q: float, lambda_v: float, /
+def _warn_default_weights(
+    decoder: AbstractTrackNet,
+    lambda_q: float,
+    lambda_v: float,
+    /,
+    *,
+    mixture: bool = False,
 ) -> None:
-    """Warn when a coupled phase-space decoder is trained at the default weights.
+    """Warn when default weights let a log-density term outweigh the data.
+
+    Those terms are a coupling and the likelihood of a fitted velocity width.
+    With a fitted width and ``mixture`` membership every term is in nats and
+    ``lambda_q`` is not used, so there is nothing to warn about.
 
     Call it before training starts, so the warning comes before any time is
     spent. It points at the first caller outside this package.
     """
-    if not isinstance(decoder, AbstractPhaseSpaceTrackNet) or decoder.coupling is None:
+    if not isinstance(decoder, AbstractPhaseSpaceTrackNet):
         return
     if decoder.v_width is not None:
-        # The velocity term is a likelihood in nats, like the coupling. Only the
-        # position term, a mean squared error, can still be outweighed by it.
-        if lambda_q != 1.0:
+        if lambda_q != 1.0 or mixture:
             return
         msg = (
-            "the phase-space decoder has a coupling, and lambda_q is at its "
-            "default of 1.0. The coupling is a log prior and the position term "
-            "is a mean squared error, so at this weight the coupling outweighs "
-            "the position data. Set lambda_q (unless you use mixture membership, "
-            "which ignores it) to about 1 / (2 sigma**2) for the expected "
-            "scatter sigma in normalized units (sigma = 0.07 gives about 100)."
+            "the phase-space decoder has a fitted velocity width, and lambda_q is "
+            "at its default of 1.0. The velocity term (and any coupling) is a log "
+            "density and the position term is a mean squared error, so at this "
+            "weight the velocities can outweigh the positions. Set lambda_q to "
+            "about 1 / (2 sigma**2) for the expected position scatter sigma in "
+            "normalized units (sigma = 0.07 gives about 100)."
         )
         warnings.warn(msg, UserWarning, skip_file_prefixes=_NOT_CALLER)
         return
-    if lambda_q != 1.0 or lambda_v != 1.0:
+    if decoder.coupling is None or lambda_q != 1.0 or lambda_v != 1.0:
         return
     msg = (
         "the phase-space decoder has a coupling, and lambda_q and lambda_v are at "
