@@ -68,6 +68,10 @@ class AbstractQueryStrategy(ReprMixin, ABC):
     which answers for an arbitrary position; the default `query_at` looks up
     the data point at ``idx`` and delegates to it. Override `query_at` only to
     use precomputed per-point state, as `KDTree` does.
+
+    A tracer of weight 0 is absent. The walk never steps onto one, and it gives
+    the strategy a position for it far from all the others, so that it takes no
+    place among the nearest neighbors.
     """
 
     def __pdoc__(self, **kw: Any) -> wl.AbstractDoc:

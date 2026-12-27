@@ -9,6 +9,9 @@ __all__: tuple[str, ...] = (
     "check_velocity_errors",
     "check_velocities",
     "check_weights",
+    "drop_absent",
+    "fill_absent",
+    "fill_rows",
     "value_error_if",
 )
 
@@ -36,6 +39,42 @@ def value_error_if[T](x: T, pred: object, msg: str, /) -> T:
     if bool(pred):
         raise ValueError(msg)
     return x
+
+
+def fill_rows[T](tree: T, keep: jax.Array, /) -> T:
+    """Replace the rows not in ``keep`` by the first kept one, leaf by leaf.
+
+    The shapes stay fixed, so it traces, and no gradient reaches the replaced
+    rows. A Quantity is a pytree with its value as the leaf, so it keeps its unit.
+    """
+    i = jnp.argmax(keep)
+
+    def fill(v: jax.Array, /) -> jax.Array:
+        v = jnp.asarray(v)  # a NumPy array can't take a traced index
+        return jnp.where(keep.reshape((-1,) + (1,) * (jnp.ndim(v) - 1)), v, v[i])
+
+    return jax.tree.map(fill, tree)
+
+
+def fill_absent[T](tree: T, weights: jax.Array | None, /) -> T:
+    """Give each tracer of weight 0 the values of a present one.
+
+    An absent tracer's own values, which may be NaN or inf, then reach no
+    computation. Its weight must still keep it out of the fit.
+    """
+    return tree if weights is None else fill_rows(tree, jnp.asarray(weights) > 0)
+
+
+def drop_absent(indices: jax.Array, weights: jax.Array | None, /) -> jax.Array:
+    """Set the entries of ``indices`` that name a tracer of weight 0 to -1.
+
+    An index past the end is kept, so the check that refuses it still sees it.
+    """
+    indices = jnp.asarray(indices)
+    if weights is None:
+        return indices
+    absent = weights.at[indices].get(mode="fill", fill_value=1.0) <= 0
+    return jnp.where((indices >= 0) & absent, -1, indices)
 
 
 def check_matching_keys(**components: Mapping) -> None:

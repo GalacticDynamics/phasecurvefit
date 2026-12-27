@@ -35,7 +35,7 @@ from typing import Any, TypeAlias
 import plum
 import quax
 from jax import lax
-from jaxtyping import Array, Float, Real
+from jaxtyping import Array, Bool, Float, Real
 
 import quaxed.numpy as qnp
 import unxt as u
@@ -181,20 +181,23 @@ def init(
     qs: VectorQComponents,
     ps: VectorQComponents,
     /,
+    *,
+    where: Bool[Array, " N"] | None = None,
     **kwargs: object,
 ) -> None:
     # Explicit two-arg form: this overload is defined outside the class body.
     super(StandardScalerNormalizer, self).__init__(qs, ps)  # type: ignore[safe-super]  # no-op abstract init
 
+    rows = None if where is None else where[:, None]
     self.q_comps = list(qs.keys())
     xs = qnp.stack(list(qs.values()), axis=1)
-    self.q_mean = qnp.mean(xs, axis=0)
-    self.q_std = qnp.std(xs, axis=0) + qnp.ones_like(self.q_mean) * 1e-8
+    self.q_mean = qnp.mean(xs, axis=0, where=rows)
+    self.q_std = qnp.std(xs, axis=0, where=rows) + qnp.ones_like(self.q_mean) * 1e-8
 
     self.p_comps = list(ps.keys())
     vs = qnp.stack(list(ps.values()), axis=1)
-    self.p_mean = qnp.mean(vs, axis=0)
-    self.p_std = qnp.std(vs, axis=0) + qnp.ones_like(self.p_mean) * 1e-8
+    self.p_mean = qnp.mean(vs, axis=0, where=rows)
+    self.p_std = qnp.std(vs, axis=0, where=rows) + qnp.ones_like(self.p_mean) * 1e-8
 
 
 @StandardScalerNormalizer.transform.dispatch  # type: ignore[attr-defined, untyped-decorator]  # plum method, typed as the def

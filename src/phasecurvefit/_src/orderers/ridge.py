@@ -46,7 +46,7 @@ import numpy as np
 from jax.scipy.special import ndtr
 from jaxtyping import Array, Bool, Float, Int, PRNGKeyArray
 
-from .base import AbstractOrderer, static_scalar, ustrip_scalar
+from .base import AbstractOrderer, order_by_chord, static_scalar, ustrip_scalar
 from .result import OrderingResult, Polyline
 from phasecurvefit._src.abstract_result import AbstractResult
 from phasecurvefit._src.checks import check_matching_keys
@@ -114,6 +114,15 @@ class RidgeOrderer(AbstractOrderer):
     :class:`~phasecurvefit.neighbors.BucketKDTree` does), so eager calls with
     a different number of samples in the same bucket reuse the compiled ridge
     code. Under an outer ``jit`` each number of samples is its own trace.
+
+    ``weights`` are multiplicities: the density counts a sample of weight
+    ``w`` like ``w`` copies of it. A sample of weight 0 is left out of the fit
+    and stays unvisited, with a NaN chord. That equals deleting the sample,
+    except where a random subsample is drawn: past 10 000 samples, or past 2000
+    with an estimated ``bandwidth``, deleting samples changes the draw, so the
+    backbone can differ slightly. ``position_errors`` and
+    ``velocity_errors`` are validated and carried on the result; the ridge
+    does not use them.
 
     Examples
     --------
@@ -241,10 +250,13 @@ class RidgeOrderer(AbstractOrderer):
         q: dict[str, Array],
         p: dict[str, Array],
         prior: AbstractResult | None,  # noqa: ARG002
-        weights: Float[Array, " N"] | None,  # noqa: ARG002
+        weights: Float[Array, " N"] | None,
         /,
     ) -> OrderingResult:
-        """Order samples by their arc length along the backbone (``chord``)."""
+        """Order samples by their arc length along the backbone (``chord``).
+
+        A sample with weight 0 stays unvisited, with a NaN chord.
+        """
         check_matching_keys(backbone=state.backbone.vertices, positions=q)
         comps, pts = _stack(q)
         n = pts.shape[0]
@@ -258,7 +270,7 @@ class RidgeOrderer(AbstractOrderer):
             pad = jaxknn.far_rows(jax.lax.stop_gradient(x), m - n)
             chord = _project_onto((bb - centre) / scale, jnp.concat([x, pad]))[0]
             chord = chord[:n] * scale
-        indices = jnp.argsort(chord, stable=True).astype(jnp.int32)
+        indices, chord = order_by_chord(chord, weights)
         return OrderingResult(
             positions=q,
             velocities=p,

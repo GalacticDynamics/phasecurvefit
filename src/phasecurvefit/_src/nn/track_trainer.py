@@ -63,6 +63,9 @@ from phasecurvefit._src.checks import (
     check_position_errors,
     check_velocity_errors,
     check_weights,
+    drop_absent,
+    fill_absent,
+    value_error_if,
 )
 from phasecurvefit._src.custom_types import VectorComponents
 from phasecurvefit._src.orderers.result import OrderingResult
@@ -320,7 +323,8 @@ class TrackTrainer(eqx.Module):
         q, p
             Positions and velocities, dicts with matching keys (Quantity dicts
             work too). They fit the normalizer and, with ``membership``, the
-            background density.
+            background density, except the tracers of weight 0 in
+            ``ordering.weights``.
         ordering
             The ordering to train on, from `phasecurvefit.order`. Its
             ``gamma_range`` sets the encoder's.
@@ -348,12 +352,22 @@ class TrackTrainer(eqx.Module):
 
         """
         key_model, key_train = jr.split(_as_key(key))
+        # A tracer of weight 0 is absent: the statistics skip it, and the
+        # background density needs only the extent, which a repeated row keeps.
+        weights = ordering.weights
+        present = None if weights is None else jnp.asarray(weights) > 0
+        q, p = fill_absent((q, p), weights)
         if isinstance(normalizer, AbstractNormalizer):
             norm = normalizer
         elif normalizer == "auto" and from_params is not None:
             norm = from_params.model.normalizer
         elif normalizer in ("auto", "refit"):
             norm = StandardScalerNormalizer(q, p)
+            if present is not None:
+                # Chosen, not always masked: with every weight positive the
+                # masked mean can differ from the plain one in the last bits.
+                masked = StandardScalerNormalizer(q, p, where=present)
+                norm = _where_tree(jnp.all(present), norm, masked)
         else:
             msg = (
                 "normalizer must be 'auto', 'refit' or a normalizer, "
@@ -408,7 +422,12 @@ class TrackTrainer(eqx.Module):
             Per-tracer weights, e.g. the density at each pixel of a density
             field. All three phases use them, and a tracer of weight 2 counts
             like two coincident tracers of weight 1. ``None`` (the default)
-            takes ``ordering.weights``.
+            takes ``ordering.weights``. Weights given only here do not change
+            the ordering's ``chord``, so a walk's chord still includes its
+            steps to tracers of weight 0. Nor do they change the normalizer and
+            the background densities of the mixture membership, which `init`
+            takes from the tracers that have a positive weight in the ordering.
+            Give the weights to `order` to leave the others out of all of these.
         position_errors, velocity_errors
             1-sigma measurement errors per axis, dicts with the positions' and
             the velocities' keys, in their units. Only the joint phase uses
@@ -447,21 +466,37 @@ class TrackTrainer(eqx.Module):
         n_pad = bucket(n) - n
         w = None
         if weights is not None:
+            weights = check_weights(weights, n)
+            # An absent row may be NaN, and its errors are only placeholders.
+            q, p, position_errors, velocity_errors = fill_absent(
+                (q, p, position_errors, velocity_errors), weights
+            )
             # Padding weighs 0: switched off.
-            w = jnp.pad(check_weights(weights, n), (0, n_pad))
+            w = jnp.pad(weights, (0, n_pad))
+        # A `ValueError` when concrete; with nothing to fit the loss is only NaN.
+        on = jnp.ones(n) if weights is None else weights
+        if exclude is not None:
+            exclude = _pad_exclude(exclude, n, n_pad)
+            on = jnp.where(exclude[:n], 0.0, on)
+        indices = value_error_if(
+            ordering.indices,
+            ~jnp.any(drop_absent(ordering.indices, on) >= 0),
+            "nothing to train on: the ordering has no ordered tracers, or all of "
+            "them have weight 0 or are excluded.",
+        )
         chord = None
         if ordering.chord is not None:
             chord = _pad_rows(_chord_values(ordering.chord), n_pad)
         return TrainData(
             positions=_pad_rows(q, n_pad),
             velocities=_pad_rows(p, n_pad),
-            indices=jnp.pad(ordering.indices, (0, n_pad), constant_values=-1),
+            indices=jnp.pad(indices, (0, n_pad), constant_values=-1),
             chord=chord,
             weights=w,
             position_errors=_pad_rows(position_errors, n_pad),
             velocity_errors=_pad_rows(velocity_errors, n_pad),
             valid=jnp.arange(n + n_pad) < n,
-            exclude=None if exclude is None else _pad_exclude(exclude, n, n_pad),
+            exclude=exclude,
         )
 
     # ---------------------------------------------------------------
@@ -741,7 +776,8 @@ class TrackTrainer(eqx.Module):
         """Return the trained fit to ``q`` and ``p`` as a `TrackResult`.
 
         Its ``indices`` hold the members by increasing gamma, padded with ``-1``
-        to one entry per tracer. It traces under ``jit``.
+        to one entry per tracer. A tracer of weight 0 is never a member. It
+        traces under ``jit``.
 
         Parameters
         ----------
@@ -753,7 +789,8 @@ class TrackTrainer(eqx.Module):
             The ordering trained on, which supplies the weights when ``weights``
             is ``None``; or ``None``.
         weights
-            Per-tracer weights for finding the ends of the track.
+            Per-tracer weights for finding the ends of the track, and for
+            leaving out the tracers of weight 0.
         track_ends
             How ``track_range`` finds the ends of the curve. ``"half_max"``
             (the default) cuts where the weighted number of samples per unit

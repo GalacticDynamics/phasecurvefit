@@ -25,7 +25,7 @@ from jaxmore.nn import masked_mean
 
 from .trainer import EqxScanTrainer, EqxTrainCarry, PhaseConfig, eqx_step
 from phasecurvefit._src._repr import ReprMixin
-from phasecurvefit._src.checks import check_weights, value_error_if
+from phasecurvefit._src.checks import check_weights, drop_absent, value_error_if
 from phasecurvefit._src.custom_types import FSz0, FSzN
 
 
@@ -308,8 +308,8 @@ def _cumulative_weight_gamma(
     Each tracer sits at the midpoint of its share of the cumulative weight, so a
     tracer of weight 2 takes the room of two tracers of weight 1. With equal
     weights this is ``linspace(*gamma_range, N)``, and it falls back to that
-    when the weights give no spread (e.g. every ordered tracer has weight 0
-    while some unvisited one does not), rather than collapsing to a constant.
+    when the weights give no spread (e.g. a single ordered tracer), rather than
+    dividing by zero.
 
     ``n`` is the number of leading real entries (default: all); the rest is
     zero-weight padding whose values are unspecified.
@@ -485,6 +485,10 @@ def _ordering_problem(
     # trainer. Nothing is boolean-indexed, so shapes stay static and this is
     # jit/vmap safe; `n_ord` may be a traced count. The same path runs eagerly
     # and traced, so the two cannot drift apart.
+    if weights is not None:
+        # Cast to the data's dtype: float64 weights must not upcast the training.
+        weights = check_weights(weights, all_ws.shape[0], all_ws.dtype)
+        ordering_indices = drop_absent(ordering_indices, weights)
     is_ordered = ordering_indices >= 0
     n_ord = jnp.sum(is_ordered)
     n_pad = is_ordered.shape[0]  # always padded to N: one path, eager or traced
@@ -493,7 +497,7 @@ def _ordering_problem(
     ordering_indices = value_error_if(
         ordering_indices,
         n_ord == 0,
-        "`ordering_indices` has no ordered tracers (all are -1).",
+        "`ordering_indices` has no ordered tracers (all are -1 or have weight 0).",
     )
     # Stable, so ordered tracers keep their ordering sequence.
     front = jnp.argsort(~is_ordered, stable=True)[:n_pad]
@@ -533,9 +537,7 @@ def _ordering_problem(
         gamma_lin = gmin + (gmax - gmin) * frac
         w_ord = ordered_mask.astype(all_ws.dtype)
     else:
-        # Cast to the data's dtype: float64 weights must not upcast the training.
-        w_all = check_weights(weights, all_ws.shape[0], all_ws.dtype)
-        w_ord = jnp.where(ordered_mask, w_all[sel], 0.0)
+        w_ord = jnp.where(ordered_mask, weights[sel], 0.0)
         # Mean 1 over the ordered tracers, so the loss keeps its scale.
         w_ord = _mean_one(w_ord, ordered_mask)
         gamma_lin = _cumulative_weight_gamma(w_ord, (gmin, gmax), n_ord)

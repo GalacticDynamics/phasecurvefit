@@ -182,6 +182,52 @@ class TestFit:
         assert ordered.isdisjoint({80, 81})
         assert len(ordered) == 80
 
+    @staticmethod
+    def _fit_absent(fast_pipeline, xy):
+        """Fit the arc with tracer 81 of weight 0 at ``xy``."""
+        pos, vel = _arc_with_far_pair()
+        pos = {k: v.at[81].set(c) for (k, v), c in zip(pos.items(), xy, strict=True)}
+        w = jnp.ones(82).at[jnp.array([20, 81])].set(0.0)
+        pipe = fast_pipeline(
+            orderer=_orderer(10),
+            encoder=2,
+            decoder=2,
+            joint=2,
+            membership=pcf.nn.MixtureMembershipConfig(),
+            member_threshold=0.0,  # the encoder calls every tracer a member
+        )
+        state, _ = pipe.fit(KEY, pos, vel, weights=w)
+        return pipe, state, pos, vel, w
+
+    def test_weight_zero_is_not_ordered(self, fast_pipeline):
+        """A tracer of weight 0 is unvisited in the pipeline's ordering."""
+        pipe, state, pos, vel, w = self._fit_absent(fast_pipeline, (-8.5, 6.0))
+        ordering = pipe.project(state, pos, vel, weights=w)
+        assert not np.isin([20, 81], ordering.indices).any()
+
+    def test_weight_zero_is_not_a_member(self, fast_pipeline):
+        """The encoder scores every tracer, but weight 0 is never a member."""
+        pipe, state, pos, vel, w = self._fit_absent(fast_pipeline, (-8.5, 6.0))
+        result = pipe.result(state, pos, vel, weights=w)
+        assert not np.isin([20, 81], result.indices).any()
+
+    def test_present_tracers_stay_members(self, fast_pipeline):
+        """Leaving out weight 0 drops nothing else."""
+        pipe, state, pos, vel, w = self._fit_absent(fast_pipeline, (-8.5, 6.0))
+        result = pipe.result(state, pos, vel, weights=w)
+        assert int(jnp.sum(result.indices >= 0)) == 80
+
+    def test_weight_zero_position_does_not_reach_the_fit(self, fast_pipeline):
+        """Where a tracer of weight 0 sits changes no trained parameter."""
+        near = self._fit_absent(fast_pipeline, (-8.5, 6.0))[1]
+        far = self._fit_absent(fast_pipeline, (900.0, -700.0))[1]
+        for a, b in zip(
+            jax.tree.leaves(eqx.filter(near.train.model, eqx.is_inexact_array)),
+            jax.tree.leaves(eqx.filter(far.train.model, eqx.is_inexact_array)),
+            strict=True,
+        ):
+            np.testing.assert_allclose(a, b, rtol=1e-5, atol=1e-6)
+
     def test_weights_reach_the_ordering(self, fast_pipeline):
         """Weights reach the ordering."""
         pos, vel = _arc_with_far_pair()
@@ -580,3 +626,126 @@ class TestExclude:
         q, p, mask = self._data()
         ens = pcf.bootstrap(self._pipe(), KEY, q, p, n_samples=2, exclude=mask)
         assert len(ens.members) == 2
+
+    def test_exclude_with_a_zero_weight(self):
+        """Exclude keeps a tracer in the ordering, weight 0 removes it everywhere.
+
+        Tracers 0 to 7 are excluded; 3 (also excluded) and 20 have weight 0.
+        """
+        q, p, mask = self._data()
+        w = jnp.ones(40).at[jnp.array([3, 20])].set(0.0)
+        # The threshold makes the encoder call every tracer a member.
+        trainer = pcf.nn.TrackTrainer(member_threshold=0.0)
+        pipe = self._pipe().replace(trainer=trainer)
+        state, _ = pipe.fit(KEY, q, p, weights=w, exclude=mask)
+        only_w, _ = pipe.fit(KEY, q, p, weights=w)
+        present = sorted(set(range(40)) - {3, 20})
+        for result in (
+            pipe.project(state, q, p, weights=w),
+            pipe.result(state, q, p, weights=w),
+        ):
+            idx = np.asarray(result.indices)
+            assert sorted(idx[idx >= 0].tolist()) == present
+        assert not _same_tree(only_w.train.model.decoder, state.train.model.decoder)
+
+
+# --- non-finite rows of weight 0 ----------------------------------------------------
+
+
+class TestAbsentRowsThroughThePipeline:
+    """A row of weight 0 may be NaN, and bootstrap treats it as deleted."""
+
+    PIPE = pcf.TrackPipeline(plan=pcf.Plan(encoder=2, decoder=2, joint=2))
+    GONE = np.arange(40) % 4 == 1
+
+    def _data(self, *, nan: bool):
+        ang = jnp.linspace(0.0, jnp.pi, 40)
+        q = {"x": 5.0 * jnp.cos(ang), "y": 5.0 * jnp.sin(ang)}
+        p = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
+        if nan:
+            q, p = jax.tree.map(lambda v: jnp.where(self.GONE, jnp.nan, v), (q, p))
+        return q, p, jnp.where(self.GONE, 0.0, 1.0)
+
+    def test_nan_rows_fit_like_finite_ones(self):
+        """The trained networks do not depend on what an absent row holds."""
+        states = []
+        for nan in (False, True):
+            q, p, w = self._data(nan=nan)
+            states.append(self.PIPE.fit(KEY, q, p, weights=w)[0])
+        assert _same_tree(states[0].train.model, states[1].train.model)
+
+    def test_run_accepts_nan_rows(self):
+        """`run` recognises the data it was started on, NaN rows included."""
+        q, p, w = self._data(nan=True)
+        state = self.PIPE.init(KEY, q, p, weights=w)
+        _, info = self.PIPE.run(state, q, p, weights=w)
+        assert bool(jnp.all(jnp.isfinite(info.train.loss)))
+
+    @pytest.mark.parametrize("membership", [None, pcf.nn.MixtureMembershipConfig()])
+    def test_result(self, membership):
+        """The result covers the present tracers, with a finite track range."""
+        q, p, w = self._data(nan=True)
+        trainer = pcf.nn.TrackTrainer(member_threshold=0.0, membership=membership)
+        pipe = self.PIPE.replace(trainer=trainer)
+        state, _ = pipe.fit(KEY, q, p, weights=w)
+        res: Any = pipe.result(state, q, p, weights=w)
+        idx = np.asarray(res.indices)
+        assert sorted(idx[idx >= 0].tolist()) == np.flatnonzero(~self.GONE).tolist()
+        assert bool(jnp.all(jnp.isfinite(jnp.stack(res.track_range))))
+        np.testing.assert_array_equal(jnp.isnan(res.gamma), self.GONE)
+        np.testing.assert_array_equal(res.positions["x"], q["x"])
+
+    def test_result_gradient_is_finite(self):
+        """A gradient through the present tracers' gamma is finite."""
+        q, p, w = self._data(nan=True)
+        state = self.PIPE.init(KEY, q, p, weights=w)
+        params = self.PIPE.params(state)
+        dyn, static = eqx.partition(params, eqx.is_inexact_array)
+
+        def f(dyn):
+            res: Any = self.PIPE.result(eqx.combine(dyn, static), q, p, weights=w)
+            return jnp.sum(jnp.where(w > 0, res.gamma, 0.0)) + res.track_range[1]
+
+        grads = jax.tree.leaves(jax.grad(f)(dyn))
+        assert all(bool(jnp.all(jnp.isfinite(g))) for g in grads)
+
+    def test_bootstrap_draws_only_present(self):
+        """A resample draws as many present tracers as there are, with their weights."""
+        q, p, w = self._data(nan=True)
+        w = jnp.where(w > 0, 6.0 + q["x"], 0.0)  # a weight says whose it is
+        seen = []
+
+        class Spy(pcf.TrackPipeline):
+            def fit(self, key, q, p, /, **kw):
+                jax.debug.callback(lambda *a: seen.append(a), q["x"], kw["weights"])
+                return super().fit(key, q, p, **kw)
+
+        ens = pcf.bootstrap(Spy(plan=self.PIPE.plan), KEY, q, p, n_samples=3, weights=w)
+        jax.effects_barrier()
+        assert len(ens.members) == 3
+        draws = [(x, wt) for x, wt in seen if not np.any(np.isnan(x))]
+        assert len(draws) == 3
+        for x, wt in draws:
+            on = wt > 0
+            assert on.sum() == (w > 0).sum()
+            np.testing.assert_allclose(wt[on], 6.0 + x[on], rtol=1e-6)
+
+    def test_bootstrap_with_start_idx(self):
+        """A `start_idx` on a present row is present in every resample."""
+        q, p, w = self._data(nan=True)
+        last = int(np.flatnonzero(w > 0)[-1])
+        assert last >= int((w > 0).sum())
+        pipe = self.PIPE.replace(
+            orderer=pcf.orderers.LocalFlowOrderer(start_idx=last, direction="both")
+        )
+        ens = pcf.bootstrap(pipe, KEY, q, p, n_samples=2, weights=w)
+        assert len(ens.members) == 2
+
+    def test_bootstrap_positive_weights_unchanged(self):
+        """Weights of 1 give the ensemble of no weights' resamples."""
+        q, p, _ = self._data(nan=False)
+        a = pcf.bootstrap(self.PIPE, KEY, q, p, n_samples=2, weights=jnp.ones(40))
+        b = pcf.bootstrap(self.PIPE, KEY, q, p, n_samples=2)
+        np.testing.assert_allclose(
+            a.members[0].gamma, b.members[0].gamma, rtol=1e-3, atol=1e-3
+        )

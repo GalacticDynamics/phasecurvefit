@@ -57,6 +57,7 @@ from .track_net import (
 from .trainer import EqxScanTrainer, PhaseConfig, eqx_step
 from phasecurvefit._src.checks import (
     check_weights,
+    drop_absent,
     value_error_if,
 )
 from phasecurvefit._src.custom_types import FLikeSz0, FSz0, FSzN
@@ -312,8 +313,9 @@ def posterior_membership(
     background_density : float | None
         $\rho_{\mathrm{bg}}$. If None, recomputed from the extent of ``ws``.
         **Pass the same value used at training time** if you are scoring a
-        different field from the one you trained on -- otherwise the posterior is
-        calibrated against the wrong background.
+        different field from the one you trained on, or trained on an ordering
+        with tracers of weight 0 (training leaves those out of the extent) --
+        otherwise the posterior is calibrated against the wrong background.
     position_errors : Array, shape (N, D) | None
         Position errors in the same normalised frame, as given to training
         (`StandardScalerNormalizer.transform_position_errors` makes them). Each
@@ -333,7 +335,8 @@ def posterior_membership(
         The flat velocity background density: its value on each axis, or their
         product, which is split evenly over the axes. If None, recomputed from
         the extent of the velocities in ``ws``; pass the training value for a
-        different field. Only used with ``velocity``.
+        different field, or if the ordering had tracers of weight 0. Only used
+        with ``velocity``.
     lambda_v : float
         The constant velocity weight of a decoder without a ``v_width``, as in
         training. Only used with ``velocity``.
@@ -881,18 +884,22 @@ def compute_decoder_loss(
     gamma_predict, member_prob = jax.vmap(model.encoder, (0, None))(ws, skey1)
     q_predict = jax.vmap(model.decoder, (0, None))(gamma_predict, skey2)
 
+    # A tracer of weight 0 (or a row of padding) is absent: it is neither a member
+    # nor a non-member, and the means below do not count it.
+    present = weights > 0
+    mask = mask & present
+    n_present = jnp.maximum(jnp.sum(present), 1)
+
     # Penalize mislabeling encoder members.
     is_member = member_prob > member_threshold
     # This drives member_prob to be > member_threshold for encoder members.
     false_negatives = mask & ~is_member
-    loss_falseneg = jnp.mean(jnp.where(false_negatives, 1 - member_prob, 0.0))
+    loss_falseneg = jnp.sum(jnp.where(false_negatives, 1 - member_prob, 0.0))
     # This drives member_prob to be < member_threshold for encoder non-members.
-    # A tracer of weight 0 is switched off (as everywhere), so it is no
-    # non-member either: that keeps out the size-bucket padding of `TrainData`.
-    false_positives = ~mask & is_member & (weights > 0)
-    loss_falsepos = jnp.mean(jnp.where(false_positives, member_prob, 0.0))
+    false_positives = ~mask & is_member & present
+    loss_falsepos = jnp.sum(jnp.where(false_positives, member_prob, 0.0))
     # Total mismembership loss
-    loss_mismember = loss_falseneg + loss_falsepos
+    loss_mismember = (loss_falseneg + loss_falsepos) / n_present
 
     # Modify the mask to avoid training on non-members. This actually can't add
     # members (that would be an 'or' operation) and we penalize false positives
@@ -979,16 +986,14 @@ def _pad_to_multiple(
     Why this exists
     ---------------
     `jaxmore.nn.AbstractScanNNTrainer.run` calls `shuffle_and_batch` with the
-    default ``pad_value=0``; it does not (yet) expose the parameter. For this
-    loss that is *not* a neutral choice: `compute_decoder_loss` penalises
-    ``~mask`` rows as membership false-positives, and padding rows are ``~mask``.
-    Padding with zeros would therefore plant fabricated "non-member" points at
-    the origin of the normalised phase space -- i.e. right where the track is --
-    and actively train the encoder to reject its own centre.
+    default ``pad_value=0``; it does not (yet) expose the parameter. The loss
+    divides by the position and velocity errors, so errors padded with zeros
+    would make it divide by zero.
 
     By padding here to an exact multiple of `batch_size`, `shuffle_and_batch`
-    finds nothing left to pad and `pad_value` is never consulted. The rows we add
-    carry the original ``pad_value=1`` and ``mask=False``, exactly as before.
+    finds nothing left to pad and its zeros are never used. The rows we add
+    carry ``pad_value`` and ``mask=False``. The caller gives them weight 0, so
+    the loss does not count them at all.
 
     Delete this once `run()` accepts `pad_value`.
 
@@ -1410,6 +1415,7 @@ def _joint_problem(
         weights = density_w
     else:
         w = check_weights(weights, all_ws.shape[0], all_ws.dtype)
+        mask = mask & (w > 0)  # a tracer of weight 0 is absent
         combined = density_w * w
         # Rescale *after* combining, to the masked mean the density weights
         # have alone: correlated weights must not shift the loss scale.
@@ -1448,7 +1454,7 @@ def _joint_problem(
     bare = eqx.tree_at(lambda m: m.normalizer, model, None)
     filter_spec = _joint_filter_spec(bare, membership, config.freeze_encoder)
 
-    # Preserve the original ``pad_value=1``; see `_pad_to_multiple`.
+    # Pad with 1, since the loss divides by the errors; see `_pad_to_multiple`.
     padded_mask, padded_data = _pad_to_multiple(
         mask,
         all_ws,
@@ -1458,6 +1464,9 @@ def _joint_problem(
         batch_size=config.batch_size,
         pad_value=1,
     )
+    # A row of padding is no tracer: weight 0.
+    ws_, w_, *rest = padded_data
+    padded_data = (ws_, w_.at[len(mask) :].set(0.0), *rest)
 
     trainer = PathAutoencoderTrainer(
         make_step=eqx.Partial(
@@ -1566,6 +1575,10 @@ def _decoder_targets(
     # gamma; at inference the encoder maps points into (approximately) that same
     # coordinate.
     gmin, gmax = encoder.gamma_range
+    if weights is not None:
+        # In the data's dtype, so float64 weights don't upcast float32 training.
+        weights = check_weights(weights, all_ws.shape[0], all_ws.dtype)
+        ordering_indices = drop_absent(ordering_indices, weights)
     visited = ordering_indices >= 0
     n_vis = jnp.sum(visited)
     n_obs = ordering_indices.shape[0]
@@ -1583,8 +1596,6 @@ def _decoder_targets(
         )
         gamma_seq = gmin + (gmax - gmin) * frac
     else:
-        # In the data's dtype, so float64 weights don't upcast float32 training.
-        weights = check_weights(weights, all_ws.shape[0], all_ws.dtype)
         w_seq = jnp.where(in_order, weights[sel], 0.0)
         gamma_seq = _cumulative_weight_gamma(w_seq, (gmin, gmax), n_vis)
     # Padding rows are sent out of range and dropped.

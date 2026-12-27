@@ -21,7 +21,7 @@ from jaxmore.nn import masked_mean
 from .order_net import _mean_one
 from .trainer import EqxScanTrainer, PhaseConfig, eqx_step
 from phasecurvefit._src._repr import ReprMixin
-from phasecurvefit._src.checks import check_weights
+from phasecurvefit._src.checks import check_weights, fill_absent
 from phasecurvefit._src.custom_types import FLikeSz0, FSz0, RSz0, RSzN
 
 if TYPE_CHECKING:
@@ -478,6 +478,11 @@ def train_track_net(
     """
     if config is None:
         config = TrackTrainingConfig()
+    if weights is not None:
+        # A tracer of weight 0 is absent, and its targets may be NaN.
+        weights = check_weights(weights, gamma.shape[0], qs_mean.dtype)
+        mask = mask & (weights > 0)
+        gamma, qs_mean, ps_mean = fill_absent((gamma, qs_mean, ps_mean), weights)
     trainer, data = _track_problem(
         model, gamma, qs_mean, mask, config, weights=weights, ps_mean=ps_mean
     )

@@ -44,6 +44,10 @@ class ChainOrderer(AbstractOrderer):
     samples for its bandwidth, 10 000 for its backbone) therefore draws a
     different subsample as a stage than it does standalone.
 
+    Every stage gets the same ``weights``, so a tracer of weight 0 is absent
+    from all of them. ``position_errors`` and ``velocity_errors`` are
+    validated and carried on the result; no stage uses them.
+
     Examples
     --------
     >>> import jax.numpy as jnp

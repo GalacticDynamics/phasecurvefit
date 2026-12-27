@@ -9,6 +9,7 @@ import operator
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+from jaxknn import far_rows
 from jaxtyping import Array, Float, Int, PRNGKeyArray
 
 from jaxmore import bounded_while_loop
@@ -18,6 +19,7 @@ from .base import (
     OrderInfo,
     check_fitted_size,
     chord_along_ordering,
+    order_by_chord,
     ustrip_scalar,
 )
 from .result import Polyline
@@ -42,6 +44,8 @@ from phasecurvefit._src.checks import (
     check_matching_keys,
     check_metric_scale,
     check_nan_policy,
+    drop_absent,
+    value_error_if,
 )
 from phasecurvefit._src.neighbors import BucketKDTree, _as_float
 from phasecurvefit._src.phasespace import safe_norm
@@ -49,7 +53,10 @@ from phasecurvefit._src.query_config import WalkConfig
 
 
 def _resolve_start_idx(
-    start_idx: int | None, prior: AbstractResult | None, /
+    start_idx: int | None,
+    prior: AbstractResult | None,
+    weights: Float[Array, " N"] | None,
+    /,
 ) -> int | Int[Array, ""]:
     """Pick where the walk starts, taking it from ``prior`` when unset.
 
@@ -59,12 +66,14 @@ def _resolve_start_idx(
     which is what the walk needs and what the caller would otherwise have to
     work out by hand.
 
-    Falls back to ``0`` with no prior stage, matching the old default.
+    Falls back to the first tracer with a positive weight (``0`` without
+    weights) when there is no prior stage, or it visited no present tracer.
     """
     if start_idx is not None:
         return start_idx
+    fallback = 0 if weights is None else jnp.argmax(weights > 0)
     if prior is None:
-        return 0
+        return fallback
     indices = jnp.asarray(prior.indices)
     visited = indices >= 0
     # Reductions rather than `indices[visited]`: the mask would materialize a
@@ -76,7 +85,7 @@ def _resolve_start_idx(
     # Left as a JAX scalar rather than `int(...)`: under `jit` the prior stage's
     # indices are traced, and concretizing here would make a chain unjittable.
     # The walk accepts a traced start index.
-    return jnp.where(jnp.any(visited), first, 0)
+    return jnp.where(jnp.any(visited), first, fallback)
 
 
 class LocalFlowOrderer(AbstractOrderer):
@@ -107,7 +116,8 @@ class LocalFlowOrderer(AbstractOrderer):
     start_idx
         Index of the starting observation. ``None`` (the default) takes the
         start from ``prior`` when the walk is chained after another orderer, and
-        falls back to ``0`` when it is not.
+        uses the first tracer with a positive weight (``0`` without weights)
+        when it is not.
 
         The walk has to be told where a curve *ends*, and picking that index by
         hand means knowing the answer in advance. An
@@ -155,6 +165,22 @@ class LocalFlowOrderer(AbstractOrderer):
         A zero velocity is data (a stationary tracer), not missing: under the
         default metric that step is plain nearest-neighbour. An infinite one
         is neither, so it raises under either policy.
+
+    Notes
+    -----
+    ``weights``: the walk never steps onto a tracer with weight 0, so it ends
+    as a ``-1`` slot, and its velocity is not checked. A positive weight does
+    not change which tracer is nearest, so any positive weights give the same
+    walk as none. With ``start_idx=None`` and no prior stage the walk starts on
+    the first tracer with a positive weight. Starting on a zero-weight tracer
+    raises :class:`ValueError`; under ``jit`` or ``vmap`` the check runs on
+    the device and fails with a JAX runtime error carrying the same message.
+    Weights given only to ``step`` or ``run`` leave out tracers the walk has not
+    reached yet; weight 0 on one it has already visited raises in the same way.
+    ``project`` on ``params(state)`` leaves zero-weight tracers unvisited too.
+
+    ``position_errors`` and ``velocity_errors`` are validated and carried on
+    the result; the walk does not use them.
 
     """
 
@@ -213,12 +239,20 @@ class LocalFlowOrderer(AbstractOrderer):
         q: dict[str, Array],
         p: dict[str, Array],
         prior: AbstractResult | None,
-        weights: Float[Array, " N"] | None,  # noqa: ARG002
+        weights: Float[Array, " N"] | None,
         /,
     ) -> "LocalFlowState":
         """Start the walk (each half, for ``"both"``) at its start index."""
-        start = _resolve_start_idx(self.start_idx, prior)
+        start = _resolve_start_idx(self.start_idx, prior, weights)
         halves = tuple(walk_start(q, start) for _ in self._backward)
+        if weights is not None:  # after walk_start has checked the bounds
+            halves = value_error_if(
+                halves,
+                weights[halves[0].start] <= 0,
+                "The walk cannot start on a tracer with weight 0, which is "
+                "absent; pick a start_idx with a positive weight.",
+            )
+        halves = _absent_visited(halves, weights)
         return LocalFlowState(halves=halves, backbone=self._backbone(halves, q, p))
 
     def _checked(self, p: dict[str, Array], /) -> dict[str, Array]:
@@ -231,16 +265,17 @@ class LocalFlowOrderer(AbstractOrderer):
         state: "LocalFlowState",
         q: dict[str, Array],
         p: dict[str, Array],
-        weights: Float[Array, " N"] | None,  # noqa: ARG002
+        weights: Float[Array, " N"] | None,
         /,
     ) -> tuple["LocalFlowState", OrderInfo]:
         """Move each half to one more tracer, unless it has stopped."""
-        halves = _require_halves(state, q)
+        halves = _require_halves(state, q, weights)
         p = self._checked(p)
         n = int(next(iter(q.values())).shape[0])
-        query_state = self.config.strategy.init(q, metadata=StateMetadata())
+        q_walk = _absent_far(q, weights)
+        query_state = self.config.strategy.init(q_walk, metadata=StateMetadata())
         halves = tuple(
-            walk_step(h, q, p, query_state, self._options(n, b))
+            walk_step(h, q_walk, p, query_state, self._options(n, b))
             for h, b in zip(halves, self._backward, strict=True)
         )
         new = LocalFlowState(halves=halves, backbone=self._backbone(halves, q, p))
@@ -252,25 +287,28 @@ class LocalFlowOrderer(AbstractOrderer):
         q: dict[str, Array],
         p: dict[str, Array],
         num_steps: int,
-        weights: Float[Array, " N"] | None,  # noqa: ARG002
+        weights: Float[Array, " N"] | None,
         /,
     ) -> tuple["LocalFlowState", OrderInfo]:
         """Take ``num_steps`` steps in a bounded while loop.
 
         Equal to ``num_steps`` calls of ``step``: a stopped half stays put.
         """
-        halves = _require_halves(state, q)
+        halves = _require_halves(state, q, weights)
         p = self._checked(p)  # validated even for 0 steps, as for any other count
         if num_steps == 0:
             return state, OrderInfo(step=jnp.zeros((0,), jnp.int32))
         n = int(next(iter(q.values())).shape[0])
-        query_state = self.config.strategy.init(q, metadata=StateMetadata())
+        q_walk = _absent_far(q, weights)
+        query_state = self.config.strategy.init(q_walk, metadata=StateMetadata())
         out, counts = [], []
         for h, b in zip(halves, self._backward, strict=True):
             opts = self._options(n, b)
             end = bounded_while_loop(
                 functools.partial(_continues, opts=opts),
-                functools.partial(_body, q=q, p=p, query_state=query_state, opts=opts),
+                functools.partial(
+                    _body, q=q_walk, p=p, query_state=query_state, opts=opts
+                ),
                 h,
                 max_steps=num_steps,
                 # A run may stop short of the walk's end: the next run
@@ -318,15 +356,16 @@ class LocalFlowOrderer(AbstractOrderer):
         q: dict[str, Array],
         p: dict[str, Array],
         prior: AbstractResult | None,  # noqa: ARG002
-        weights: Float[Array, " N"] | None,  # noqa: ARG002
+        weights: Float[Array, " N"] | None,
         /,
     ) -> WalkLocalFlowResult:
         """Order the walk's own tracers, or other tracers along its path.
 
-        With the State: the tracers in walk order, with the arc length along
-        the path through them as ``chord``. With ``params(state)``: every
-        tracer, ordered by the arc length along that path at its nearest
-        vertex.
+        With the State: the tracers in walk order, without those of weight 0,
+        with the arc length along the path through them as ``chord``. With
+        ``params(state)``: every tracer, ordered by the arc length along that
+        path at its nearest vertex, except those with weight 0, which stay
+        unvisited.
         """
         check_matching_keys(backbone=state.backbone.vertices, positions=q)
         if state.halves is not None:
@@ -334,8 +373,11 @@ class LocalFlowOrderer(AbstractOrderer):
                 state.halves[0].path, int(next(iter(q.values())).shape[0])
             )
             result = self._combined(state.halves, q, p)
+            # Weights given only here: leave out tracers the walk has visited.
+            idx = drop_absent(result.indices, weights)
+            idx = idx[jnp.argsort(idx < 0, stable=True)]  # visited ones first
             return dataclasses.replace(
-                result, chord=chord_along_ordering(q, result.indices)
+                result, indices=idx, chord=chord_along_ordering(q, idx)
             )
         comps = sorted(q)
         # Integer tracers (pixel indices) are promoted: the float backbone must
@@ -351,11 +393,11 @@ class LocalFlowOrderer(AbstractOrderer):
         near = BucketKDTree().knn(
             jax.lax.stop_gradient(bb), 1, queries=jax.lax.stop_gradient(pts)
         )[0][:, 0]
-        chord = s_bb[near]
+        indices, chord = order_by_chord(s_bb[near], weights)
         return WalkLocalFlowResult(
             positions=q,
             velocities=p,
-            indices=jnp.argsort(chord, stable=True).astype(jnp.int32),
+            indices=indices,
             gamma_range={"forward": (0.0, 1.0), "backward": (-1.0, 0.0)}.get(
                 self.direction, (-1.0, 1.0)
             ),
@@ -409,8 +451,42 @@ def _body(
     return _walk_body(half, q, p, query_state, opts)
 
 
+def _absent_far(
+    q: dict[str, Array], weights: Float[Array, " N"] | None, /
+) -> dict[str, Array]:
+    """Move the zero-weight tracers farther away than any present one.
+
+    A query strategy that searches for the ``k`` nearest tracers (``KDTree``)
+    then finds present ones, and absent ones only once those have run out.
+    `_absent_visited` keeps the walk off them either way. ``q`` is finite there:
+    the base class has filled the absent rows.
+    """
+    if weights is None:
+        return q
+    comps = sorted(q)
+    pts = jax.lax.stop_gradient(_as_float(jnp.stack([q[c] for c in comps], 1)))
+    far = far_rows(pts, pts.shape[0])
+    return {c: jnp.where(weights > 0, q[c], far[:, i]) for i, c in enumerate(comps)}
+
+
+def _absent_visited(
+    halves: tuple[WalkHalf, ...], weights: Float[Array, " N"] | None, /
+) -> tuple[WalkHalf, ...]:
+    """Take the zero-weight tracers out of each half's unvisited set.
+
+    The walk only steps onto an unvisited tracer, so an absent one is never
+    chosen and never enters the path: it ends as a ``-1`` slot. A positive
+    weight changes nothing.
+    """
+    if weights is None:
+        return halves
+    return tuple(
+        dataclasses.replace(h, unvisited=h.unvisited & (weights > 0)) for h in halves
+    )
+
+
 def _require_halves(
-    state: LocalFlowState, q: dict[str, Array], /
+    state: LocalFlowState, q: dict[str, Array], weights: Float[Array, " N"] | None, /
 ) -> tuple[WalkHalf, ...]:
     if state.halves is None:
         msg = (
@@ -419,4 +495,15 @@ def _require_halves(
         )
         raise ValueError(msg)
     check_fitted_size(state.halves[0].path, int(next(iter(q.values())).shape[0]))
-    return state.halves
+    if weights is None:
+        return state.halves
+    # An absent row's position has been replaced, so the walk cannot go on from
+    # it, and its place on the path is lost.
+    paths = jnp.stack([h.path for h in state.halves])
+    halves = value_error_if(
+        state.halves,
+        jnp.any(drop_absent(paths, weights) != paths),
+        "The walk has already visited a tracer that now has weight 0. Give the "
+        "weights to init too, so that the walk leaves it out from the start.",
+    )
+    return _absent_visited(halves, weights)

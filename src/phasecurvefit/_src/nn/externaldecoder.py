@@ -15,7 +15,7 @@ from jaxtyping import Array, Bool, Float, PRNGKeyArray
 from .normalize import AbstractNormalizer
 from .order_net import OrderingNet
 from phasecurvefit._src._repr import ReprMixin
-from phasecurvefit._src.checks import check_weights
+from phasecurvefit._src.checks import check_weights, fill_absent
 from phasecurvefit._src.custom_types import FSz0, RSz0
 
 if TYPE_CHECKING:
@@ -275,8 +275,9 @@ class RunningMeanDecoder(AbstractExternalDecoder):
             closest in $\gamma$.
         weights : Array, shape (N,), optional
             Per-sample weights, e.g. the density at each pixel of a density
-            field. The running mean becomes a weighted mean. ``None`` (default)
-            weighs every member equally.
+            field. The running mean becomes a weighted mean, and a sample of
+            weight 0 is never a member, so its position and velocity may be
+            NaN. ``None`` (default) weighs every member equally.
 
         Returns
         -------
@@ -348,6 +349,11 @@ class RunningMeanDecoder(AbstractExternalDecoder):
         (3, 2)
 
         """
+        if weights is not None:
+            n = jax.tree.leaves(positions)[0].shape[0]
+            weights = check_weights(weights, n)
+            positions, velocities = fill_absent((positions, velocities), weights)
+
         # Preprocess the data
         # positions and velocities come in the same form; mypy narrows only one.
         if isinstance(positions, Mapping):
@@ -361,6 +367,8 @@ class RunningMeanDecoder(AbstractExternalDecoder):
         ws_norm = jnp.concat([qs_norm, ps_norm], axis=1)
         gamma, prob = jax.vmap(encoder, in_axes=(0, None))(ws_norm, key)
         is_member = prob >= member_threshold
+        if weights is not None:
+            is_member = is_member & (weights > 0)
 
         # Create the decoder module
         return cls(
@@ -368,11 +376,7 @@ class RunningMeanDecoder(AbstractExternalDecoder):
             positions_train=qs_norm,
             velocities_train=ps_norm,
             member_train=is_member,
-            weights_train=(
-                None
-                if weights is None
-                else check_weights(weights, gamma.shape[0], qs_norm.dtype)
-            ),
+            weights_train=None if weights is None else weights.astype(qs_norm.dtype),
             window_size=window_size,
             empty_window=empty_window,
         )

@@ -93,14 +93,29 @@ print(result.weights)  # [1. 2. 1.]
 two copies of that sample:
 
 - The self-organizing map fits the weighted density. The MST and the local-flow
-  walk order by geometry alone and pass the weights through unchanged.
+  walk order by geometry alone, so any positive weights give the same order. In both,
+  any positive weight counts fully, so if your weights are membership probabilities,
+  apply a cutoff first and set the weights below it to 0.
 - The autoencoder weights its ordering targets and its fit to the track, including
   the mixture likelihood when membership is on. A weight doesn't decide membership:
   a low-weight sample counts less in the track and is still a member.
-- A sample with weight 0 is still ordered, but it doesn't count in the
-  self-organizing map or the track fit.
+- A sample with weight 0 is absent. No orderer visits it, so it comes out as `-1`
+  in `indices`, it doesn't count in the track fit, and it is never a member of the
+  fitted track. Its row stays in the arrays, so their shapes don't change, and its
+  position and velocity may be NaN. To place weight-0 samples along a fitted track,
+  project them with `params(state)` and no weights.
+- If many samples are exactly the same distance apart, as on a pixel grid, a walk with
+  `KDTree(k)` can give a slightly different order with weight 0 than if you delete
+  those samples. The `k` it keeps among equal distances depends on which rows are
+  there. A larger `k` or the default `BruteForce` strategy avoids this.
 
 Weights must be finite and non-negative, with at least one positive.
+
+To keep a sample in the ordering but out of the track fit, pass `exclude` to
+{meth}`TrackPipeline.fit <phasecurvefit.TrackPipeline.fit>` instead: a boolean array,
+`True` for each sample to leave out. Use it for the progenitor, which has a place along the stream but sits
+off its smooth track. Use weight 0 for a sample that should not be there at all, such
+as a masked pixel or a star you have rejected.
 
 ## Check the shapes
 
