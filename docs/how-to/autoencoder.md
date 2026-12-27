@@ -253,7 +253,8 @@ everywhere. `TrackTrainer.init` warns when a decoder has a coupling and both wei
 are left at 1. To fit the velocity width instead of choosing it, give the decoder a
 `VelocityWidthNet`:
 
-```python
+```{code-cell} python
+kq, kv, kw = jax.random.split(jax.random.key(0), 3)
 decoder = pcf.nn.PhaseSpaceTrackNet(
     q=pcf.nn.TrackNet(out_size=2, key=kq),
     v=pcf.nn.TrackNet(out_size=2, key=kv),
