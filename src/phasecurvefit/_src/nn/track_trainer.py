@@ -9,7 +9,9 @@ equal and share compiled code. Training goes in four calls:
 - `TrackTrainer.prepare` turns the data into `TrainData`, padded to a size
   bucket and masked, so fits of similar size share compiled code;
 - `TrackTrainer.run` (or `TrackTrainer.step`, one epoch) trains;
-- `TrackTrainer.result` and `TrackTrainer.encode` read the trained model.
+- `TrackTrainer.result` and `TrackTrainer.encode` read the trained model, from
+  the state or from `TrackTrainer.params`, its part that applies to any data;
+- `TrackTrainer.restart` starts a phase again from where the one before it ended.
 
 The data is an argument of every call and is never stored in the state.
 """
@@ -20,8 +22,10 @@ __all__: tuple[str, ...] = (
     "TrackTrainer",
     "TrainData",
     "TrainInfo",
+    "TrainParams",
 )
 
+import dataclasses
 import operator
 from collections.abc import Callable, Mapping
 from typing import Any, Literal
@@ -34,15 +38,25 @@ import optax
 from jaxknn import bucket
 from jaxtyping import Array, Bool, Float, Int, PRNGKeyArray
 
-from .autoencoder import PathAutoencoder
+from .autoencoder import PathAutoencoder, _with_final_sigma_max
 from .membership import MixtureMembershipConfig
 from .normalize import AbstractNormalizer, StandardScalerNormalizer
 from .order_net import _chord_values
 from .phase_space_track_net import AbstractPhaseSpaceTrackNet
 from .plan import Plan
-from .result import AutoencoderResult, _encode_to_result
+from .result import TrackResult, _encode_to_result
 from .track_net import AbstractTrackNet
-from .train_state import _PHASES, Phase, TrainState, _as_key, _init_state, _run_phase
+from .train_state import (
+    _PHASES,
+    Phase,
+    TrainState,
+    _as_key,
+    _fresh_joint_opt,
+    _init_state,
+    _is_concrete,
+    _run_phase,
+    _where_tree,
+)
 from .trainer import default_optimizer
 from phasecurvefit._src.checks import (
     check_position_errors,
@@ -97,6 +111,27 @@ class TrainInfo(eqx.Module):
 
     loss: Float[Array, " E"]
     phase: Int[Array, " E"]
+
+
+class TrainParams(eqx.Module):
+    """The part of a `TrainState` that applies to any data; from `TrackTrainer.params`.
+
+    Its size does not depend on the number of tracers, so it is what to save,
+    to project other data with (`TrackTrainer.encode`, `TrackTrainer.result`),
+    or to start another fit from (``from_params`` of `TrackTrainer.init`).
+
+    Attributes
+    ----------
+    model
+        The trained autoencoder, with its normalizer.
+    log_bg_density
+        Log of the background density of the mixture membership (0 without
+        membership), as fixed from the training data.
+
+    """
+
+    model: PathAutoencoder
+    log_bg_density: Float[Array, ""]
 
 
 class Projection(eqx.Module):
@@ -247,7 +282,8 @@ class TrackTrainer(eqx.Module):
         decoder: AbstractTrackNet
         | Callable[[PRNGKeyArray], AbstractTrackNet]
         | None = None,
-        normalizer: Literal["auto"] | AbstractNormalizer = "auto",
+        normalizer: Literal["auto", "refit"] | AbstractNormalizer = "auto",
+        from_params: TrainParams | None = None,
     ) -> TrainState:
         r"""Build the autoencoder and return a `TrainState` at epoch 0.
 
@@ -274,7 +310,14 @@ class TrackTrainer(eqx.Module):
             returns the module, so each key gets fresh weights.
         normalizer
             ``"auto"`` (the default) fits a `StandardScalerNormalizer` to
-            ``q`` and ``p``; or a normalizer to use as it is.
+            ``q`` and ``p``, or keeps the one of ``from_params``. ``"refit"``
+            fits a new one even with ``from_params``. Or a normalizer to use as
+            it is.
+        from_params
+            `TrainParams` of an earlier fit to start from: its networks and
+            their weights (``decoder`` is then ignored), with fresh optimizer
+            states and every phase at epoch 0. Use it to fit another stream of
+            the same kind in fewer epochs.
 
         Returns
         -------
@@ -284,11 +327,22 @@ class TrackTrainer(eqx.Module):
         key_model, key_train = jr.split(_as_key(key))
         if isinstance(normalizer, AbstractNormalizer):
             norm = normalizer
-        elif normalizer == "auto":
+        elif normalizer == "auto" and from_params is not None:
+            norm = from_params.model.normalizer
+        elif normalizer in ("auto", "refit"):
             norm = StandardScalerNormalizer(q, p)
         else:
-            msg = f"normalizer must be 'auto' or a normalizer, got {normalizer!r}."  # type: ignore[unreachable]  # runtime check of a Literal
+            msg = (
+                "normalizer must be 'auto', 'refit' or a normalizer, "
+                f"got {normalizer!r}."
+            )
             raise ValueError(msg)
+        if from_params is not None:
+            model = eqx.tree_at(lambda m: m.normalizer, from_params.model, norm)
+            qs, ps = norm.transform(q, p)
+            return _init_state(
+                model, jnp.concat([qs, ps], axis=1), self, plan, key_train
+            )
         if decoder is not None and not isinstance(decoder, AbstractTrackNet):
             if not callable(decoder):
                 msg = (  # type: ignore[unreachable]  # runtime check of the annotation
@@ -490,8 +544,143 @@ class TrackTrainer(eqx.Module):
 
     # ---------------------------------------------------------------
 
+    def params(self, state: TrainState, /) -> TrainParams:
+        """Return the part of ``state`` that applies to any data."""
+        return TrainParams(model=state.model, log_bg_density=state.log_bg_density)
+
+    def restart(
+        self,
+        state: TrainState,
+        key: PRNGKeyArray,
+        /,
+        *,
+        at: Phase,
+        plan: Plan | None = None,
+    ) -> TrainState:
+        """Start phase ``at``, and every phase after it, again.
+
+        The network starts from where the phase before ``at`` ended, as stored
+        in ``state.phase_ends``. A restart at ``"encoder"`` draws a new encoder
+        from ``key``, and the decoder keeps its initial weights. The restarted
+        phases get fresh optimizer states and counters, ``key`` replaces the
+        state's key, and ``plan`` (``None``: the state's own) sets the
+        schedules of ``at`` and the phases after it. The phases before ``at``
+        keep their counters and their counts from the state's plan, whatever
+        ``plan`` says of them, since they are not trained again.
+
+        Use it to change a setting of a later phase without training the
+        earlier ones again, or to train a phase for longer with the schedule
+        stretched to match. It traces under ``jit``.
+
+        Examples
+        --------
+        >>> import jax
+        >>> import jax.numpy as jnp
+        >>> import phasecurvefit as pcf
+
+        >>> ang = jnp.linspace(0.0, jnp.pi, 40)
+        >>> pos = {"x": 5.0 * jnp.cos(ang), "y": 5.0 * jnp.sin(ang)}
+        >>> vel = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
+        >>> ordering = pcf.order(pos, vel)
+        >>> trainer = pcf.nn.TrackTrainer()
+        >>> plan = pcf.nn.Plan(encoder=2, decoder=2, joint=2)
+        >>> state = trainer.init(jax.random.key(0), pos, vel, ordering, plan=plan)
+        >>> state, _ = trainer.run(state, trainer.prepare(pos, vel, ordering))
+        >>> longer = plan.replace(joint=4)
+        >>> state = trainer.restart(state, jax.random.key(1), at="joint", plan=longer)
+        >>> state.done.tolist(), state.planned.tolist()
+        ([2, 2, 0], [2, 2, 4])
+
+        """
+        if at not in _PHASES:
+            msg = f"at must be one of {_PHASES}, got {at!r}."
+            raise ValueError(msg)
+        if (self.membership is not None) != state.membership:
+            msg = (
+                "the trainer's membership differs from the one the state was "
+                "initialised with: restart with the same trainer."
+            )
+            raise ValueError(msg)
+        i = _PHASES.index(at)
+        # A phase's end is stored only once it reaches its plan, so the phases
+        # before ``at`` must have.
+        unfinished = jnp.any(
+            jnp.asarray(state.done)[:i] < jnp.asarray(state.planned)[:i]
+        )
+        msg = (
+            f"restart at {at!r} starts from where the phases before it ended, "
+            "but one of them has not finished its plan."
+        )
+        if _is_concrete(unfinished):
+            if bool(unfinished):
+                raise ValueError(msg)
+        else:
+            state = eqx.error_if(state, unfinished, msg)
+        plan = state.plan if plan is None else plan
+        # The phases before ``at`` are done and are not trained again.
+        plan = dataclasses.replace(
+            plan, **{name: getattr(state.plan, name) for name in _PHASES[:i]}
+        )
+        key_model, key_train = jr.split(_as_key(key))
+        after_encoder, after_decoder = state.phase_ends
+        if i == 0:
+            fresh = PathAutoencoder.make(
+                after_encoder.normalizer,
+                gamma_range=after_encoder.gamma_range,
+                decoder=after_encoder.decoder,
+                key=key_model,
+            )
+            model = eqx.tree_at(lambda m: m.encoder, after_encoder, fresh.encoder)
+        else:
+            # A plan of 0 decoder epochs never stores the decoder's end: the
+            # joint phase then starts from the encoder's.
+            model = (
+                after_encoder
+                if i == 1
+                else _where_tree(state.done[1] > 0, after_decoder, after_encoder)
+            )
+        if self.membership is not None:
+            model = _with_final_sigma_max(model, self.membership, 0, plan.joint)
+        fresh_opt = (
+            self.optimizer.init(eqx.filter(model.encoder, eqx.is_array)),
+            self.optimizer.init(eqx.filter(model.decoder, eqx.is_array)),
+            _fresh_joint_opt(model, self),
+        )
+        return eqx.tree_at(
+            lambda s: (
+                s.model,
+                s.opt,
+                s.done,
+                s.planned,
+                s.phase_ends,
+                s.key_data,
+                s.carry_key_data,
+            ),
+            dataclasses.replace(state, plan=plan),
+            (
+                model,
+                tuple(
+                    f if j >= i else o
+                    for j, (f, o) in enumerate(zip(fresh_opt, state.opt, strict=True))
+                ),
+                jnp.asarray(state.done).at[i:].set(0),
+                jnp.asarray(plan.counts, dtype=jnp.int32),
+                (model, model)
+                if i == 0
+                else (after_encoder, model)
+                if i == 1
+                else state.phase_ends,
+                jr.key_data(key_train),
+                jr.key_data(jr.split(jr.fold_in(key_train, 21), 3)),
+            ),
+        )
+
     def encode(
-        self, state: TrainState, q: VectorComponents, p: VectorComponents, /
+        self,
+        state: TrainState | TrainParams,
+        q: VectorComponents,
+        p: VectorComponents,
+        /,
     ) -> Projection:
         r"""Return the encoder's $\gamma$ and membership of every tracer."""
         gamma, prob = state.model.encode(q, p)
@@ -499,16 +688,16 @@ class TrackTrainer(eqx.Module):
 
     def result(
         self,
-        state: TrainState,
+        state: TrainState | TrainParams,
         q: VectorComponents,
         p: VectorComponents,
-        ordering: OrderingResult,
+        ordering: OrderingResult | None,
         /,
         *,
         weights: Float[Array, " N"] | None = None,
         track_ends: Literal["half_max", "mask"] = "half_max",
-    ) -> AutoencoderResult:
-        """Return the trained fit to ``q`` and ``p`` as an `AutoencoderResult`.
+    ) -> TrackResult:
+        """Return the trained fit to ``q`` and ``p`` as a `TrackResult`.
 
         Its ``indices`` hold the members by increasing gamma, padded with ``-1``
         to one entry per tracer. It traces under ``jit``.
@@ -516,12 +705,12 @@ class TrackTrainer(eqx.Module):
         Parameters
         ----------
         state
-            A trained state.
+            A trained state, or its `params`.
         q, p
             The tracers to encode, usually the training data.
         ordering
-            The ordering trained on; supplies the weights when ``weights`` is
-            ``None``.
+            The ordering trained on, which supplies the weights when ``weights``
+            is ``None``; or ``None``.
         weights
             Per-tracer weights for finding the ends of the track.
         track_ends
@@ -540,6 +729,10 @@ class TrackTrainer(eqx.Module):
             p,
             prob_threshold=self.member_threshold,
             gamma_range=model.gamma_range,
-            weights=ordering.weights if weights is None else weights,
+            weights=(
+                ordering.weights
+                if weights is None and ordering is not None
+                else weights
+            ),
             track_ends=track_ends,
         )

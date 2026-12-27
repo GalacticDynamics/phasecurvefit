@@ -68,14 +68,15 @@ covered when the offset 0 lay inside the central 68% or 95% of the members.
 
 | method | 68% coverage | 95% coverage | 68% half-width | cost per member |
 |---|---|---|---|---|
-| {func}`~phasecurvefit.bootstrap_track` | 0.56 | 0.84 | 0.027 | 8.6 s |
+| bootstrap (v0.4 `bootstrap_track`) | 0.56 | 0.84 | 0.027 | 8.6 s |
 | seed ensemble | 0.36 | 0.56 | 0.015 | 8.8 s |
 | last-layer Laplace | 0.38 | 0.66 | 0.018 | 1.9 s on top of one fit |
 
-The bootstrap row is {func}`~phasecurvefit.bootstrap_track` as it shipped in v0.4. The other two
-rows were measured on an earlier version of the pipeline, before
-{func}`~phasecurvefit.fit_track` used a {class}`~phasecurvefit.som.SOMMixture` by
-default. On that version a bootstrap built from weights instead of rows covered 0.59
+The bootstrap row is `bootstrap_track` as it shipped in v0.4. In v0.5
+{func}`~phasecurvefit.bootstrap` replaces it, and applies each member to all the data
+instead of to its own resample, so the numbers may shift a little. The other two
+rows were measured on an earlier version of the pipeline, before the fit used a
+{class}`~phasecurvefit.som.SOMMixture` by default. On that version a bootstrap built from weights instead of rows covered 0.59
 and 0.85, so the comparison between methods holds.
 
 The error of a single fit was 0.038 rms. The tube about the reference fit that
@@ -150,7 +151,7 @@ velocity and does not use velocity errors, so they need a phase-space decoder.
 ## Why repeated samples are passed as rows
 
 A bootstrap resample can be written as integer weights.
-{func}`~phasecurvefit.bootstrap_track` passes repeated samples as repeated rows
+{func}`~phasecurvefit.bootstrap` passes repeated samples as repeated rows
 instead, so `weights` keep their own meaning, such as the density at each pixel, and a
 resampled sample keeps its weight.
 

@@ -12,10 +12,11 @@ This guide shows how to give every sample a value of $\gamma$, including samples
 orderer left out, and fit a smooth mean track through them.
 [](../explanation/autoencoder.md) explains how the network is trained.
 
-## In one call
+## With a pipeline
 
-{func}`~phasecurvefit.fit_track` runs the default pipeline, builds an autoencoder,
-and trains it:
+A {class}`~phasecurvefit.TrackPipeline` orders the samples, builds an autoencoder,
+and trains it. `fit` runs the whole fit and returns its state and a record of the
+losses, and `result` reads the fitted track from the state:
 
 ```{code-cell} python
 import jax
@@ -26,31 +27,47 @@ import phasecurvefit as pcf
 pos = {"x": jnp.linspace(0, 5, 50), "y": jnp.sin(jnp.linspace(0, jnp.pi, 50))}
 vel = {"x": jnp.ones(50), "y": jnp.cos(jnp.linspace(0, jnp.pi, 50))}
 
-ordering, result, losses = pcf.fit_track(pos, vel, key=jax.random.key(0))
+pipe = pcf.TrackPipeline()
+state, info = pipe.fit(jax.random.key(0), pos, vel)
+ordering = pipe.project(state, pos, vel)
+result = pipe.result(state, pos, vel)
+losses = info.train.loss
 ```
 
-`ordering` is the default pipeline's result, `result` the trained
-{class}`~phasecurvefit.nn.AutoencoderResult`, and `losses` the training loss per
-epoch.
+`ordering` is the orderer's result, `result` the trained
+{class}`~phasecurvefit.TrackResult`, and `losses` the training loss per
+epoch. The state remembers how far each stage has run, so
+`pipe.run(state, pos, vel, num_epochs={"joint": 100})` trains the joint phase for
+100 more epochs. Pass the same data to every call on a state: `run` raises a
+`ValueError` on other data.
 
-By default `fit_track` leaves out of the ordering the samples its outlier mixture
+By default the pipeline leaves out of the ordering the samples its outlier mixture
 calls background, so the track does not bend out to interlopers at its ends
 ([](../explanation/autoencoder.md) explains how). Left-out samples have `-1` in
 `ordering.indices`. The fitted `result.indices` lists the members (probability at or
 above the threshold) in order of $\gamma$, padded with `-1` to one entry per sample.
-Pass `outlier_mixture=None` to keep every sample in the ordering:
+To keep every sample in the ordering, pass the same orderer without the mixture,
+which is what `pcf.order(pos, vel)` runs:
 
 ```{code-cell} python
-ordering, result, losses = pcf.fit_track(
-    pos, vel, key=jax.random.key(0), outlier_mixture=None
+mst = pcf.orderers.MSTOrderer(
+    jump_cap=float("inf"),
+    velocity_factor=30.0,
+    orient_by_velocity=True,
+    on_disconnected="connect",
+    nan_policy="omit",
 )
+som = pcf.orderers.SOMOrderer(n_prototypes=15, nan_policy="omit")
+pipe = pcf.TrackPipeline(orderer=mst | som)
+state, info = pipe.fit(jax.random.key(0), pos, vel)
+result = pipe.result(state, pos, vel)
 ```
 
 ## Step by step
 
-Build the pieces yourself to use a different orderer or another decoder. A
+Build the pieces yourself to train on an ordering you already have. A
 {class}`~phasecurvefit.nn.TrackTrainer` holds the loss weights, and a
-{class}`~phasecurvefit.nn.Plan` holds the number of epochs of each phase. The trainer
+{class}`~phasecurvefit.Plan` holds the number of epochs of each phase. The trainer
 accepts any orderer's result. `init` builds the autoencoder, `prepare` packs the data,
 `run` trains, and `result` reads the fit:
 
@@ -96,7 +113,7 @@ read the loss curve and check the final model.
 
 ## Change the training settings
 
-The {class}`~phasecurvefit.nn.Plan` sets the epochs of each phase, and the
+The {class}`~phasecurvefit.Plan` sets the epochs of each phase, and the
 {class}`~phasecurvefit.nn.TrackTrainer` sets the loss weights:
 
 ```{code-cell} python
@@ -116,7 +133,7 @@ state, info = trainer.run(state, trainer.prepare(pos, vel, ordering))
 result = trainer.result(state, pos, vel, ordering)
 ```
 
-`fit_track` takes the same two objects as `trainer=` and `plan=`.
+`pcf.TrackPipeline(trainer=trainer, plan=plan)` takes the same two objects.
 
 - `lambda_p` is the `(start, stop)` of the velocity-alignment ramp in the joint
   phase. Larger values weight the velocity term more. On the mock stream of the
@@ -139,7 +156,7 @@ trainer = pcf.nn.TrackTrainer(freeze_encoder=True, batch_size=1000)
 
 If the image is a mask, such as a segmentation map, also pass `track_ends="mask"` when
 you read the result, so the track ends where the curve inside the mask ends, rather
-than partway into the mask's rounded ends. `trainer.result` and `fit_track` both take
+than partway into the mask's rounded ends. `trainer.result` and `pipe.result` both take
 it:
 
 ```python

@@ -8,10 +8,14 @@ are interchangeable at call sites::
     import phasecurvefit as pcf
 
     orderer = pcf.orderers.LocalFlowOrderer(metric_scale=1.0)
-    result = orderer.order(qs, ps)  # or pcf.order(qs, ps, orderer)
+    result = pcf.order(qs, ps, orderer)
 
-With no orderer, :func:`phasecurvefit.order` runs :func:`default_pipeline`: an
-MST backbone refined by a SOM, ``MSTOrderer() | SOMOrderer()``.
+``pcf.order`` is ``orderer.init``, ``orderer.run`` and ``orderer.project``: an
+orderer is static configuration, and what a fit learns lives in a State
+(``MSTState``, ``SOMState``, ...) that those methods pass along.
+
+With no orderer, :func:`phasecurvefit.order` runs an MST backbone refined by a
+SOM, ``MSTOrderer(...) | SOMOrderer(n_prototypes=15)``.
 
 Built-in orderers
 -----------------
@@ -31,30 +35,35 @@ LocalFlowOrderer
     Momentum-weighted ordering: cite Nibauer et al. (2022).
 ChainOrderer
     Runs orderers in sequence, threading each result into the next as
-    ``init``. Also built by ``a | b``.
+    ``prior``. Also built by ``a | b``.
 
 See Also
 --------
-phasecurvefit.order : the primary entry point; defaults to ``default_pipeline``.
+phasecurvefit.order : the primary entry point; its default is MST | SOM.
 
 """
 
 __all__: tuple[str, ...] = (
     "AbstractOrderer",
     "ChainOrderer",
+    "ChainState",
     "LocalFlowOrderer",
+    "LocalFlowState",
     "MSTOrderer",
+    "MSTState",
+    "OrderInfo",
     "OrderingResult",
+    "Polyline",
     "RidgeOrderer",
+    "RidgeState",
     "SOMOrderer",
-    "default_pipeline",
+    "SOMState",
 )
 
-from ._src.orderers.base import AbstractOrderer
-from ._src.orderers.chain import ChainOrderer
-from ._src.orderers.default_pipeline import default_pipeline
-from ._src.orderers.localflow import LocalFlowOrderer
-from ._src.orderers.mst import MSTOrderer
-from ._src.orderers.result import OrderingResult
-from ._src.orderers.ridge import RidgeOrderer
-from ._src.orderers.som import SOMOrderer
+from ._src.orderers.base import AbstractOrderer, OrderInfo
+from ._src.orderers.chain import ChainOrderer, ChainState
+from ._src.orderers.localflow import LocalFlowOrderer, LocalFlowState
+from ._src.orderers.mst import MSTOrderer, MSTState
+from ._src.orderers.result import OrderingResult, Polyline
+from ._src.orderers.ridge import RidgeOrderer, RidgeState
+from ._src.orderers.som import SOMOrderer, SOMState

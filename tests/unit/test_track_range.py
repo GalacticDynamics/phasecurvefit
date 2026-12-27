@@ -1,9 +1,11 @@
-"""Tests for AutoencoderResult.track_range, the trimmed range for drawing a track.
+"""Tests for TrackResult.track_range, the trimmed range for drawing a track.
 
 The oracle is a blurred straight segment from x=0 to x=4: its track should end
 at x=0 and x=4, while decoding the whole of ``gamma_range`` runs past them into
 the faint tails of the blur.
 """
+
+import dataclasses
 
 import jax
 import jax.numpy as jnp
@@ -184,21 +186,20 @@ def _mask_segment():
 
 
 class TestMaskTrackEnds:
-    """``fit_track(track_ends="mask")`` ends the track at a mask's ends."""
+    """``result(track_ends="mask")`` ends the track at a mask's ends."""
 
     @pytest.mark.parametrize("mixture", [None, pcf.som.SOMMixture()])
     def test_mask_ends_at_the_segment_ends(self, mixture):
         """The track over ``track_range`` ends within 0.1 of x=0 and x=4."""
         pos, vel = _mask_segment()
-        _, fitted, _ = pcf.fit_track(
-            pos,
-            vel,
-            key=jax.random.key(0),
-            trainer=pcf.nn.TrackTrainer(batch_size=500),
-            plan=pcf.nn.Plan(encoder=200, decoder=150, joint=0),
-            track_ends="mask",
-            outlier_mixture=mixture,
+        mst, som = pcf.TrackPipeline().orderer.stages
+        pipe = pcf.TrackPipeline(
+            mst | dataclasses.replace(som, outlier_mixture=mixture),
+            pcf.nn.TrackTrainer(batch_size=500),
+            pcf.Plan(encoder=200, decoder=150, joint=0),
         )
+        state, _ = pipe.fit(jax.random.key(0), pos, vel)
+        fitted = pipe.result(state, pos, vel, track_ends="mask")
         ends = np.sort(np.asarray(fitted(jnp.asarray(fitted.track_range))["x"]))
         np.testing.assert_allclose(ends, [0.0, 4.0], atol=0.1)
 
@@ -210,9 +211,7 @@ class TestMaskTrackEnds:
         called background. That fit keeps every pixel instead.
         """
         pos, vel = _mask_segment()
-        res = pcf.orderers.default_pipeline(
-            pos, vel, outlier_mixture=pcf.som.SOMMixture()
-        )
+        res = pcf.order(pos, vel, pcf.TrackPipeline().orderer)
         assert int(res.n_skipped) == 0
 
     def test_unknown_track_ends(self):
@@ -248,15 +247,12 @@ class TestTrackRangeFit:
     def fitted(cls):
         """Fit the blurred segment once for the class."""
         pos, vel, w = _blurred_segment()
-        _, fitted, _ = pcf.fit_track(
-            pos,
-            vel,
-            key=jax.random.key(0),
-            weights=w,
+        pipe = pcf.TrackPipeline(
             trainer=pcf.nn.TrackTrainer(batch_size=500),
-            plan=pcf.nn.Plan(encoder=200, decoder=150, joint=0),
+            plan=pcf.Plan(encoder=200, decoder=150, joint=0),
         )
-        return fitted
+        state, _ = pipe.fit(jax.random.key(0), pos, vel, weights=w)
+        return pipe.result(state, pos, vel, weights=w)
 
     def test_track_range_reaches_the_ends(self, fitted):
         """Decoded at ``track_range``, the track ends within 0.1 of x=0 and x=4."""

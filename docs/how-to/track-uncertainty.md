@@ -15,10 +15,10 @@ is calibrated, and why it is a bootstrap and not a Bayesian neural network.
 
 ## Fit the ensemble
 
-{func}`~phasecurvefit.bootstrap_track` takes the same data and options as
-{func}`~phasecurvefit.fit_track`. It fits the data once, then refits `n_samples`
-resamples of it, each drawn with replacement. Each resample costs one
-{func}`~phasecurvefit.fit_track`. The epoch counts and `n_samples` here are small to
+{func}`~phasecurvefit.bootstrap` takes a {class}`~phasecurvefit.TrackPipeline` and
+the data. It fits the data once, then refits `n_samples` resamples of it, each drawn
+with replacement. Each resample costs one `pipe.fit`, and the resamples are fitted
+together as one vectorized program. The epoch counts and `n_samples` here are small to
 keep the example fast. On real data, keep the default epochs and use at least 20
 resamples, since the band's 95% level comes from the tails of the members.
 
@@ -36,16 +36,16 @@ pos = {
 }
 vel = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
 
-plan = pcf.nn.Plan(encoder=100, decoder=50, joint=50)
-ensemble = pcf.bootstrap_track(
-    pos, vel, key=jax.random.key(0), n_samples=5, plan=plan
-)
+plan = pcf.Plan(encoder=100, decoder=50, joint=50)
+pipe = pcf.TrackPipeline(plan=plan)
+ensemble = pcf.bootstrap(pipe, jax.random.key(0), pos, vel, n_samples=5)
 len(ensemble.members)
 ```
 
 `ensemble.reference` is the fit to all the data, an
-{class}`~phasecurvefit.nn.AutoencoderResult` like the one `fit_track` returns.
-`ensemble.members` are the fits to the resamples.
+{class}`~phasecurvefit.TrackResult` like the one `pipe.result` returns.
+`ensemble.members` are the fits to the resamples, each applied to all the data, so
+every member has a $\gamma$ for every sample.
 
 ## Draw the band
 
@@ -101,8 +101,8 @@ ensemble.offsets(gamma).shape
 
 If you know each tracer's position error, pass it as `position_errors`, a dict with
 the same keys as the positions, holding the 1σ error of each tracer, in the units of
-the positions or, for Quantities, any unit that converts to them. Both {func}`~phasecurvefit.fit_track` and
-{func}`~phasecurvefit.bootstrap_track` take it, and a resampled tracer keeps its
+the positions or, for Quantities, any unit that converts to them. Both `pipe.fit` and
+{func}`~phasecurvefit.bootstrap` take it, and a resampled tracer keeps its
 error. With a {class}`~phasecurvefit.nn.MixtureMembershipConfig` the errors enter the
 likelihood, so the fitted width `model.width` is the width of the track itself, with
 the measurement error taken out. Without one, each position residual is weighted by
@@ -113,21 +113,16 @@ orderers do not use them yet.
 ```{code-cell} python
 err = {"x": jnp.full(200, 0.2), "y": jnp.full(200, 0.2)}
 trainer = pcf.nn.TrackTrainer(membership=pcf.nn.MixtureMembershipConfig())
-_, fitted, _ = pcf.fit_track(
-    pos,
-    vel,
-    key=jax.random.key(0),
-    position_errors=err,
-    trainer=trainer,
-    plan=plan,
-)
+pipe_err = pcf.TrackPipeline(trainer=trainer, plan=plan)
+state, _ = pipe_err.fit(jax.random.key(0), pos, vel, position_errors=err)
+fitted = pipe_err.result(state, pos, vel)
 fitted.model.width(jnp.array(0.0))
 ```
 
 The width is in the normalized units of the networks, like `sigma_init`. The errors
 are used only in the last, joint phase of training. The MST and SOM ordering ignores
 them, and so do velocities, whose errors are not used at all. The band from
-`bootstrap_track` is still the spread over resamples, and the measurement error is not
+`bootstrap` is still the spread over resamples, and the measurement error is not
 added to it a second time.
 
 ## With weights

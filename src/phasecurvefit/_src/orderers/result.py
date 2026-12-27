@@ -14,7 +14,7 @@ single backbone-aware ``__call__``:
 preserving its public name while sharing all logic.
 """
 
-__all__: tuple[str, ...] = ("OrderingResult",)
+__all__: tuple[str, ...] = ("OrderingResult", "Polyline")
 
 from dataclasses import KW_ONLY
 
@@ -45,6 +45,29 @@ def _visited_mask(indices: Int[Array, " N"], /) -> BSzN:
         .at[jnp.where(indices >= 0, indices, n_obs)]
         .set(True, mode="drop")
     )
+
+
+class Polyline(eqx.Module):
+    """An ordered polyline with a static number of vertices, of which ``size`` are real.
+
+    The backbone type every orderer State uses. Vertices past ``size`` repeat the
+    last real one, so they add no length.
+
+    Attributes
+    ----------
+    vertices : dict[str, Array]
+        One array of shape ``(B,)`` per position component.
+    size : Int[Array, ""]
+        The number of real leading vertices.
+
+    """
+
+    vertices: dict[str, Array]
+    size: ISz0
+
+    def stacked(self) -> Array:
+        """Vertices as a ``(B, D)`` array, components in sorted key order."""
+        return jnp.stack([self.vertices[k] for k in sorted(self.vertices)], axis=1)
 
 
 class OrderingResult(AbstractResult):

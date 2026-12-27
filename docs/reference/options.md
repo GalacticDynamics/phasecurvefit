@@ -92,36 +92,48 @@ or background mixture ([](../how-to/som.md)).
 | `background_density` | `None` | density of the flat background, per unit position volume; `None` uses one over the volume of the positions' bounding box |
 | `background_inflate` | `1.0` | scale each side of that bounding box by this; raise it when the data do not fill the field |
 
-## `fit_track`
+## `TrackPipeline`
 
-{func}`~phasecurvefit.fit_track`: order, then train an autoencoder, in one call
-([](../how-to/autoencoder.md)).
+{class}`~phasecurvefit.TrackPipeline`: order, then train an autoencoder, as one fit
+([](../how-to/autoencoder.md)). The pipeline holds only configuration:
 
 | Option | Default | Meaning |
 |---|---|---|
-| `key` | required | random key, split for the model and for training |
-| `metadata` | `None` | passed to the default pipeline |
-| `weights` | `None` | per-sample weights, passed to the default pipeline and on to training |
-| `position_errors` | `None` | 1σ position error of each sample, a dict with the positions' keys; used in the joint phase of training (see [](../how-to/track-uncertainty.md)) |
-| `n_prototypes` | `15` | SOM lattice points; with fewer samples the SOM stage is skipped |
-| `outlier_mixture` | `SOMMixture()` | a `SOMMixture` for the SOM stage, to leave out of the ordering samples it calls background; `None` keeps every sample ([](../explanation/autoencoder.md)) |
+| `orderer` | `None` | the ordering stage; `None` is an MST backbone refined by a 15-prototype SOM with a `SOMMixture`, which leaves out of the ordering samples it calls background ([](../explanation/autoencoder.md)); it needs at least 15 samples |
 | `trainer` | `None` | a `TrackTrainer`; `None` uses its defaults |
-| `plan` | `None` | a `Plan` of epochs per phase; `None` is `Plan()` |
+| `plan` | `None` | a `Plan` of steps per stage; `None` is `Plan()` |
+
+`init` and `fit` take the data and these options:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `key` | required | random key, split for the orderer and for the networks |
+| `metadata` | `None` | a `StateMetadata` with the unit system of Quantity data; later calls read it from the state |
+| `weights` | `None` | per-sample weights, passed to the orderer and on to training |
+| `position_errors` | `None` | 1σ position error of each sample, a dict with the positions' keys; used in the joint phase of training (see [](../how-to/track-uncertainty.md)) |
+| `velocity_errors` | `None` | 1σ velocity error of each sample, a dict with the velocities' keys; used by a phase-space decoder |
 | `decoder` | `None` | the track net: `None` (a position-only `TrackNet`), a module such as a `PhaseSpaceTrackNet`, or a function from a key to one |
-| `track_ends` | `"half_max"` | how `track_range` finds the ends: `"half_max"` where the line density falls to half, or `"mask"` from the caps of a mask made by thickening a curve ([](../explanation/density-fields.md)) |
+| `from_params` | `None` | the `FitParams` of an earlier fit to start the networks from |
+| `normalizer` | `"auto"` | `"auto"` fits it to the data or keeps the one of `from_params`, `"refit"` always fits it, or pass a normalizer |
 
-## `bootstrap_track`
+`run(state, q, p, num_epochs=...)` takes `num_epochs`: `None` runs what the plan has
+left, and a mapping such as `{"joint": 100}` runs that many more steps of each stage
+it names. `result` takes `track_ends` (see `TrackTrainer.result` below).
 
-{func}`~phasecurvefit.bootstrap_track`: a fit and fits to bootstrap resamples, for the
-track's uncertainty ([](../how-to/track-uncertainty.md)). It takes every option of
-`fit_track` and passes it to each fit.
+## `bootstrap`
+
+{func}`~phasecurvefit.bootstrap`: a fit and fits to bootstrap resamples, for the
+track's uncertainty ([](../how-to/track-uncertainty.md)). It takes a
+`TrackPipeline` and runs `pipe.fit` on all the data and on each resample.
 
 | Option | Default | Meaning |
 |---|---|---|
 | `key` | required | random key, split for the reference fit and for each member |
-| `n_samples` | `20` | number of resamples; each costs one `fit_track` |
+| `n_samples` | `20` | number of resamples; each costs one `pipe.fit` |
+| `decoder` | `None` | as for `TrackPipeline.init`; a function from a key gives each member fresh weights |
 | `weights` | `None` | per-sample weights, resampled with the samples |
-| `position_errors` | `None` | per-sample position errors, resampled with their samples |
+| `position_errors`, `velocity_errors` | `None` | per-sample errors, resampled with their samples |
+| `metadata` | `None` | a `StateMetadata` with the unit system of Quantity data |
 
 {class}`~phasecurvefit.TrackEnsemble`, which it returns:
 
@@ -151,15 +163,19 @@ number of epochs is a `Plan`, below.
 | `freeze_encoder` | `None` | freeze the encoder during phase 3; `None` freezes it when `membership` is set, and then its membership head still trains |
 | `membership` | `None` | a `MixtureMembershipConfig` to turn on outlier rejection, see below |
 
-`TrackTrainer.result` takes `track_ends`, which `fit_track` passes on (see above).
+`TrackTrainer.result` and `TrackPipeline.result` take `track_ends`: `"half_max"` (the
+default) puts each end of `track_range` where the line density falls to half, and
+`"mask"` puts it from the caps of a mask made by thickening a curve
+([](../explanation/density-fields.md)).
 
 ## `Plan`
 
-{class}`~phasecurvefit.nn.Plan`: the number of epochs of each training phase. It sets
+{class}`~phasecurvefit.Plan`: the number of epochs of each training phase. It sets
 the length of every schedule of the training.
 
 | Option | Default | Meaning |
 |---|---|---|
+| `order` | `None` | steps of a `TrackPipeline`'s orderer, whichever it is; `None` runs the orderer's own count (10 epochs for a SOM, 0 for an MST); `TrackTrainer` ignores it |
 | `encoder` | `800` | phase 1 epochs |
 | `decoder` | `100` | phase 2 epochs |
 | `joint` | `200` | phase 3 epochs |

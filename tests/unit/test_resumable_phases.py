@@ -377,6 +377,28 @@ def test_run_without_counts_refuses_a_traced_state():
         eqx.filter_jit(lambda st: s.trainer.run(st, s.data))(_init("plain"))
 
 
+def test_restart_refuses_an_unknown_phase():
+    """``restart`` names its phases."""
+    s = _setup("plain")
+    bad: Any = "order"  # deliberately invalid
+    with pytest.raises(ValueError, match="at must be one of"):
+        s.trainer.restart(_init("plain"), jr.key(1), at=bad)
+
+
+def test_restart_refuses_a_trainer_with_other_membership():
+    """A state restarts only with a trainer of the same membership."""
+    trainer = _setup("membership").trainer
+    with pytest.raises(ValueError, match="membership differs"):
+        trainer.restart(_init("plain"), jr.key(1), at="encoder")
+
+
+def test_restart_at_joint_with_membership():
+    """A restart at joint with membership keeps the earlier phases' counts."""
+    s = _setup("membership")
+    state = s.trainer.restart(_before("membership", "joint"), jr.key(1), at="joint")
+    assert state.done.tolist() == [TOTAL, TOTAL, 0]
+
+
 def _subjaxprs(eqn, /):
     """Yield the jaxprs an equation carries (branches, bodies), closed or open."""
     for v in eqn.params.values():
@@ -531,11 +553,15 @@ def test_width_stays_at_the_start_when_the_joint_plan_is_one_epoch_or_none():
     trainer = pcf.nn.TrackTrainer(batch_size=16, membership=membership)
     # A longer plan starts at `start` too, and only the exact branch for `done <= 1`
     # keeps it from being `exp(log(start))`.
-    state = _make_state(s, pcf.nn.Plan(TOTAL, TOTAL, TOTAL), trainer)
+    state = _make_state(
+        s, pcf.nn.Plan(encoder=TOTAL, decoder=TOTAL, joint=TOTAL), trainer
+    )
     assert state.model.width is not None
     assert bool(state.model.width.sigma_max == start)
     for joint in (0, 1):
-        state = _make_state(s, pcf.nn.Plan(TOTAL, TOTAL, joint), trainer)
+        state = _make_state(
+            s, pcf.nn.Plan(encoder=TOTAL, decoder=TOTAL, joint=joint), trainer
+        )
         assert state.model.width is not None
         assert bool(state.model.width.sigma_max == start)
         state, _ = trainer.run(
@@ -696,7 +722,7 @@ def test_a_one_epoch_joint_phase_runs_with_a_float32_model_under_x64():
     """The schedules take the dtype of the loss, so a float32 fit works in x64 mode."""
     s = _setup("plain")
     # The model and the state are made in float32 (the default); the run is in x64.
-    state = _make_state(s, pcf.nn.Plan(1, 1, 1))
+    state = _make_state(s, pcf.nn.Plan(None, 1, 1, 1))
     with jax.enable_x64(True):  # noqa: FBT003
         state, info = s.trainer.run(state, s.data)
     assert info.loss.shape == (3,)
@@ -883,12 +909,14 @@ def test_plan_replace_and_defaults():
 
 
 def test_plan_repr_lists_the_counts():
-    assert repr(pcf.nn.Plan(1, 2, 3)) == "Plan(encoder=1, decoder=2, joint=3)"
+    assert (
+        repr(pcf.nn.Plan(4, 1, 2, 3)) == "Plan(order=4, encoder=1, decoder=2, joint=3)"
+    )
 
 
 def test_plan_counts_epochs_as_jaxmore_does():
     """Whatever ``operator.index`` takes (numpy integers, bools) is a count."""
-    plan = pcf.nn.Plan(np.int64(3), np.int32(2), joint=True)  # type: ignore[arg-type]
+    plan = pcf.nn.Plan(encoder=np.int64(3), decoder=np.int32(2), joint=True)  # type: ignore[arg-type]
     assert plan.counts == (3, 2, 1)
     assert type(plan.encoder) is int
     assert type(plan.joint) is int

@@ -15,14 +15,14 @@ you have and what you want to the call to use and the page to read.
 | samples with some missing velocities (NaN) | the default pipeline, which joins a sample with a missing velocity by position alone and skips it when orienting the ordering | [](../how-to/data.md) |
 | `unxt` Quantities with physical units | any orderer, with `metadata=pcf.StateMetadata(usys=...)` | [](../how-to/units.md) |
 | a dataset where background points mix with the curve | an MST with `edge_clip_sigma`, then the mixture membership model | [](../how-to/outliers.md), [](../tutorials/outlier_rejection.md) |
-| an ordering to run inside `jit`, `vmap` or `grad` | any orderer, the default pipeline included, except `MSTOrderer(neighbors=SciPy())`, which runs on the host, and a `RidgeOrderer` whose `bandwidth` is a traced value | [](../how-to/jax.md) |
+| an ordering to run inside `jit`, `vmap` or `grad` | any orderer, the default pipeline included, except `MSTOrderer(neighbors=SciPy())`, which runs on the host | [](../how-to/jax.md) |
 
 ## What you want
 
 | You want | phasecurvefit gives | Read more |
 |---|---|---|
 | the order of the samples along the curve | `result.ordering`, or `pcf.order_w(result)` for the reordered arrays | [](quickstart.md), [](../reference/result.md) |
-| an ordering coordinate $\gamma$ for every sample | `fitted.gamma` from {func}`~phasecurvefit.fit_track` or {class}`~phasecurvefit.nn.TrackTrainer` | [](../how-to/autoencoder.md) |
+| an ordering coordinate $\gamma$ for every sample | `fitted.gamma` from {meth}`~phasecurvefit.TrackPipeline.result` or {class}`~phasecurvefit.nn.TrackTrainer` | [](../how-to/autoencoder.md) |
 | a smooth mean track $x(\gamma)$ | calling the fitted result, `fitted(gamma)` | [](../how-to/autoencoder.md), [](../how-to/interpolate.md) |
 | a track fast enough for every step of an MCMC | {class}`~phasecurvefit.nn.RunningMeanDecoder`, which needs no training | [](../tutorials/stream_runningmean.md) |
 | a probability that each sample belongs to the curve | `fitted.membership_prob`, or {func}`~phasecurvefit.nn.posterior_membership` with the mixture model | [](../how-to/outliers.md) |
