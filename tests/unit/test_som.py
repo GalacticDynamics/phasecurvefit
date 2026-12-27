@@ -1015,7 +1015,8 @@ class TestSIMagnitudes:
         q1, p1 = _arc(1.0, 1.0)
         prior = pcf.order(q1, p1, pcf.orderers.MSTOrderer())
         unit = pcf.order(q1, p1, orderer, prior=prior).chord
-        big = pcf.order(*_arc(self.scale, 1e3), orderer, prior=prior).chord
+        q2, p2 = _arc(self.scale, 1e3)
+        big = pcf.order(q2, p2, orderer, prior=prior).chord
 
         assert big is not None
         assert unit is not None
@@ -1034,5 +1035,7 @@ class TestSIMagnitudes:
         sub_p = {k: v[:30] for k, v in p.items()}
         part = orderer.project(orderer.params(state), sub_q, sub_p).chord
 
+        assert part is not None
+        assert full is not None
         assert jnp.all(jnp.isfinite(part))
         np.testing.assert_allclose(part, full[:30], rtol=1e-3)
