@@ -218,6 +218,22 @@ component. When the velocity keys are the position keys, or the position keys wi
 leading `v`, in a different order, training and `result.misalignment` raise an error.
 The coupling works for two or three components.
 
+### Share one network between the position and the velocity
+
+{class}`~phasecurvefit.nn.SharedPhaseSpaceTrackNet` replaces the two networks with one
+trunk and two linear heads, one for the position and one for the velocity. The heads
+share what the trunk learns about the track's shape, and the decoder has about half the
+parameters of two networks of the same size. It takes the same `coupling` and `v_width`
+options:
+
+```python
+decoder = pcf.nn.SharedPhaseSpaceTrackNet(2, width_size=32, depth=2, key=key)
+```
+
+Use it when the position and the velocity curves have the same structure, for example
+when both bend at the same place along the track. Keep two networks when they do not,
+since a feature that serves one head also moves the other.
+
 ### Choose a coupling
 
 | Coupling | Build it with | Pick it when |

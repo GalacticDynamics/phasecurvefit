@@ -338,6 +338,11 @@ Neural network for interpolating skipped tracers. See [Autoencoder Guide](../how
 :show-inheritance:
 ```
 
+```{autoclass} phasecurvefit.nn.SharedPhaseSpaceTrackNet
+:members: __call__, velocity, phase_space
+:show-inheritance:
+```
+
 ```{autoclass} phasecurvefit.nn.AbstractCoupling
 :members: kappa, neg_log_prior
 :show-inheritance:

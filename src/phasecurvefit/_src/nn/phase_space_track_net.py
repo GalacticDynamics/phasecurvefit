@@ -3,6 +3,7 @@ r"""Phase-space decoders mapping $\gamma \to (q, v)$."""
 __all__: tuple[str, ...] = (
     "AbstractPhaseSpaceTrackNet",
     "PhaseSpaceTrackNet",
+    "SharedPhaseSpaceTrackNet",
     "VelocityWidthNet",
 )
 
@@ -261,3 +262,121 @@ class PhaseSpaceTrackNet(AbstractPhaseSpaceTrackNet):
     ) -> Float[Array, " {self.out_size}"]:
         """Velocity at ``gamma``."""
         return self.v(gamma, key)
+
+
+class SharedPhaseSpaceTrackNet(AbstractPhaseSpaceTrackNet):
+    r"""A phase-space decoder whose position and velocity share one trunk.
+
+    One MLP maps $\gamma$ to a feature vector, and two linear heads read the
+    position $q(\gamma)$ and the velocity $v(\gamma)$ from it. The two share what
+    the trunk learns about the track's shape along $\gamma$, such as where it
+    bends, instead of finding it twice, and have about half the parameters of a
+    `PhaseSpaceTrackNet` with two networks of the same size. The trade is
+    coupling: a feature that serves one head also moves the other, which can
+    help when the two curves have the same structure and hurt when they do not.
+
+    It is a drop-in for `PhaseSpaceTrackNet`: the coupling and the fitted
+    velocity width are the same options.
+
+    Parameters
+    ----------
+    out_size : int
+        Number of position (and velocity) components.
+    width_size : int
+        Width of the trunk's hidden layers and of its output features.
+    depth : int
+        Number of hidden layers of the trunk.
+    coupling : AbstractCoupling | None
+        Optional prior on the angle between the velocity and the tangent
+        $\mathrm{d}q/\mathrm{d}\gamma$. Default: ``None``.
+    v_width : VelocityWidthNet | None
+        Optional fitted velocity dispersion $\sigma_v(\gamma)$. Default: ``None``.
+    key : PRNGKeyArray
+        Random key for the initialisation.
+
+    Raises
+    ------
+    ValueError
+        If ``v_width.out_size`` differs from ``out_size``, or if there is a
+        coupling and ``out_size`` is not 2 or 3.
+
+    Examples
+    --------
+    >>> import jax.numpy as jnp
+    >>> import jax.random as jr
+    >>> import phasecurvefit as pcf
+
+    >>> decoder = pcf.nn.SharedPhaseSpaceTrackNet(2, width_size=16, key=jr.key(0))
+    >>> pos, vel = decoder.phase_space(jnp.array(0.5))
+    >>> pos.shape, vel.shape
+    ((2,), (2,))
+
+    """
+
+    trunk: eqx.nn.MLP
+    q_head: eqx.nn.Linear
+    v_head: eqx.nn.Linear
+    coupling: AbstractCoupling | None
+    v_width: VelocityWidthNet | None
+    out_size: int = eqx.field(static=True)
+    width_size: int = eqx.field(static=True)
+    depth: int = eqx.field(static=True)
+
+    def __init__(
+        self,
+        out_size: int = 3,
+        width_size: int = 100,
+        depth: int = 3,
+        coupling: AbstractCoupling | None = None,
+        v_width: VelocityWidthNet | None = None,
+        *,
+        key: PRNGKeyArray,
+    ) -> None:
+        if v_width is not None and v_width.out_size != out_size:
+            msg = (
+                f"v_width.out_size ({v_width.out_size}) must match out_size "
+                f"({out_size})."
+            )
+            raise ValueError(msg)
+        if coupling is not None and out_size not in (2, 3):
+            msg = (
+                f"a coupling needs out_size 2 or 3, got {out_size}: its "
+                "normalizing constant is only implemented in 2 and 3 dimensions."
+            )
+            raise ValueError(msg)
+        k_trunk, k_q, k_v = jax.random.split(key, 3)
+        self.trunk = eqx.nn.MLP(
+            in_size="scalar",
+            out_size=width_size,
+            width_size=width_size,
+            depth=depth,
+            activation=jax.nn.tanh,
+            final_activation=jax.nn.tanh,
+            key=k_trunk,
+        )
+        self.q_head = eqx.nn.Linear(width_size, out_size, key=k_q)
+        self.v_head = eqx.nn.Linear(width_size, out_size, key=k_v)
+        self.coupling = coupling
+        self.v_width = v_width
+        self.out_size = out_size
+        self.width_size = width_size
+        self.depth = depth
+
+    def __call__(
+        self, gamma: RSz0, /, key: PRNGKeyArray | None = None
+    ) -> Float[Array, " {self.out_size}"]:
+        """Position at ``gamma``."""
+        return self.q_head(self.trunk(gamma, key=key))
+
+    def velocity(
+        self, gamma: RSz0, /, key: PRNGKeyArray | None = None
+    ) -> Float[Array, " {self.out_size}"]:
+        """Velocity at ``gamma``."""
+        return self.v_head(self.trunk(gamma, key=key))
+
+    def phase_space(
+        self, gamma: RSz0, /, key: PRNGKeyArray | None = None
+    ) -> tuple[Float[Array, " {self.out_size}"], Float[Array, " {self.out_size}"]]:
+        """Reconstruct ``(position, velocity)`` at ``gamma``, running the trunk once."""
+        features = self.trunk(gamma, key=key)
+        return self.q_head(features), self.v_head(features)
