@@ -20,15 +20,15 @@ the ordering needs the SOM paper and no other:
 
 | If you use … | also cite |
 | --- | --- |
-| the default pipeline: `pcf.order(pos, vel)` with no orderer, {func}`~phasecurvefit.orderers.default_pipeline` | Starkman et al. (2023) |
+| the default pipeline: `pcf.order(pos, vel)` with no orderer, and the default orderer of {class}`~phasecurvefit.TrackPipeline` | Starkman et al. (2023) |
 | {class}`~phasecurvefit.orderers.SOMOrderer`, the {mod}`phasecurvefit.som` module | Starkman et al. (2023) |
 | **momentum-weighted ordering**: {class}`~phasecurvefit.orderers.LocalFlowOrderer`, the default {class}`~phasecurvefit.metrics.AlignedMomentumDistanceMetric` | Nibauer et al. (2022) |
-| the **autoencoder**: {class}`~phasecurvefit.nn.PathAutoencoder`, {class}`~phasecurvefit.nn.TrackTrainer`, {func}`~phasecurvefit.fit_track` | Nibauer et al. (2022) |
+| the **autoencoder**: {class}`~phasecurvefit.nn.PathAutoencoder`, {class}`~phasecurvefit.nn.TrackTrainer`, {class}`~phasecurvefit.TrackPipeline` | Nibauer et al. (2022) |
 | **mixture-model membership** for outlier rejection: {class}`~phasecurvefit.nn.MixtureMembershipConfig` (see [](../explanation/outliers.md)) | Hogg, Bovy & Lang (2010) |
 | {class}`~phasecurvefit.orderers.MSTOrderer` alone | nothing beyond the package |
 
-These add up. {func}`~phasecurvefit.fit_track` runs the default pipeline and then
-trains the autoencoder, so it cites **both** Starkman et al. (2023) and Nibauer et
+These add up. A {class}`~phasecurvefit.TrackPipeline` with its default orderer runs
+the default pipeline and then trains the autoencoder, so it cites **both** Starkman et al. (2023) and Nibauer et
 al. (2022). A local-flow walk followed by the autoencoder cites Nibauer et al.
 (2022) alone.
 

@@ -49,26 +49,27 @@ class TestOrdererNamespace:
         assert "cannot both be empty" not in str(exc_info.value)
 
 
-class TestDefaultPipeline:
+class TestDefaultOrderer:
     """``order()``'s default: an MST backbone refined by a SOM (#57)."""
 
     @staticmethod
-    def _explicit_chain(n_prototypes):
-        """Build the chain ``default_pipeline`` documents itself as running."""
+    def _explicit_chain():
+        """Build the chain ``order``'s default documents itself as running."""
         mst = pcf.orderers.MSTOrderer(
             jump_cap=float("inf"),
             velocity_factor=30.0,
             orient_by_velocity=True,
             on_disconnected="connect",
+            nan_policy="omit",
         )
-        som = pcf.orderers.SOMOrderer(n_prototypes=n_prototypes, nan_policy="omit")
+        som = pcf.orderers.SOMOrderer(n_prototypes=15, nan_policy="omit")
         return mst | som
 
     def test_chains_the_mst_and_the_som(self, arc):
-        """Enough tracers: the result is exactly the MST-then-SOM chain."""
+        """The default is exactly the MST-then-SOM chain."""
         pos, vel, _ = arc(n=60)
-        result = pcf.orderers.default_pipeline(pos, vel, n_prototypes=12)
-        expected = pcf.order(pos, vel, self._explicit_chain(12))
+        result = pcf.order(pos, vel)
+        expected = pcf.order(pos, vel, self._explicit_chain())
         assert isinstance(result, pcf.orderers.OrderingResult)
         assert result.gamma_range == (-1.0, 1.0)
         assert eqx.tree_equal(result, expected)
@@ -82,17 +83,10 @@ class TestDefaultPipeline:
         t = np.concatenate([np.linspace(0, 1, 60), np.linspace(1.2, 2.2, 60)])
         pos = {"x": jnp.asarray(t), "y": jnp.zeros(t.size)}
         vel = {"x": jnp.ones(t.size), "y": jnp.zeros(t.size)}
-        result = pcf.orderers.default_pipeline(pos, vel, n_prototypes=12)
-        expected = pcf.order(pos, vel, self._explicit_chain(12))
+        result = pcf.order(pos, vel)
+        expected = pcf.order(pos, vel, self._explicit_chain())
         assert int(result.n_visited) == 120
         assert eqx.tree_equal(result, expected)
-
-    def test_bare_order_runs_the_default_pipeline(self, arc):
-        """``order(pos, vel)`` with no orderer *is* ``default_pipeline``."""
-        pos, vel, _ = arc(n=60)
-        assert eqx.tree_equal(
-            pcf.order(pos, vel), pcf.orderers.default_pipeline(pos, vel)
-        )
 
     def test_recovers_the_arc_order(self, arc, spearman):
         """The whole point: the chained result should track the truth well."""
@@ -123,29 +117,12 @@ class TestDefaultPipeline:
         assert int(result.n_visited) == 60
         assert spearman(result, curve) > 0.99
 
-    def test_falls_back_to_the_mst_alone_below_n_prototypes(self):
-        """#57's own landmine: the library's small examples must keep working.
-
-        3 tracers, the package's own headline example size, with the SOM's
-        default n_prototypes=15 -- far too few for init_prototypes, which
-        would otherwise raise ``binning needs at least n_prototypes points``.
-        """
+    def test_too_few_tracers_raise(self):
+        """Fewer than 15 tracers is a ValueError that names the way out."""
         pos = {"x": jnp.array([0.0, 1.0, 2.0])}
         vel = {"x": jnp.array([1.0, 1.0, 1.0])}
-        result = pcf.order(pos, vel)
-        assert isinstance(result, pcf.orderers.OrderingResult)
-        assert not isinstance(result, pcf.WalkLocalFlowResult)
-        assert result.gamma_range == (-1.0, 1.0)
-        assert jnp.array_equal(result.indices, jnp.array([0, 1, 2]))
-
-    def test_the_fallback_threshold_is_n_prototypes_itself(self, arc):
-        """Exactly at the threshold and one above it, not just far below."""
-        pos, vel, _ = arc(n=12)
-        below = pcf.orderers.default_pipeline(pos, vel, n_prototypes=13)
-        at = pcf.orderers.default_pipeline(pos, vel, n_prototypes=12)
-        # The MST stage records its backbone length; the SOM stage does not.
-        assert below.backbone_size is not None
-        assert at.backbone_size is None
+        with pytest.raises(ValueError, match="MSTOrderer"):
+            pcf.order(pos, vel)
 
     def test_crosses_a_self_crossing_straight_over(self):
         """On a loop that crosses itself, the ordering follows the true track.
@@ -170,19 +147,10 @@ class TestDefaultPipeline:
             "x": jnp.asarray((vx / norm)[shuffle]),
             "y": jnp.asarray((vy / norm)[shuffle]),
         }
-        result = pcf.orderers.default_pipeline(pos, vel)
+        result = pcf.order(pos, vel)
         s_ordered = s[shuffle][np.asarray(result.ordering)]
         rank = np.argsort(np.argsort(s_ordered))
         assert np.corrcoef(rank, np.arange(s.size))[0, 1] > 0.99
-
-    def test_som_kwargs_reach_the_som_stage(self, arc):
-        """A caller can still tune the SOM through this entry point."""
-        pos, vel, _ = arc(n=60)
-        tight = pcf.orderers.default_pipeline(pos, vel, n_prototypes=12, sigma_end=0.1)
-        loose = pcf.orderers.default_pipeline(pos, vel, n_prototypes=12, sigma_end=5.0)
-        # Different smoothing must produce a different backbone -- otherwise
-        # sigma_end silently never reached the SOM.
-        assert not jnp.array_equal(tight.backbone["x"], loose.backbone["x"])
 
     def test_a_gap_in_the_stream_does_not_drop_a_side(self):
         """Two arcs with a gap wider than ``k`` neighbours reach: both are ordered.
@@ -199,11 +167,12 @@ class TestDefaultPipeline:
         assert np.all(np.diff(x) >= 0)  # along the flow, across the gap
 
     def test_default_n_prototypes_is_15(self, arc):
-        """The documented threshold: 14 tracers fall back, 15 run the SOM."""
-        for n, som_ran in ((14, False), (15, True)):
-            pos, vel, _ = arc(n=n)
-            result = pcf.order(pos, vel)
-            assert (result.backbone_size is None) is som_ran, n
+        """The documented threshold: 14 tracers raise, 15 run the SOM."""
+        pos, vel, _ = arc(n=14)
+        with pytest.raises(ValueError, match="at least 15"):
+            pcf.order(pos, vel)
+        pos, vel, _ = arc(n=15)
+        assert pcf.order(pos, vel).backbone_size is None
 
     def test_orientation_follows_the_flow_on_shuffled_data(self, arc):
         """Signed, not just |rho|: ``gamma`` rises with the true parameter.
@@ -248,12 +217,12 @@ class TestDefaultPipeline:
         indices = jax.vmap(lambda q, p: pcf.order(q, p).indices)(*batched)
         np.testing.assert_array_equal(indices[0], eager.indices)
 
-    def test_the_traced_fallback_uses_the_tracer_count(self):
-        """Too few tracers for the SOM falls back to the MST under jit too."""
+    def test_too_few_tracers_raise_under_jit(self):
+        """The tracer count is static, so jit raises for too few tracers too."""
         q = {"x": jnp.array([0.0, 1.0, 2.0])}
         p = {"x": jnp.array([1.0, 1.0, 1.0])}
-        traced = jax.jit(lambda q: pcf.order(q, p).indices)(q)
-        np.testing.assert_array_equal(traced, pcf.order(q, p).indices)
+        with pytest.raises(ValueError, match="at least 15 tracers"):
+            jax.jit(lambda q: pcf.order(q, p).indices)(q)
 
     def test_explicit_orderer_bypasses_the_default(self, arc):
         """Passing an orderer is unaffected by the default changing."""

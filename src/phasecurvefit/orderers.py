@@ -14,8 +14,8 @@ are interchangeable at call sites::
 orderer is static configuration, and what a fit learns lives in a State
 (``MSTState``, ``SOMState``, ...) that those methods pass along.
 
-With no orderer, :func:`phasecurvefit.order` runs :func:`default_pipeline`: an
-MST backbone refined by a SOM, ``MSTOrderer() | SOMOrderer()``.
+With no orderer, :func:`phasecurvefit.order` runs an MST backbone refined by a
+SOM, ``MSTOrderer(...) | SOMOrderer(n_prototypes=15)``.
 
 Built-in orderers
 -----------------
@@ -39,7 +39,7 @@ ChainOrderer
 
 See Also
 --------
-phasecurvefit.order : the primary entry point; defaults to ``default_pipeline``.
+phasecurvefit.order : the primary entry point; its default is MST | SOM.
 
 """
 
@@ -58,12 +58,10 @@ __all__: tuple[str, ...] = (
     "RidgeState",
     "SOMOrderer",
     "SOMState",
-    "default_pipeline",
 )
 
 from ._src.orderers.base import AbstractOrderer, OrderInfo
 from ._src.orderers.chain import ChainOrderer, ChainState
-from ._src.orderers.default_pipeline import default_pipeline
 from ._src.orderers.localflow import LocalFlowOrderer, LocalFlowState
 from ._src.orderers.mst import MSTOrderer, MSTState
 from ._src.orderers.result import OrderingResult, Polyline

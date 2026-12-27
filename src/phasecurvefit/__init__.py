@@ -13,12 +13,13 @@ component names to position arrays (e.g., {"x": array, "y": array}) -
 Main Components
 ---------------
 order : function
-    The primary entry point. With no orderer it runs the default pipeline,
-    ``MSTOrderer() | SOMOrderer()``; pass any ``pcf.orderers`` orderer to choose
-    another algorithm.
-fit_track : function
-    Order, refine and fit a smooth track in one call.
-bootstrap_track : function
+    The primary entry point. With no orderer it runs the default,
+    ``MSTOrderer() | SOMOrderer()``, which needs at least 15 tracers; pass
+    any ``pcf.orderers`` orderer to choose another algorithm.
+TrackPipeline : class
+    Order, refine and fit a smooth track, through a State: ``init``, ``run``,
+    ``fit``, ``result``, ``params`` and ``restart``.
+bootstrap : function
     Fit a track and its uncertainty, by refitting bootstrap resamples.
 combine_results : function
     Combine results from forward and backward walks into a single ordering.
@@ -62,10 +63,11 @@ Create phase-space observations as dictionaries:
 >>> pos = {"x": jnp.array([0.0, 1.0, 2.0]), "y": jnp.array([0.0, 0.5, 1.0])}
 >>> vel = {"x": jnp.array([1.0, 1.0, 1.0]), "y": jnp.array([0.5, 0.5, 0.5])}
 
-Order the observations (an MST backbone, refined by a SOM when there are enough
-observations):
+Order the observations. The default, an MST backbone refined by a SOM, needs
+at least 15 of them, so here take the MST alone, oriented along the velocity:
 
->>> result = pcf.order(pos, vel)
+>>> mst = pcf.orderers.MSTOrderer(orient_by_velocity=True)
+>>> result = pcf.order(pos, vel, mst)
 >>> result.indices
 Array([0, 1, 2], dtype=int32)
 
@@ -105,8 +107,14 @@ __all__: tuple[str, ...] = (
     # Orderers
     "order",
     # End-to-end
-    "fit_track",
-    "bootstrap_track",
+    "TrackPipeline",
+    "FitState",
+    "FitParams",
+    "FitInfo",
+    "Plan",
+    "AlreadyDoneError",
+    "TrackResult",
+    "bootstrap",
     "TrackEnsemble",
     # Query configuration
     "WalkConfig",
@@ -121,8 +129,18 @@ from ._src.algorithm import (
     combine_results,
     order_w,
 )
+from ._src.nn.plan import Plan
+from ._src.nn.result import TrackResult
+from ._src.nn.track_trainer import AlreadyDoneError
 from ._src.orderers.base import order
-from ._src.pipeline import TrackEnsemble, bootstrap_track, fit_track
+from ._src.pipeline import (
+    FitInfo,
+    FitParams,
+    FitState,
+    TrackEnsemble,
+    TrackPipeline,
+    bootstrap,
+)
 from ._src.query_config import WalkConfig
 from ._version import version as __version__
 
