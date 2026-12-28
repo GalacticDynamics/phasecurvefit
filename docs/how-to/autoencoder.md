@@ -276,10 +276,12 @@ placeholder value you trained with. Every velocity component must vary over the 
 `velocity_background_density` overrides the flat density.
 
 To score stars the same way, pass `velocity=True` to `posterior_membership`, with the
-values you trained with: `lambda_v` if the decoder has no `v_width`, the normalized
-`velocity_errors`, and `velocity_background_density` if you set it, changed
-`background_inflate` or score other data than you trained on. After a `TrackTrainer` run
-the training value is `jnp.exp(trainer.params(state).log_bg_velocity)`.
+values you trained with: `lambda_v` if the decoder has no `v_width`, and the normalized
+`position_errors` and `velocity_errors` if you gave any. Also pass `background_density`
+and `velocity_background_density` if you set them, changed `background_inflate` or score
+other data than you trained on. After a `TrackTrainer` run, with
+`params = trainer.params(state)`, the training values are `jnp.exp(params.log_bg_density)`
+and `jnp.exp(params.log_bg_velocity)`.
 
 The coupling term is a log prior, in nats. `lambda_q` and `lambda_v` weight mean squared
 errors in normalized coordinates, so the three terms share a scale only if you set the
