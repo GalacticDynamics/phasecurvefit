@@ -247,7 +247,11 @@ jobs:
         with:
           token: ${{ secrets.CODSPEED_TOKEN }}
           mode: simulation
-          run: uv run --group test pytest tests/benchmarks --codspeed
+          # Always rebuild the package: the build writes `_version.py`, and with a
+          # restored uv cache this job has installed an old build without it.
+          run: >-
+            uv run --reinstall-package phasecurvefit --group test pytest
+            tests/benchmarks --codspeed
 
   status:
     name: CI Pass
