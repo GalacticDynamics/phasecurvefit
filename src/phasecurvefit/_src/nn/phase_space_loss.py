@@ -22,6 +22,14 @@ from phasecurvefit._src.custom_types import FLikeSz0
 from phasecurvefit._src.orderers.base import _NOT_CALLER
 
 
+def _error_variance(errors: Float[Array, "B D"], /) -> Float[Array, "B D"]:
+    """Square of normalized errors, capped so that it cannot overflow float32.
+
+    An error of 1e9 already leaves nothing of the measurement.
+    """
+    return jnp.square(jnp.minimum(errors, 1e9))
+
+
 def _velocity_log_density(
     decoder: AbstractPhaseSpaceTrackNet,
     ws: Float[Array, "B TwoF"],
@@ -47,7 +55,7 @@ def _velocity_log_density(
     else:
         var = jnp.square(jax.vmap(decoder.v_width, (0, None))(gamma, key))
     if velocity_errors is not None:
-        var = var + jnp.square(velocity_errors)
+        var = var + _error_variance(velocity_errors)
     return -jnp.sum(
         0.5 * jnp.square(resid) / var + 0.5 * jnp.log(var), axis=1
     ) - 0.5 * D * jnp.log(2 * jnp.pi)
@@ -81,7 +89,7 @@ def _velocity_log_ratio(
         return log_fg - log_bg_velocity
     extent2 = jnp.exp(-2.0 * log_bg_velocity / velocity_errors.shape[1])
     return log_fg + 0.5 * jnp.sum(
-        jnp.log(extent2 + 2 * jnp.pi * jnp.square(velocity_errors)), axis=1
+        jnp.log(extent2 + 2 * jnp.pi * _error_variance(velocity_errors)), axis=1
     )
 
 

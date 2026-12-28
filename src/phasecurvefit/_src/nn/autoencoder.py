@@ -1265,13 +1265,15 @@ def _check_velocity_mixture(
     if not isinstance(decoder, AbstractPhaseSpaceTrackNet):
         msg = f"{what} needs a phase-space decoder (e.g. `PhaseSpaceTrackNet`)."
         raise ValueError(msg)  # noqa: TRY004
-    if decoder.v_width is None and lambda_v <= 0:
-        msg = (
-            f"{what} needs lambda_v > 0 (got {lambda_v}) or a decoder with a "
-            "v_width: lambda_v sets the width of the velocity density."
-        )
-        raise ValueError(msg)
-    return decoder
+    if decoder.v_width is not None:
+        return decoder
+    # `posterior_membership` is jitted, which traces a NumPy or JAX `lambda_v`.
+    return value_error_if(
+        decoder,
+        lambda_v <= 0,
+        f"{what} needs lambda_v > 0 or a decoder with a v_width: lambda_v sets "
+        "the width of the velocity density.",
+    )
 
 
 def _log_bg_velocity(

@@ -129,11 +129,17 @@ class TrainParams(eqx.Module):
     log_bg_density
         Log of the background density of the mixture membership (0 without
         membership), as fixed from the training data.
+    log_bg_velocity
+        Log of the velocity background density, as fixed from the training data.
+        ``None`` unless the membership has ``velocity_membership``. Its
+        exponential is the ``velocity_background_density`` with which
+        `posterior_membership` scores other data as the training did.
 
     """
 
     model: PathAutoencoder
     log_bg_density: Float[Array, ""]
+    log_bg_velocity: Float[Array, ""] | None
 
 
 class Projection(eqx.Module):
@@ -576,7 +582,11 @@ class TrackTrainer(eqx.Module):
 
     def params(self, state: TrainState, /) -> TrainParams:
         """Return the part of ``state`` that applies to any data."""
-        return TrainParams(model=state.model, log_bg_density=state.log_bg_density)
+        return TrainParams(
+            model=state.model,
+            log_bg_density=state.log_bg_density,
+            log_bg_velocity=state.log_bg_velocity,
+        )
 
     def restart(
         self,
