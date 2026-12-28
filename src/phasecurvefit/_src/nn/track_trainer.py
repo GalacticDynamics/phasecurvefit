@@ -55,6 +55,7 @@ from .train_state import (
     _init_state,
     _is_concrete,
     _run_phase,
+    _same_membership,
     _where_tree,
 )
 from .trainer import default_optimizer
@@ -128,11 +129,18 @@ class TrainParams(eqx.Module):
     log_bg_density
         Log of the background density of the mixture membership (0 without
         membership), as fixed from the training data.
+    log_bg_velocity
+        Log of the velocity background density on each axis, as fixed from the
+        training data.
+        ``None`` unless the membership has ``velocity_membership``. Its
+        exponential is the ``velocity_background_density`` with which
+        `posterior_membership` scores other data as the training did.
 
     """
 
     model: PathAutoencoder
     log_bg_density: Float[Array, ""]
+    log_bg_velocity: Float[Array, " D"] | None
 
 
 class Projection(eqx.Module):
@@ -575,7 +583,11 @@ class TrackTrainer(eqx.Module):
 
     def params(self, state: TrainState, /) -> TrainParams:
         """Return the part of ``state`` that applies to any data."""
-        return TrainParams(model=state.model, log_bg_density=state.log_bg_density)
+        return TrainParams(
+            model=state.model,
+            log_bg_density=state.log_bg_density,
+            log_bg_velocity=state.log_bg_velocity,
+        )
 
     def restart(
         self,
@@ -624,7 +636,7 @@ class TrackTrainer(eqx.Module):
         if at not in _PHASES:
             msg = f"at must be one of {_PHASES}, got {at!r}."
             raise ValueError(msg)
-        if (self.membership is not None) != state.membership:
+        if not _same_membership(self.membership, state):
             msg = (
                 "the trainer's membership differs from the one the state was "
                 "initialised with: restart with the same trainer."

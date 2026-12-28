@@ -22,6 +22,77 @@ from phasecurvefit._src.custom_types import FLikeSz0
 from phasecurvefit._src.orderers.base import _NOT_CALLER
 
 
+def _error_variance(errors: Float[Array, "B D"], /) -> Float[Array, "B D"]:
+    """Square of normalized errors, capped so that it cannot overflow float32.
+
+    An error of 1e9 already leaves nothing of the measurement.
+    """
+    return jnp.square(jnp.minimum(errors, 1e9))
+
+
+def _velocity_log_density(
+    decoder: AbstractPhaseSpaceTrackNet,
+    ws: Float[Array, "B TwoF"],
+    gamma: Float[Array, " B"],
+    key: PRNGKeyArray | None,
+    /,
+    *,
+    velocity_errors: Float[Array, "B D"] | None = None,
+    lambda_v: FLikeSz0 = 1.0,
+) -> Float[Array, " B"]:
+    r"""Log density of each sample's velocity about the track velocity.
+
+    A Gaussian on each component, with variance $\sigma_v^2 + e^2$ for a velocity
+    error $e$ (``velocity_errors``, normalized units). $\sigma_v$ is the fitted
+    width of the decoder's ``v_width``, or the constant $1 / \sqrt{2 \lambda_v}$
+    without one. For a fitted width it is minus the velocity term of
+    `_phase_space_sample_terms`.
+    """
+    D = ws.shape[1] // 2
+    resid = ws[:, D:] - jax.vmap(decoder.velocity, (0, None))(gamma, key)
+    if decoder.v_width is None:
+        var = jnp.broadcast_to(1.0 / (2.0 * lambda_v), resid.shape)
+    else:
+        var = jnp.square(jax.vmap(decoder.v_width, (0, None))(gamma, key))
+    if velocity_errors is not None:
+        var = var + _error_variance(velocity_errors)
+    return -jnp.sum(
+        0.5 * jnp.square(resid) / var + 0.5 * jnp.log(var), axis=1
+    ) - 0.5 * D * jnp.log(2 * jnp.pi)
+
+
+def _velocity_log_ratio(
+    decoder: AbstractPhaseSpaceTrackNet,
+    ws: Float[Array, "B TwoF"],
+    gamma: Float[Array, " B"],
+    key: PRNGKeyArray | None,
+    /,
+    *,
+    log_bg_velocity: Float[Array, " D"],
+    velocity_errors: Float[Array, "B D"] | None = None,
+    lambda_v: FLikeSz0 = 1.0,
+) -> Float[Array, " B"]:
+    r"""Log ratio of the track's to the background's density at each velocity.
+
+    This is the factor the velocity adds to the mixture membership. The track's
+    density is `_velocity_log_density`. The background's is flat, with density
+    $1 / L_d$ on axis $d$ for tracers without errors (``log_bg_velocity`` is its
+    log on each axis). An error spreads it as it spreads the track's Gaussian, to
+    $1 / \sqrt{L_d^2 + 2 \pi e_d^2}$, the peak of a density of that width. So the
+    ratio on an axis goes to 1 as its error grows, and a velocity component that
+    was hardly measured says nothing about membership.
+    """
+    log_fg = _velocity_log_density(
+        decoder, ws, gamma, key, velocity_errors=velocity_errors, lambda_v=lambda_v
+    )
+    if velocity_errors is None:
+        return log_fg - jnp.sum(log_bg_velocity)
+    extent2 = jnp.exp(-2.0 * log_bg_velocity)
+    return log_fg + 0.5 * jnp.sum(
+        jnp.log(extent2 + 2 * jnp.pi * _error_variance(velocity_errors)), axis=1
+    )
+
+
 def _phase_space_sample_terms(
     decoder: AbstractPhaseSpaceTrackNet,
     ws: Float[Array, "B TwoF"],
@@ -65,22 +136,17 @@ def _phase_space_sample_terms(
 
     """
     D = ws.shape[1] // 2
-    vs_pred = jax.vmap(decoder.velocity, (0, None))(gamma, key)
-    resid_v = ws[:, D:] - vs_pred
-    v_width = decoder.v_width
-    if v_width is None:
+    if decoder.v_width is None:
+        resid_v = ws[:, D:] - jax.vmap(decoder.velocity, (0, None))(gamma, key)
         if velocity_errors is not None:
             resid_v = resid_v / jnp.sqrt(
-                1.0 + 2.0 * lambda_v * jnp.square(velocity_errors)
+                1.0 + 2.0 * lambda_v * _error_variance(velocity_errors)
             )
         vel_term = lambda_v * jnp.sum(jnp.square(resid_v), axis=1)
     else:
-        var = jnp.square(jax.vmap(v_width, (0, None))(gamma, key))
-        if velocity_errors is not None:
-            var = var + jnp.square(velocity_errors)
-        vel_term = jnp.sum(
-            0.5 * jnp.square(resid_v) / var + 0.5 * jnp.log(var), axis=1
-        ) + 0.5 * D * jnp.log(2 * jnp.pi)
+        vel_term = -_velocity_log_density(
+            decoder, ws, gamma, key, velocity_errors=velocity_errors
+        )
 
     coupling = decoder.coupling
     if coupling is None:

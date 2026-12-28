@@ -384,6 +384,13 @@ class TestMixtureMembershipConfig:
         qs = jnp.array([[0.0, 0.0], [100.0, 100.0]])
         assert cfg.resolve_background_density(qs) == pytest.approx(0.123)
 
+    @pytest.mark.parametrize("density", [-1.0, 0.0, float("nan")])
+    def test_resolve_background_density_refuses(self, density: float) -> None:
+        """A density that is not positive is refused, NaN included."""
+        cfg = MixtureMembershipConfig(background_density=density)
+        with pytest.raises(ValueError, match="background_density must be positive"):
+            cfg.resolve_background_density(jnp.zeros((2, 2)))
+
     def test_resolve_background_density_derives(self) -> None:
         """With no explicit value, derive it from the field extent."""
         cfg = MixtureMembershipConfig()

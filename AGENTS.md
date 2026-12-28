@@ -145,9 +145,9 @@ modelling the track. Training is built on `jaxmore.nn`.
   with `OrderingTrainingConfig` trains an encoder alone
 - Resumable training: `Plan` (`order` steps for the orderer, then epochs per
   phase, static), `TrainState` (model, optimizer states, `done` / `planned`,
-  `phase_ends`, `log_bg_density`, keys; one pytree structure for its whole
-  life), driven by `TrackTrainer.run`. A phase run for n1 and then n2 epochs
-  equals one run of n1 + n2: epoch keys are
+  `phase_ends`, `log_bg_density`, `log_bg_velocity`, keys; one pytree structure
+  for its whole life), driven by `TrackTrainer.run`. A phase run for n1 and then
+  n2 epochs equals one run of n1 + n2: epoch keys are
   `fold_in(fold_in(key, phase), epoch)` and every schedule is a clipped function
   of the global epoch and the planned length
 - `fill_ordering_gaps(result, autoencoder)`: Fill in skipped indices

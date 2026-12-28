@@ -561,6 +561,11 @@ def uniform_background_density(
     0.25
 
     """
+    return 1.0 / jnp.prod(_axis_extents(qs, inflate))
+
+
+def _axis_extents(qs: Float[Array, "N D"], inflate: float, /) -> Float[Array, " D"]:
+    """Width of the flat background on each axis."""
     if inflate <= 0:
         msg = f"inflate must be positive, got {inflate}."
         raise ValueError(msg)
@@ -569,8 +574,17 @@ def uniform_background_density(
     # A degenerate axis (all points share a coordinate) would give zero volume
     # and an infinite density. Treat it as unit extent -- the axis carries no
     # information either way.
-    extent = jnp.where(extent > 0, extent, 1.0)
-    return 1.0 / jnp.prod(extent)
+    return jnp.where(extent > 0, extent, 1.0)
+
+
+def _split_density(
+    density: float | FSz0 | Float[Array, " D"], n_dims: int, /
+) -> Float[Array, " D"]:
+    """Density on each axis; one number is split evenly over the axes."""
+    density = jnp.asarray(density)
+    if density.ndim == 0:
+        density = density ** (1.0 / n_dims)
+    return jnp.broadcast_to(density, (n_dims,))
 
 
 def _log_foreground_density(r2: FSzN, sigma: FSzN, n_dims: int, /) -> FSzN:
@@ -682,6 +696,7 @@ def mixture_membership_loss(
     rampup: FSz0 | float = 1.0,
     weights: FSzN | None = None,
     position_errors: Float[Array, "N D"] | None = None,
+    log_ratio_extra: FSzN | None = None,
 ) -> tuple[FSz0, FSzN]:
     r"""Negative log-likelihood of the foreground/background mixture.
 
@@ -742,6 +757,11 @@ def mixture_membership_loss(
         intrinsic width and a poorly measured star is neither pulled hard onto
         the track nor mistaken for background. ``None`` (default) means no
         measurement error.
+    log_ratio_extra : Array, shape (N,), optional
+        Log ratio of the foreground to the background density of further data on
+        each star, such as its velocity. The loss is then relative to the
+        background density of those data, a constant that trains nothing.
+        ``None`` (default) adds nothing.
 
     Returns
     -------
@@ -796,6 +816,8 @@ def mixture_membership_loss(
         if position_errors is None
         else _log_foreground_density_obs(resid, sigma, position_errors)
     )
+    if log_ratio_extra is not None:
+        log_density = log_density + log_ratio_extra
     log_fg = jnp.log(prob_eff) + log_density
     log_bg = jnp.log1p(-prob_eff) + log_bg_density
 
@@ -856,6 +878,7 @@ class MixtureMembershipConfig:
         training positions via `uniform_background_density`.
     background_inflate : float
         Passed to `uniform_background_density` when ``background_density`` is
+        None, and for the velocities when ``velocity_background_density`` is
         None. Increase if the observed stars do not fill the survey footprint.
     width_size, depth : int
         Architecture of the `WidthNet`.
@@ -863,6 +886,24 @@ class MixtureMembershipConfig:
         Weight on the velocity-alignment term, which is reweighted by the
         posterior responsibility so that outliers cannot drag the track's
         tangent. Set to 0 to disable the velocity term entirely.
+    velocity_membership : bool
+        For a phase-space decoder, put the velocity into the mixture. The
+        foreground density gets a Gaussian factor in the velocity about the track
+        velocity, with the width of the decoder's ``v_width`` (or the constant
+        $1 / \sqrt{2 \lambda_v}$ without one) and any velocity error added in
+        quadrature. The background gets a flat density over the field's velocity
+        extent, spread by the same error, so a velocity that was hardly measured
+        drops out of the likelihood (the encoder still reads its value). A star
+        whose velocity is far from the track's is then pulled towards the
+        background even if its position is on the track, and the velocity
+        residual no longer enters the loss as a separate responsibility weighted
+        term. Every velocity component must vary over the data, and ``lambda_v``
+        must be positive without a ``v_width``. ``False`` (default) keeps the
+        position-only mixture.
+    velocity_background_density : float | None
+        The flat velocity background density, split evenly over the axes. If None
+        (default), computed from the extent of the training velocities on each
+        axis with ``background_inflate``.
 
     Examples
     --------
@@ -900,6 +941,9 @@ class MixtureMembershipConfig:
 
     lambda_velocity: float = 1.0
 
+    velocity_membership: bool = False
+    velocity_background_density: float | None = None
+
     __citation__: ClassVar[str] = "https://arxiv.org/abs/1008.4686"
 
     def __post_init__(self) -> None:
@@ -933,10 +977,27 @@ class MixtureMembershipConfig:
             key=key,
         )
 
+    def resolve_velocity_background_density(
+        self, vs: Real[Array, "N D"], /
+    ) -> Float[Array, " D"]:
+        """Return the velocity background density on each axis.
+
+        Derived from `vs`, or the configured density split evenly over the axes.
+        """
+        if self.velocity_background_density is not None:
+            if not self.velocity_background_density > 0:
+                msg = (
+                    "velocity_background_density must be positive, got "
+                    f"{self.velocity_background_density}."
+                )
+                raise ValueError(msg)
+            return _split_density(self.velocity_background_density, vs.shape[1])
+        return 1.0 / _axis_extents(vs, self.background_inflate)
+
     def resolve_background_density(self, qs: Real[Array, "N D"], /) -> FSz0 | float:
         """Return the configured background density, or derive it from `qs`."""
         if self.background_density is not None:
-            if self.background_density <= 0:
+            if not self.background_density > 0:
                 msg = (
                     "background_density must be positive, got "
                     f"{self.background_density}."

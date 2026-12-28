@@ -260,6 +260,29 @@ ramp * L_couple`, plus the membership term. The position term is `lambda_q * L_q
 terms on or off. `lambda_v` is the weight of the velocity
 error, and it is ignored by position-only decoders.
 
+With `membership=` the velocity can also enter the mixture itself. Set
+`MixtureMembershipConfig(velocity_membership=True)` and the foreground density gets a
+Gaussian factor in the velocity about the track velocity (width from the decoder's
+`v_width`, or `1 / sqrt(2 * lambda_v)` without one, plus any velocity error in
+quadrature), while the background gets a flat density over the velocity extent. A star
+that sits on the track but moves against it is then background, which a position-only
+mixture cannot tell. The velocity term is then part of the mixture likelihood and is not
+added again. A velocity error spreads the background as well, so a velocity component
+that was hardly measured, such as a missing radial velocity with a very large error,
+drops out of the likelihood, and the star's position and other components decide it. The
+encoder does not see the errors. It still reads the value you put in for the missing
+component when it predicts `gamma` and the prior membership, so score stars with the same
+placeholder value you trained with. Every velocity component must vary over the data.
+`velocity_background_density` overrides the flat density.
+
+To score stars the same way, pass `velocity=True` to `posterior_membership`, with the
+values you trained with: `lambda_v` if the decoder has no `v_width`, and the normalized
+`position_errors` and `velocity_errors` if you gave any. Also pass `background_density`
+and `velocity_background_density` if you set them, changed `background_inflate` or score
+other data than you trained on. After a `TrackTrainer` run, with
+`params = trainer.params(state)`, the training values are `jnp.exp(params.log_bg_density)`
+and `jnp.exp(params.log_bg_velocity)`.
+
 The coupling term is a log prior, in nats. `lambda_q` and `lambda_v` weight mean squared
 errors in normalized coordinates, so the three terms share a scale only if you set the
 two weights as inverse variances, `lambda_q = lambda_v = 1 / (2 sigma**2)`, with
