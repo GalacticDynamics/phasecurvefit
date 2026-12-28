@@ -565,6 +565,7 @@ document.write(`
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.TrackResult.track_range"><code class="docutils literal notranslate"><span class="pre">TrackResult.track_range</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.TrackResult.phase_space"><code class="docutils literal notranslate"><span class="pre">TrackResult.phase_space()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.TrackResult.misalignment"><code class="docutils literal notranslate"><span class="pre">TrackResult.misalignment()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.TrackResult.velocity_width"><code class="docutils literal notranslate"><span class="pre">TrackResult.velocity_width()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.TrackResult.coupling_kappa"><code class="docutils literal notranslate"><span class="pre">TrackResult.coupling_kappa()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.TrackResult.velocity_aware"><code class="docutils literal notranslate"><span class="pre">TrackResult.velocity_aware</span></code></a></li>
 </ul>
@@ -866,6 +867,7 @@ document.write(`
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PathAutoencoder.encode"><code class="docutils literal notranslate"><span class="pre">PathAutoencoder.encode()</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PathAutoencoder.gamma_range"><code class="docutils literal notranslate"><span class="pre">PathAutoencoder.gamma_range</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PathAutoencoder.misalignment"><code class="docutils literal notranslate"><span class="pre">PathAutoencoder.misalignment()</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PathAutoencoder.velocity_width"><code class="docutils literal notranslate"><span class="pre">PathAutoencoder.velocity_width()</span></code></a></li>
 </ul>
 </li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingNet"><code class="docutils literal notranslate"><span class="pre">OrderingNet</span></code></a><ul class="nav section-nav flex-column">
@@ -962,16 +964,18 @@ document.write(`
 </li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractPhaseSpaceTrackNet"><code class="docutils literal notranslate"><span class="pre">AbstractPhaseSpaceTrackNet</span></code></a><ul class="nav section-nav flex-column">
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractPhaseSpaceTrackNet.coupling"><code class="docutils literal notranslate"><span class="pre">AbstractPhaseSpaceTrackNet.coupling</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractPhaseSpaceTrackNet.v_width"><code class="docutils literal notranslate"><span class="pre">AbstractPhaseSpaceTrackNet.v_width</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractPhaseSpaceTrackNet.velocity"><code class="docutils literal notranslate"><span class="pre">AbstractPhaseSpaceTrackNet.velocity()</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractPhaseSpaceTrackNet.phase_space"><code class="docutils literal notranslate"><span class="pre">AbstractPhaseSpaceTrackNet.phase_space()</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractPhaseSpaceTrackNet.out_size"><code class="docutils literal notranslate"><span class="pre">AbstractPhaseSpaceTrackNet.out_size</span></code></a></li>
 </ul>
 </li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PhaseSpaceTrackNet"><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet</span></code></a><ul class="nav section-nav flex-column">
-<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PhaseSpaceTrackNet.q"><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet.q</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PhaseSpaceTrackNet.phase_space"><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet.phase_space()</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PhaseSpaceTrackNet.q"><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet.q</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PhaseSpaceTrackNet.v"><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet.v</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PhaseSpaceTrackNet.coupling"><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet.coupling</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PhaseSpaceTrackNet.v_width"><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet.v_width</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PhaseSpaceTrackNet.out_size"><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet.out_size</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PhaseSpaceTrackNet.velocity"><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet.velocity()</span></code></a></li>
 </ul>
@@ -999,6 +1003,14 @@ document.write(`
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.LearnedTangentCoupling.kappa"><code class="docutils literal notranslate"><span class="pre">LearnedTangentCoupling.kappa()</span></code></a></li>
 </ul>
 </li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.VelocityWidthNet"><code class="docutils literal notranslate"><span class="pre">VelocityWidthNet</span></code></a><ul class="nav section-nav flex-column">
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.VelocityWidthNet.out_size"><code class="docutils literal notranslate"><span class="pre">VelocityWidthNet.out_size</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.VelocityWidthNet.sigma_min"><code class="docutils literal notranslate"><span class="pre">VelocityWidthNet.sigma_min</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.VelocityWidthNet.width_size"><code class="docutils literal notranslate"><span class="pre">VelocityWidthNet.width_size</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.VelocityWidthNet.depth"><code class="docutils literal notranslate"><span class="pre">VelocityWidthNet.depth</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.VelocityWidthNet.mlp"><code class="docutils literal notranslate"><span class="pre">VelocityWidthNet.mlp</span></code></a></li>
+</ul>
+</li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractAutoencoder"><code class="docutils literal notranslate"><span class="pre">AbstractAutoencoder</span></code></a><ul class="nav section-nav flex-column">
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractAutoencoder.encoder"><code class="docutils literal notranslate"><span class="pre">AbstractAutoencoder.encoder</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractAutoencoder.decoder"><code class="docutils literal notranslate"><span class="pre">AbstractAutoencoder.decoder</span></code></a></li>
@@ -1007,6 +1019,7 @@ document.write(`
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractAutoencoder.encode"><code class="docutils literal notranslate"><span class="pre">AbstractAutoencoder.encode()</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractAutoencoder.decode"><code class="docutils literal notranslate"><span class="pre">AbstractAutoencoder.decode()</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractAutoencoder.decode_phase_space"><code class="docutils literal notranslate"><span class="pre">AbstractAutoencoder.decode_phase_space()</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractAutoencoder.velocity_width"><code class="docutils literal notranslate"><span class="pre">AbstractAutoencoder.velocity_width()</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractAutoencoder.misalignment"><code class="docutils literal notranslate"><span class="pre">AbstractAutoencoder.misalignment()</span></code></a></li>
 </ul>
 </li>
@@ -1023,6 +1036,7 @@ document.write(`
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.EncoderExternalDecoder.encode"><code class="docutils literal notranslate"><span class="pre">EncoderExternalDecoder.encode()</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.EncoderExternalDecoder.gamma_range"><code class="docutils literal notranslate"><span class="pre">EncoderExternalDecoder.gamma_range</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.EncoderExternalDecoder.misalignment"><code class="docutils literal notranslate"><span class="pre">EncoderExternalDecoder.misalignment()</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.EncoderExternalDecoder.velocity_width"><code class="docutils literal notranslate"><span class="pre">EncoderExternalDecoder.velocity_width()</span></code></a></li>
 </ul>
 </li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.RunningMeanDecoder"><code class="docutils literal notranslate"><span class="pre">RunningMeanDecoder</span></code></a><ul class="nav section-nav flex-column">
@@ -2086,6 +2100,22 @@ The positions equal <code class="docutils literal notranslate"><span class="pre"
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
 <dd class="field-even"><p><span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.jax.dev/en/latest/_autosummary/jax.Array.html#jax.Array" title="(in JAX)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Array</span></code></a></span></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="phasecurvefit.TrackResult.velocity_width">
+<span class="sig-name descname"><span class="pre">velocity_width</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">gamma</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.jax.dev/en/latest/_autosummary/jax.Array.html#jax.Array" title="(in JAX)"><span class="pre">Array</span></a></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.TrackResult.velocity_width" title="Link to this definition">#</a></dt>
+<dd><p>Fitted velocity dispersion $sigma_v(gamma)$, in physical units.</p>
+<p>See <cite>AbstractAutoencoder.velocity_width</cite>. <code class="docutils literal notranslate"><span class="pre">gamma</span></code> must lie within
+<cite>gamma_range</cite>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>gamma</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.jax.dev/en/latest/_autosummary/jax.Array.html#jax.Array" title="(in JAX)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Array</span></code></a></span>)</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapping</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a>, <a class="reference external" href="https://docs.jax.dev/en/latest/_autosummary/jax.Array.html#jax.Array" title="(in JAX)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Array</span></code></a>]</span></p>
 </dd>
 </dl>
 </dd></dl>
@@ -5905,6 +5935,53 @@ so it raises. Values near $pi$ mean $gamma$ runs against the velocity.</p>
 </dl>
 </dd></dl>
 
+<dl class="py method">
+<dt class="sig sig-object py" id="phasecurvefit.nn.PathAutoencoder.velocity_width">
+<span class="sig-name descname"><span class="pre">velocity_width</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">gamma</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.PathAutoencoder.velocity_width" title="Link to this definition">#</a></dt>
+<dd><p>Fitted velocity dispersion $sigma_v(gamma)$, in physical units.</p>
+<p>The scatter of the tracers’ velocities about the track velocity, one
+width per velocity component, in the units of the velocities (the
+normalized width times the normalizer’s scale).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>gamma</strong> (<em>Array</em>) – Ordering parameter, shape (N,) or a scalar.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>sigma_v</strong> – Width of each velocity component, shape (N,) (a scalar for scalar
+<code class="docutils literal notranslate"><span class="pre">gamma</span></code>), with the keys of the velocities.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a> of Array</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If the decoder has no <code class="docutils literal notranslate"><span class="pre">v_width</span></code>.</p>
+</dd>
+</dl>
+<p class="rubric">Examples</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">jax.random</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jr</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">phasecurvefit</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pcf</span>
+</pre></div>
+</div>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="n">t</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mi">20</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">qs</span><span class="p">,</span> <span class="n">ps</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">t</span><span class="p">,</span> <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="n">t</span><span class="o">**</span><span class="mi">2</span><span class="p">},</span> <span class="p">{</span><span class="s2">&quot;vx&quot;</span><span class="p">:</span> <span class="mi">1</span> <span class="o">+</span> <span class="n">t</span><span class="p">,</span> <span class="s2">&quot;vy&quot;</span><span class="p">:</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">t</span><span class="p">}</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">norm</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">StandardScalerNormalizer</span><span class="p">(</span><span class="n">qs</span><span class="p">,</span> <span class="n">ps</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">kq</span><span class="p">,</span> <span class="n">kv</span><span class="p">,</span> <span class="n">kw</span><span class="p">,</span> <span class="n">ka</span> <span class="o">=</span> <span class="n">jr</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">jr</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="mi">4</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">decoder</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">PhaseSpaceTrackNet</span><span class="p">(</span>
+<span class="gp">... </span>    <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackNet</span><span class="p">(</span><span class="n">out_size</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">kq</span><span class="p">),</span>
+<span class="gp">... </span>    <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackNet</span><span class="p">(</span><span class="n">out_size</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">kv</span><span class="p">),</span>
+<span class="gp">... </span>    <span class="n">v_width</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">VelocityWidthNet</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">kw</span><span class="p">),</span>
+<span class="gp">... </span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">ae</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">PathAutoencoder</span><span class="o">.</span><span class="n">make</span><span class="p">(</span>
+<span class="gp">... </span>    <span class="n">norm</span><span class="p">,</span> <span class="n">gamma_range</span><span class="o">=</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">),</span> <span class="n">decoder</span><span class="o">=</span><span class="n">decoder</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">ka</span>
+<span class="gp">... </span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">sigma</span> <span class="o">=</span> <span class="n">ae</span><span class="o">.</span><span class="n">velocity_width</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mi">5</span><span class="p">))</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">sigma</span><span class="p">[</span><span class="s2">&quot;vx&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">shape</span>
+<span class="go">(5,)</span>
+</pre></div>
+</div>
+</dd></dl>
+
 </dd></dl>
 
 <dl class="py class">
@@ -6044,7 +6121,8 @@ makes a new trainer, which compiles again.</p></li>
 <li><p><strong>lambda_v</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Any" title="(in Python v3.15)"><code class="xref py py-data docutils literal notranslate"><span class="pre">Any</span></code></a></span>) – Weight of the velocity reconstruction of a phase-space decoder (phases 2
 and 3). It stands for an intrinsic velocity width
 $sigma_v^2 = 1 / (2 lambda_v)$, which velocity errors add to in
-quadrature.</p></li>
+quadrature. Phase 3 does not use it when the decoder has a <code class="docutils literal notranslate"><span class="pre">v_width</span></code>,
+whose fitted $sigma_v(gamma)$ sets the width instead.</p></li>
 <li><p><strong>target_window</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Any" title="(in Python v3.15)"><code class="xref py py-data docutils literal notranslate"><span class="pre">Any</span></code></a></span>) – Width in $gamma$ of the running mean the decoder fits in phase 2.</p></li>
 <li><p><strong>weight_by_density</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">bool</span></code></a> | <a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapping</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a>, <a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Any" title="(in Python v3.15)"><code class="xref py py-data docutils literal notranslate"><span class="pre">Any</span></code></a>]</span>) – Weight tracers by their inverse density in $gamma$ in phase 3, or a
 mapping of options for the density estimate (<code class="docutils literal notranslate"><span class="pre">bandwidth</span></code>). Use with
@@ -6199,14 +6277,18 @@ them. With <code class="docutils literal notranslate"><span class="pre">membersh
 width in the mixture likelihood; without it they weight each
 position residual by its inverse variance. Velocity errors need a
 phase-space decoder: each squared velocity residual is divided by
-$1 + 2 lambda_v e^2$. <code class="docutils literal notranslate"><span class="pre">None</span></code> takes the ordering’s own.</p></li>
+$1 + 2 lambda_v e^2$, or, if the decoder has a <code class="docutils literal notranslate"><span class="pre">v_width</span></code>, the
+error adds to the fitted width in quadrature. <code class="docutils literal notranslate"><span class="pre">None</span></code> takes the
+ordering’s own.</p></li>
 <li><p><strong>velocity_errors</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapping</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a>, <code class="xref py py-data docutils literal notranslate"><span class="pre">Union</span></code>[<code class="xref py py-class docutils literal notranslate"><span class="pre">Real[Array,</span> <span class="pre">'N']</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">Real[ndarray,</span> <span class="pre">'N']</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">Real[TypedNdArray,</span> <span class="pre">'N']</span></code>]] | <a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></a></span>) – 1-sigma measurement errors per axis, dicts with the positions’ and
 the velocities’ keys, in their units. Only the joint phase uses
 them. With <code class="docutils literal notranslate"><span class="pre">membership</span></code> the position errors join the foreground
 width in the mixture likelihood; without it they weight each
 position residual by its inverse variance. Velocity errors need a
 phase-space decoder: each squared velocity residual is divided by
-$1 + 2 lambda_v e^2$. <code class="docutils literal notranslate"><span class="pre">None</span></code> takes the ordering’s own.</p></li>
+$1 + 2 lambda_v e^2$, or, if the decoder has a <code class="docutils literal notranslate"><span class="pre">v_width</span></code>, the
+error adds to the fitted width in quadrature. <code class="docutils literal notranslate"><span class="pre">None</span></code> takes the
+ordering’s own.</p></li>
 <li><p><strong>exclude</strong> (<span class="sphinx_autodoc_typehints-type"><code class="xref py py-class docutils literal notranslate"><span class="pre">Bool[Array,</span> <span class="pre">'N']</span></code> | <a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></a></span>) – Tracers to keep out of the fit of the track, e.g. the progenitor
 and the dense clump round it, which sit off the stream’s smooth
 track and would drag it. <code class="docutils literal notranslate"><span class="pre">True</span></code> marks a tracer to leave out. An
@@ -6941,6 +7023,12 @@ through <a class="reference internal" href="#phasecurvefit.nn.AbstractPhaseSpace
 <dd><p>Optional prior tying the velocity direction to the track tangent.</p>
 </dd></dl>
 
+<dl class="py attribute">
+<dt class="sig sig-object py" id="phasecurvefit.nn.AbstractPhaseSpaceTrackNet.v_width">
+<span class="sig-name descname"><span class="pre">v_width</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.kidger.site/equinox/api/module/advanced_fields/#equinox.AbstractVar" title="(in Equinox v0.0.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">AbstractVar</span></code></a><span class="pre">[VelocityWidthNet</span> <span class="pre">|</span> <span class="pre">None]</span></em><a class="headerlink" href="#phasecurvefit.nn.AbstractPhaseSpaceTrackNet.v_width" title="Link to this definition">#</a></dt>
+<dd><p>Optional fitted velocity dispersion $sigma_v(gamma)$.</p>
+</dd></dl>
+
 <dl class="py method">
 <dt class="sig sig-object py" id="phasecurvefit.nn.AbstractPhaseSpaceTrackNet.velocity">
 <em class="property"><span class="k"><span class="pre">abstractmethod</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">velocity</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">gamma</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Real</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">''</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Key</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">''</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">UInt32</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'2'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">UInt32</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'4'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.AbstractPhaseSpaceTrackNet.velocity" title="Link to this definition">#</a></dt>
@@ -6984,7 +7072,7 @@ through <a class="reference internal" href="#phasecurvefit.nn.AbstractPhaseSpace
 
 <dl class="py class">
 <dt class="sig sig-object py" id="phasecurvefit.nn.PhaseSpaceTrackNet">
-<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">phasecurvefit.nn.</span></span><span class="sig-name descname"><span class="pre">PhaseSpaceTrackNet</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">q</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#phasecurvefit.nn.AbstractTrackNet" title="phasecurvefit._src.nn.track_net.AbstractTrackNet"><span class="pre">AbstractTrackNet</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">v</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#phasecurvefit.nn.AbstractTrackNet" title="phasecurvefit._src.nn.track_net.AbstractTrackNet"><span class="pre">AbstractTrackNet</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">coupling</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#phasecurvefit.nn.AbstractCoupling" title="phasecurvefit._src.nn.coupling.AbstractCoupling"><span class="pre">AbstractCoupling</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.PhaseSpaceTrackNet" title="Link to this definition">#</a></dt>
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">phasecurvefit.nn.</span></span><span class="sig-name descname"><span class="pre">PhaseSpaceTrackNet</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">q</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#phasecurvefit.nn.AbstractTrackNet" title="phasecurvefit._src.nn.track_net.AbstractTrackNet"><span class="pre">AbstractTrackNet</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">v</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#phasecurvefit.nn.AbstractTrackNet" title="phasecurvefit._src.nn.track_net.AbstractTrackNet"><span class="pre">AbstractTrackNet</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">coupling</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#phasecurvefit.nn.AbstractCoupling" title="phasecurvefit._src.nn.coupling.AbstractCoupling"><span class="pre">AbstractCoupling</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">v_width</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#phasecurvefit.nn.VelocityWidthNet" title="phasecurvefit._src.nn.phase_space_track_net.VelocityWidthNet"><span class="pre">VelocityWidthNet</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.PhaseSpaceTrackNet" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#phasecurvefit.nn.AbstractPhaseSpaceTrackNet" title="phasecurvefit._src.nn.phase_space_track_net.AbstractPhaseSpaceTrackNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">AbstractPhaseSpaceTrackNet</span></code></a></p>
 <p>A position net and a velocity net sharing the ordering parameter.</p>
 <dl class="field-list simple">
@@ -6995,11 +7083,15 @@ through <a class="reference internal" href="#phasecurvefit.nn.AbstractPhaseSpace
 <code class="docutils literal notranslate"><span class="pre">q</span></code>.</p></li>
 <li><p><strong>coupling</strong> (<a class="reference internal" href="#phasecurvefit.nn.AbstractCoupling" title="phasecurvefit.nn.AbstractCoupling"><em>AbstractCoupling</em></a><em> | </em><em>None</em>) – Optional prior on the angle between the velocity and the tangent
 $mathrm{d}q/mathrm{d}gamma$. Default: <code class="docutils literal notranslate"><span class="pre">None</span></code> (no coupling).</p></li>
+<li><p><strong>v_width</strong> (<a class="reference internal" href="#phasecurvefit.nn.VelocityWidthNet" title="phasecurvefit.nn.VelocityWidthNet"><em>VelocityWidthNet</em></a><em> | </em><em>None</em>) – Optional fitted velocity dispersion $sigma_v(gamma)$. With it the
+velocity term of the joint loss is a Gaussian likelihood with that width
+and <code class="docutils literal notranslate"><span class="pre">lambda_v</span></code> is not used there. Default: <code class="docutils literal notranslate"><span class="pre">None</span></code> (the constant width
+<code class="docutils literal notranslate"><span class="pre">lambda_v</span></code> stands for).</p></li>
 </ul>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
-<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If <code class="docutils literal notranslate"><span class="pre">v.out_size</span> <span class="pre">!=</span> <span class="pre">q.out_size</span></code>, or if there is a coupling and
-<code class="docutils literal notranslate"><span class="pre">out_size</span></code> is not 2 or 3.</p>
+<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If <code class="docutils literal notranslate"><span class="pre">v.out_size</span> <span class="pre">!=</span> <span class="pre">q.out_size</span></code>, if <code class="docutils literal notranslate"><span class="pre">v_width.out_size</span></code> differs, or if
+there is a coupling and <code class="docutils literal notranslate"><span class="pre">out_size</span></code> is not 2 or 3.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
@@ -7027,11 +7119,6 @@ $mathrm{d}q/mathrm{d}gamma$. Default: <code class="docutils literal notranslate"
 <span class="go">((2,), (2,))</span>
 </pre></div>
 </div>
-<dl class="py attribute">
-<dt class="sig sig-object py" id="phasecurvefit.nn.PhaseSpaceTrackNet.q">
-<span class="sig-name descname"><span class="pre">q</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference internal" href="#phasecurvefit.nn.AbstractTrackNet" title="phasecurvefit._src.nn.track_net.AbstractTrackNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">AbstractTrackNet</span></code></a></em><a class="headerlink" href="#phasecurvefit.nn.PhaseSpaceTrackNet.q" title="Link to this definition">#</a></dt>
-<dd></dd></dl>
-
 <dl class="py method">
 <dt class="sig sig-object py" id="phasecurvefit.nn.PhaseSpaceTrackNet.phase_space">
 <span class="sig-name descname"><span class="pre">phase_space</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">gamma</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Real</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">''</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Key</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">''</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">UInt32</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'2'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">UInt32</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'4'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.PhaseSpaceTrackNet.phase_space" title="Link to this definition">#</a></dt>
@@ -7050,6 +7137,11 @@ $mathrm{d}q/mathrm{d}gamma$. Default: <code class="docutils literal notranslate"
 </dd></dl>
 
 <dl class="py attribute">
+<dt class="sig sig-object py" id="phasecurvefit.nn.PhaseSpaceTrackNet.q">
+<span class="sig-name descname"><span class="pre">q</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference internal" href="#phasecurvefit.nn.AbstractTrackNet" title="phasecurvefit._src.nn.track_net.AbstractTrackNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">AbstractTrackNet</span></code></a></em><a class="headerlink" href="#phasecurvefit.nn.PhaseSpaceTrackNet.q" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
 <dt class="sig sig-object py" id="phasecurvefit.nn.PhaseSpaceTrackNet.v">
 <span class="sig-name descname"><span class="pre">v</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference internal" href="#phasecurvefit.nn.AbstractTrackNet" title="phasecurvefit._src.nn.track_net.AbstractTrackNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">AbstractTrackNet</span></code></a></em><a class="headerlink" href="#phasecurvefit.nn.PhaseSpaceTrackNet.v" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
@@ -7058,6 +7150,12 @@ $mathrm{d}q/mathrm{d}gamma$. Default: <code class="docutils literal notranslate"
 <dt class="sig sig-object py" id="phasecurvefit.nn.PhaseSpaceTrackNet.coupling">
 <span class="sig-name descname"><span class="pre">coupling</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference internal" href="#phasecurvefit.nn.AbstractCoupling" title="phasecurvefit._src.nn.coupling.AbstractCoupling"><code class="xref py py-class docutils literal notranslate"><span class="pre">AbstractCoupling</span></code></a> <span class="pre">|</span> <a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></a></em><a class="headerlink" href="#phasecurvefit.nn.PhaseSpaceTrackNet.coupling" title="Link to this definition">#</a></dt>
 <dd><p>Optional prior tying the velocity direction to the track tangent.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="phasecurvefit.nn.PhaseSpaceTrackNet.v_width">
+<span class="sig-name descname"><span class="pre">v_width</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference internal" href="#phasecurvefit.nn.VelocityWidthNet" title="phasecurvefit._src.nn.phase_space_track_net.VelocityWidthNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">VelocityWidthNet</span></code></a> <span class="pre">|</span> <a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></a></em><a class="headerlink" href="#phasecurvefit.nn.PhaseSpaceTrackNet.v_width" title="Link to this definition">#</a></dt>
+<dd><p>Optional fitted velocity dispersion $sigma_v(gamma)$.</p>
 </dd></dl>
 
 <dl class="py attribute">
@@ -7308,6 +7406,84 @@ $|theta|$.</p>
 </dd></dl>
 
 <dl class="py class">
+<dt class="sig sig-object py" id="phasecurvefit.nn.VelocityWidthNet">
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">phasecurvefit.nn.</span></span><span class="sig-name descname"><span class="pre">VelocityWidthNet</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">out_size</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">width_size</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">16</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">depth</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">sigma_init</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0.1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sigma_min</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0.001</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Key</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">''</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">UInt32</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'2'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">UInt32</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'4'</span></span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.VelocityWidthNet" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">ReprMixin</span></code>, <a class="reference external" href="https://docs.kidger.site/equinox/api/module/module/#equinox.Module" title="(in Equinox v0.0.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Module</span></code></a></p>
+<p>Intrinsic velocity dispersion $sigma_v(gamma)$ along the track.</p>
+<p>A small MLP $gamma mapsto sigma_v in mathbb{R}^D_{&gt;0}$, one width per
+velocity component, in the normalized units of the velocity net. It is the
+scatter of the <em>tracers’</em> velocities about the track velocity $v(gamma)$,
+which a phase-space fit reports as a result. Give it to a
+<cite>PhaseSpaceTrackNet</cite> as <code class="docutils literal notranslate"><span class="pre">v_width</span></code> and the velocity term of the loss becomes
+the Gaussian negative log likelihood</p>
+<div class="math notranslate nohighlight">
+\[\sum_d \left[\frac{(v_d - v_d(\gamma))^2}{2 (\sigma_{v,d}^2 + e_d^2)}
++ \tfrac12 \log(\sigma_{v,d}^2 + e_d^2)\right] + \tfrac{D}{2}\log 2\pi,\]</div>
+<p>with $e_d$ the tracer’s velocity error, if any. Without <code class="docutils literal notranslate"><span class="pre">v_width</span></code> the
+weight <code class="docutils literal notranslate"><span class="pre">lambda_v</span></code> stands for one constant width,
+$sigma_v^2 = 1 / (2lambda_v)$.</p>
+<p>The width is $sigma_{min} + exp(text{net})$, so it is positive and at
+least <code class="docutils literal notranslate"><span class="pre">sigma_min</span></code>, which keeps it from collapsing onto single tracers
+(the likelihood diverges as a width goes to zero).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>out_size</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Number of velocity components.</p></li>
+<li><p><strong>width_size</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Hidden-layer size and number of hidden layers of the MLP.</p></li>
+<li><p><strong>depth</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Hidden-layer size and number of hidden layers of the MLP.</p></li>
+<li><p><strong>sigma_init</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Width the network predicts everywhere at initialisation, in normalized
+units. It only sets the starting point.</p></li>
+<li><p><strong>sigma_min</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Hard floor on the width, in normalized units.</p></li>
+<li><p><strong>key</strong> (<em>PRNGKeyArray</em>) – JAX random key for initialisation.</p></li>
+</ul>
+</dd>
+</dl>
+<p class="rubric">Examples</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">jax</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">jax.random</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jr</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">phasecurvefit</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pcf</span>
+</pre></div>
+</div>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="n">width</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">VelocityWidthNet</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="n">sigma_init</span><span class="o">=</span><span class="mf">0.2</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">jr</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">))</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">width</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="mf">0.3</span><span class="p">))</span><span class="o">.</span><span class="n">shape</span>
+<span class="go">(2,)</span>
+</pre></div>
+</div>
+<p>It starts near <code class="docutils literal notranslate"><span class="pre">sigma_init</span></code> and is positive everywhere:</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="n">sigma</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">vmap</span><span class="p">(</span><span class="n">width</span><span class="p">)(</span><span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="o">-</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mi">5</span><span class="p">))</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="nb">bool</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">sigma</span> <span class="o">&gt;</span> <span class="mf">0.19</span><span class="p">))</span> <span class="ow">and</span> <span class="nb">bool</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">sigma</span> <span class="o">&lt;</span> <span class="mf">0.21</span><span class="p">))</span>
+<span class="go">True</span>
+</pre></div>
+</div>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="phasecurvefit.nn.VelocityWidthNet.out_size">
+<span class="sig-name descname"><span class="pre">out_size</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">int</span></code></a></em><a class="headerlink" href="#phasecurvefit.nn.VelocityWidthNet.out_size" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="phasecurvefit.nn.VelocityWidthNet.sigma_min">
+<span class="sig-name descname"><span class="pre">sigma_min</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">float</span></code></a></em><a class="headerlink" href="#phasecurvefit.nn.VelocityWidthNet.sigma_min" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="phasecurvefit.nn.VelocityWidthNet.width_size">
+<span class="sig-name descname"><span class="pre">width_size</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">int</span></code></a></em><a class="headerlink" href="#phasecurvefit.nn.VelocityWidthNet.width_size" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="phasecurvefit.nn.VelocityWidthNet.depth">
+<span class="sig-name descname"><span class="pre">depth</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">int</span></code></a></em><a class="headerlink" href="#phasecurvefit.nn.VelocityWidthNet.depth" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="phasecurvefit.nn.VelocityWidthNet.mlp">
+<span class="sig-name descname"><span class="pre">mlp</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.kidger.site/equinox/api/nn/mlp/#equinox.nn.MLP" title="(in Equinox v0.0.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">MLP</span></code></a></em><a class="headerlink" href="#phasecurvefit.nn.VelocityWidthNet.mlp" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
 <dt class="sig sig-object py" id="phasecurvefit.nn.AbstractAutoencoder">
 <em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">phasecurvefit.nn.</span></span><span class="sig-name descname"><span class="pre">AbstractAutoencoder</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">encoder</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.kidger.site/equinox/api/module/module/#equinox.Module" title="(in Equinox v0.0.0)"><span class="pre">Module</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">decoder</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.kidger.site/equinox/api/module/module/#equinox.Module" title="(in Equinox v0.0.0)"><span class="pre">Module</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">normalizer</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#phasecurvefit.nn.AbstractNormalizer" title="phasecurvefit._src.nn.normalize.AbstractNormalizer"><span class="pre">AbstractNormalizer</span></a></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.AbstractAutoencoder" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">ReprMixin</span></code>, <a class="reference external" href="https://docs.kidger.site/equinox/api/module/module/#equinox.Module" title="(in Equinox v0.0.0)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Module</span></code></a></p>
@@ -7431,6 +7607,53 @@ without velocities has no velocity to decode and raises <cite>ValueError</cite>.
 <span class="gp">&gt;&gt;&gt; </span><span class="n">q</span><span class="p">,</span> <span class="n">p</span> <span class="o">=</span> <span class="n">ae</span><span class="o">.</span><span class="n">decode_phase_space</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mi">5</span><span class="p">))</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">q</span><span class="p">[</span><span class="s2">&quot;x&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span> <span class="n">p</span><span class="p">[</span><span class="s2">&quot;vx&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">shape</span>
 <span class="go">((5,), (5,))</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="phasecurvefit.nn.AbstractAutoencoder.velocity_width">
+<span class="sig-name descname"><span class="pre">velocity_width</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">gamma</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.AbstractAutoencoder.velocity_width" title="Link to this definition">#</a></dt>
+<dd><p>Fitted velocity dispersion $sigma_v(gamma)$, in physical units.</p>
+<p>The scatter of the tracers’ velocities about the track velocity, one
+width per velocity component, in the units of the velocities (the
+normalized width times the normalizer’s scale).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>gamma</strong> (<em>Array</em>) – Ordering parameter, shape (N,) or a scalar.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>sigma_v</strong> – Width of each velocity component, shape (N,) (a scalar for scalar
+<code class="docutils literal notranslate"><span class="pre">gamma</span></code>), with the keys of the velocities.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a> of Array</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If the decoder has no <code class="docutils literal notranslate"><span class="pre">v_width</span></code>.</p>
+</dd>
+</dl>
+<p class="rubric">Examples</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">jax.random</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jr</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">phasecurvefit</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pcf</span>
+</pre></div>
+</div>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="n">t</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mi">20</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">qs</span><span class="p">,</span> <span class="n">ps</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">t</span><span class="p">,</span> <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="n">t</span><span class="o">**</span><span class="mi">2</span><span class="p">},</span> <span class="p">{</span><span class="s2">&quot;vx&quot;</span><span class="p">:</span> <span class="mi">1</span> <span class="o">+</span> <span class="n">t</span><span class="p">,</span> <span class="s2">&quot;vy&quot;</span><span class="p">:</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">t</span><span class="p">}</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">norm</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">StandardScalerNormalizer</span><span class="p">(</span><span class="n">qs</span><span class="p">,</span> <span class="n">ps</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">kq</span><span class="p">,</span> <span class="n">kv</span><span class="p">,</span> <span class="n">kw</span><span class="p">,</span> <span class="n">ka</span> <span class="o">=</span> <span class="n">jr</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">jr</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="mi">4</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">decoder</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">PhaseSpaceTrackNet</span><span class="p">(</span>
+<span class="gp">... </span>    <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackNet</span><span class="p">(</span><span class="n">out_size</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">kq</span><span class="p">),</span>
+<span class="gp">... </span>    <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackNet</span><span class="p">(</span><span class="n">out_size</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">kv</span><span class="p">),</span>
+<span class="gp">... </span>    <span class="n">v_width</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">VelocityWidthNet</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">kw</span><span class="p">),</span>
+<span class="gp">... </span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">ae</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">PathAutoencoder</span><span class="o">.</span><span class="n">make</span><span class="p">(</span>
+<span class="gp">... </span>    <span class="n">norm</span><span class="p">,</span> <span class="n">gamma_range</span><span class="o">=</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">),</span> <span class="n">decoder</span><span class="o">=</span><span class="n">decoder</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">ka</span>
+<span class="gp">... </span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">sigma</span> <span class="o">=</span> <span class="n">ae</span><span class="o">.</span><span class="n">velocity_width</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mi">5</span><span class="p">))</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">sigma</span><span class="p">[</span><span class="s2">&quot;vx&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">shape</span>
+<span class="go">(5,)</span>
 </pre></div>
 </div>
 </dd></dl>
@@ -7697,6 +7920,53 @@ so it raises. Values near $pi$ mean $gamma$ runs against the velocity.</p>
 <dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#TypeError" title="(in Python v3.15)"><strong>TypeError</strong></a> – If the decoder is not an <cite>AbstractPhaseSpaceTrackNet</cite>.</p>
 </dd>
 </dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="phasecurvefit.nn.EncoderExternalDecoder.velocity_width">
+<span class="sig-name descname"><span class="pre">velocity_width</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">gamma</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.EncoderExternalDecoder.velocity_width" title="Link to this definition">#</a></dt>
+<dd><p>Fitted velocity dispersion $sigma_v(gamma)$, in physical units.</p>
+<p>The scatter of the tracers’ velocities about the track velocity, one
+width per velocity component, in the units of the velocities (the
+normalized width times the normalizer’s scale).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>gamma</strong> (<em>Array</em>) – Ordering parameter, shape (N,) or a scalar.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>sigma_v</strong> – Width of each velocity component, shape (N,) (a scalar for scalar
+<code class="docutils literal notranslate"><span class="pre">gamma</span></code>), with the keys of the velocities.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a> of Array</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If the decoder has no <code class="docutils literal notranslate"><span class="pre">v_width</span></code>.</p>
+</dd>
+</dl>
+<p class="rubric">Examples</p>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">jax.random</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jr</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">phasecurvefit</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pcf</span>
+</pre></div>
+</div>
+<div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="n">t</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mi">20</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">qs</span><span class="p">,</span> <span class="n">ps</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;x&quot;</span><span class="p">:</span> <span class="n">t</span><span class="p">,</span> <span class="s2">&quot;y&quot;</span><span class="p">:</span> <span class="n">t</span><span class="o">**</span><span class="mi">2</span><span class="p">},</span> <span class="p">{</span><span class="s2">&quot;vx&quot;</span><span class="p">:</span> <span class="mi">1</span> <span class="o">+</span> <span class="n">t</span><span class="p">,</span> <span class="s2">&quot;vy&quot;</span><span class="p">:</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">t</span><span class="p">}</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">norm</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">StandardScalerNormalizer</span><span class="p">(</span><span class="n">qs</span><span class="p">,</span> <span class="n">ps</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">kq</span><span class="p">,</span> <span class="n">kv</span><span class="p">,</span> <span class="n">kw</span><span class="p">,</span> <span class="n">ka</span> <span class="o">=</span> <span class="n">jr</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">jr</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="mi">4</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">decoder</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">PhaseSpaceTrackNet</span><span class="p">(</span>
+<span class="gp">... </span>    <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackNet</span><span class="p">(</span><span class="n">out_size</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">kq</span><span class="p">),</span>
+<span class="gp">... </span>    <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackNet</span><span class="p">(</span><span class="n">out_size</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">kv</span><span class="p">),</span>
+<span class="gp">... </span>    <span class="n">v_width</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">VelocityWidthNet</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">kw</span><span class="p">),</span>
+<span class="gp">... </span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">ae</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">PathAutoencoder</span><span class="o">.</span><span class="n">make</span><span class="p">(</span>
+<span class="gp">... </span>    <span class="n">norm</span><span class="p">,</span> <span class="n">gamma_range</span><span class="o">=</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">),</span> <span class="n">decoder</span><span class="o">=</span><span class="n">decoder</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">ka</span>
+<span class="gp">... </span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">sigma</span> <span class="o">=</span> <span class="n">ae</span><span class="o">.</span><span class="n">velocity_width</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mi">5</span><span class="p">))</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">sigma</span><span class="p">[</span><span class="s2">&quot;vx&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">shape</span>
+<span class="go">(5,)</span>
+</pre></div>
+</div>
 </dd></dl>
 
 </dd></dl>
@@ -8084,6 +8354,22 @@ The positions equal <code class="docutils literal notranslate"><span class="pre"
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
 <dd class="field-even"><p><span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.jax.dev/en/latest/_autosummary/jax.Array.html#jax.Array" title="(in JAX)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Array</span></code></a></span></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py">
+<span class="sig-name descname"><span class="pre">velocity_width</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">gamma</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.jax.dev/en/latest/_autosummary/jax.Array.html#jax.Array" title="(in JAX)"><span class="pre">Array</span></a></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em><span class="sig-paren">)</span></dt>
+<dd><p>Fitted velocity dispersion $sigma_v(gamma)$, in physical units.</p>
+<p>See <cite>AbstractAutoencoder.velocity_width</cite>. <code class="docutils literal notranslate"><span class="pre">gamma</span></code> must lie within
+<cite>gamma_range</cite>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>gamma</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.jax.dev/en/latest/_autosummary/jax.Array.html#jax.Array" title="(in JAX)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Array</span></code></a></span>)</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapping</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a>, <a class="reference external" href="https://docs.jax.dev/en/latest/_autosummary/jax.Array.html#jax.Array" title="(in JAX)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Array</span></code></a>]</span></p>
 </dd>
 </dl>
 </dd></dl>
@@ -10312,6 +10598,7 @@ n=100k).</p>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.TrackResult.track_range"><code class="docutils literal notranslate"><span class="pre">TrackResult.track_range</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.TrackResult.phase_space"><code class="docutils literal notranslate"><span class="pre">TrackResult.phase_space()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.TrackResult.misalignment"><code class="docutils literal notranslate"><span class="pre">TrackResult.misalignment()</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.TrackResult.velocity_width"><code class="docutils literal notranslate"><span class="pre">TrackResult.velocity_width()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.TrackResult.coupling_kappa"><code class="docutils literal notranslate"><span class="pre">TrackResult.coupling_kappa()</span></code></a></li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.TrackResult.velocity_aware"><code class="docutils literal notranslate"><span class="pre">TrackResult.velocity_aware</span></code></a></li>
 </ul>
@@ -10613,6 +10900,7 @@ n=100k).</p>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PathAutoencoder.encode"><code class="docutils literal notranslate"><span class="pre">PathAutoencoder.encode()</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PathAutoencoder.gamma_range"><code class="docutils literal notranslate"><span class="pre">PathAutoencoder.gamma_range</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PathAutoencoder.misalignment"><code class="docutils literal notranslate"><span class="pre">PathAutoencoder.misalignment()</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PathAutoencoder.velocity_width"><code class="docutils literal notranslate"><span class="pre">PathAutoencoder.velocity_width()</span></code></a></li>
 </ul>
 </li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.OrderingNet"><code class="docutils literal notranslate"><span class="pre">OrderingNet</span></code></a><ul class="nav section-nav flex-column">
@@ -10709,16 +10997,18 @@ n=100k).</p>
 </li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractPhaseSpaceTrackNet"><code class="docutils literal notranslate"><span class="pre">AbstractPhaseSpaceTrackNet</span></code></a><ul class="nav section-nav flex-column">
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractPhaseSpaceTrackNet.coupling"><code class="docutils literal notranslate"><span class="pre">AbstractPhaseSpaceTrackNet.coupling</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractPhaseSpaceTrackNet.v_width"><code class="docutils literal notranslate"><span class="pre">AbstractPhaseSpaceTrackNet.v_width</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractPhaseSpaceTrackNet.velocity"><code class="docutils literal notranslate"><span class="pre">AbstractPhaseSpaceTrackNet.velocity()</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractPhaseSpaceTrackNet.phase_space"><code class="docutils literal notranslate"><span class="pre">AbstractPhaseSpaceTrackNet.phase_space()</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractPhaseSpaceTrackNet.out_size"><code class="docutils literal notranslate"><span class="pre">AbstractPhaseSpaceTrackNet.out_size</span></code></a></li>
 </ul>
 </li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PhaseSpaceTrackNet"><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet</span></code></a><ul class="nav section-nav flex-column">
-<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PhaseSpaceTrackNet.q"><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet.q</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PhaseSpaceTrackNet.phase_space"><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet.phase_space()</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PhaseSpaceTrackNet.q"><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet.q</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PhaseSpaceTrackNet.v"><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet.v</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PhaseSpaceTrackNet.coupling"><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet.coupling</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PhaseSpaceTrackNet.v_width"><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet.v_width</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PhaseSpaceTrackNet.out_size"><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet.out_size</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.PhaseSpaceTrackNet.velocity"><code class="docutils literal notranslate"><span class="pre">PhaseSpaceTrackNet.velocity()</span></code></a></li>
 </ul>
@@ -10746,6 +11036,14 @@ n=100k).</p>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.LearnedTangentCoupling.kappa"><code class="docutils literal notranslate"><span class="pre">LearnedTangentCoupling.kappa()</span></code></a></li>
 </ul>
 </li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.VelocityWidthNet"><code class="docutils literal notranslate"><span class="pre">VelocityWidthNet</span></code></a><ul class="nav section-nav flex-column">
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.VelocityWidthNet.out_size"><code class="docutils literal notranslate"><span class="pre">VelocityWidthNet.out_size</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.VelocityWidthNet.sigma_min"><code class="docutils literal notranslate"><span class="pre">VelocityWidthNet.sigma_min</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.VelocityWidthNet.width_size"><code class="docutils literal notranslate"><span class="pre">VelocityWidthNet.width_size</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.VelocityWidthNet.depth"><code class="docutils literal notranslate"><span class="pre">VelocityWidthNet.depth</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.VelocityWidthNet.mlp"><code class="docutils literal notranslate"><span class="pre">VelocityWidthNet.mlp</span></code></a></li>
+</ul>
+</li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractAutoencoder"><code class="docutils literal notranslate"><span class="pre">AbstractAutoencoder</span></code></a><ul class="nav section-nav flex-column">
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractAutoencoder.encoder"><code class="docutils literal notranslate"><span class="pre">AbstractAutoencoder.encoder</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractAutoencoder.decoder"><code class="docutils literal notranslate"><span class="pre">AbstractAutoencoder.decoder</span></code></a></li>
@@ -10754,6 +11052,7 @@ n=100k).</p>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractAutoencoder.encode"><code class="docutils literal notranslate"><span class="pre">AbstractAutoencoder.encode()</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractAutoencoder.decode"><code class="docutils literal notranslate"><span class="pre">AbstractAutoencoder.decode()</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractAutoencoder.decode_phase_space"><code class="docutils literal notranslate"><span class="pre">AbstractAutoencoder.decode_phase_space()</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractAutoencoder.velocity_width"><code class="docutils literal notranslate"><span class="pre">AbstractAutoencoder.velocity_width()</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.AbstractAutoencoder.misalignment"><code class="docutils literal notranslate"><span class="pre">AbstractAutoencoder.misalignment()</span></code></a></li>
 </ul>
 </li>
@@ -10770,6 +11069,7 @@ n=100k).</p>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.EncoderExternalDecoder.encode"><code class="docutils literal notranslate"><span class="pre">EncoderExternalDecoder.encode()</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.EncoderExternalDecoder.gamma_range"><code class="docutils literal notranslate"><span class="pre">EncoderExternalDecoder.gamma_range</span></code></a></li>
 <li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.EncoderExternalDecoder.misalignment"><code class="docutils literal notranslate"><span class="pre">EncoderExternalDecoder.misalignment()</span></code></a></li>
+<li class="toc-h5 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.EncoderExternalDecoder.velocity_width"><code class="docutils literal notranslate"><span class="pre">EncoderExternalDecoder.velocity_width()</span></code></a></li>
 </ul>
 </li>
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#phasecurvefit.nn.RunningMeanDecoder"><code class="docutils literal notranslate"><span class="pre">RunningMeanDecoder</span></code></a><ul class="nav section-nav flex-column">

@@ -639,7 +639,7 @@ samples thin out at each end:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<img alt="../_images/db73faa1e2c01096eec878705ecaddb41429be5ed6b66cd676cb692d30c7ba0d.png" src="../_images/db73faa1e2c01096eec878705ecaddb41429be5ed6b66cd676cb692d30c7ba0d.png" />
+<img alt="../_images/2ec32679557d25ac17534d9083e0f55248068eeac8b93eb235e976a000bc5205.png" src="../_images/2ec32679557d25ac17534d9083e0f55248068eeac8b93eb235e976a000bc5205.png" />
 </div>
 </div>
 <p>Training runs in three phases with different objectives, so compare <code class="docutils literal notranslate"><span class="pre">losses</span></code> only
@@ -802,8 +802,24 @@ two weights as inverse variances, <code class="docutils literal notranslate"><sp
 the default weight of 1 the coupling can outweigh the data. A fixed coupling then bends
 the position track to hide a real misalignment, and a learned strength rises
 everywhere. <code class="docutils literal notranslate"><span class="pre">TrackTrainer.init</span></code> warns when a decoder has a coupling and both weights
-are left at 1. A planned fitted velocity dispersion <span class="math notranslate nohighlight">\(\sigma_v(\gamma)\)</span> will set the
-velocity weight automatically.</p>
+are left at 1. To fit the velocity width instead of choosing it, give the decoder a
+<code class="docutils literal notranslate"><span class="pre">VelocityWidthNet</span></code>:</p>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">kq</span><span class="p">,</span> <span class="n">kv</span><span class="p">,</span> <span class="n">kw</span> <span class="o">=</span> <span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="mi">3</span><span class="p">)</span>
+<span class="n">decoder</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">PhaseSpaceTrackNet</span><span class="p">(</span>
+    <span class="n">q</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackNet</span><span class="p">(</span><span class="n">out_size</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">kq</span><span class="p">),</span>
+    <span class="n">v</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackNet</span><span class="p">(</span><span class="n">out_size</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">kv</span><span class="p">),</span>
+    <span class="n">v_width</span><span class="o">=</span><span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">VelocityWidthNet</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">kw</span><span class="p">),</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<p>The velocity term becomes the Gaussian negative log likelihood with a width
+<span class="math notranslate nohighlight">\(\sigma_v(\gamma)\)</span> for each component. Phase 3 then does not use <code class="docutils literal notranslate"><span class="pre">lambda_v</span></code>, so of its
+two weights only <code class="docutils literal notranslate"><span class="pre">lambda_q</span></code> needs setting. Phase 2 still uses <code class="docutils literal notranslate"><span class="pre">lambda_v</span></code>. After training, <code class="docutils literal notranslate"><span class="pre">result.velocity_width(gamma)</span></code> returns the fitted widths in
+physical units.</p>
 <p>The learned strength also needs a long phase 3 to show contrast along the track. The
 validation stream has a stretch where the velocity is tilted off the track. There the
 strength stayed near its starting value, <code class="docutils literal notranslate"><span class="pre">kappa_init</span></code> (10 by default), and over the
@@ -822,7 +838,8 @@ velocity width, <span class="math notranslate nohighlight">\(\sigma_v^2 = 1 / (2
 quadrature: each squared velocity residual is divided by <span class="math notranslate nohighlight">\(1 + 2 \lambda_v e^2\)</span>, with
 <span class="math notranslate nohighlight">\(e\)</span> in normalized units. So a zero error changes nothing, and a poorly measured
 velocity pulls less on the velocity track, with or without <code class="docutils literal notranslate"><span class="pre">membership=</span></code>. They combine
-with <code class="docutils literal notranslate"><span class="pre">position_errors</span></code>. <code class="docutils literal notranslate"><span class="pre">pcf.order</span></code> takes <code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code> too and puts them on its
+with <code class="docutils literal notranslate"><span class="pre">position_errors</span></code>. If the decoder has a <code class="docutils literal notranslate"><span class="pre">VelocityWidthNet</span></code>, the errors add to its
+fitted width instead of the one <code class="docutils literal notranslate"><span class="pre">lambda_v</span></code> stands for. <code class="docutils literal notranslate"><span class="pre">pcf.order</span></code> takes <code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code> too and puts them on its
 result, so <a class="reference internal" href="../reference/api.html#phasecurvefit.nn.TrackTrainer.prepare" title="phasecurvefit.nn.TrackTrainer.prepare"><code class="xref py py-meth docutils literal notranslate"><span class="pre">prepare()</span></code></a> finds them there, or you
 can pass them to <code class="docutils literal notranslate"><span class="pre">prepare</span></code> yourself. A decoder without a velocity raises an error if
 given them.</p>

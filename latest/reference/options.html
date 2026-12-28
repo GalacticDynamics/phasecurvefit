@@ -962,7 +962,7 @@ number of epochs is a <code class="docutils literal notranslate"><span class="pr
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lambda_v</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">1.0</span></code></p></td>
-<td><p>weight of the velocity reconstruction error of a phase-space decoder, in phases 2 and 3; ignored by position-only decoders (<a class="reference internal" href="../how-to/autoencoder.html"><span class="std std-doc">Fill gaps and fit a track with the autoencoder</span></a>)</p></td>
+<td><p>weight of the velocity reconstruction error of a phase-space decoder, in phases 2 and 3; phase 3 does not use it if the decoder has a <code class="docutils literal notranslate"><span class="pre">VelocityWidthNet</span></code>; ignored by position-only decoders (<a class="reference internal" href="../how-to/autoencoder.html"><span class="std std-doc">Fill gaps and fit a track with the autoencoder</span></a>)</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">weight_by_density</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>

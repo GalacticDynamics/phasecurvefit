@@ -701,6 +701,8 @@ document.write(`
 </li>
         <li><a href="reference/api.html#phasecurvefit.nn.TrackNet.depth">(phasecurvefit.nn.TrackNet attribute)</a>
 </li>
+        <li><a href="reference/api.html#phasecurvefit.nn.VelocityWidthNet.depth">(phasecurvefit.nn.VelocityWidthNet attribute)</a>
+</li>
         <li><a href="reference/api.html#phasecurvefit.nn.WidthNet.depth">(phasecurvefit.nn.WidthNet attribute)</a>
 </li>
       </ul></li>
@@ -1097,6 +1099,8 @@ document.write(`
 </li>
         <li><a href="reference/api.html#phasecurvefit.nn.TrackNet.mlp">(phasecurvefit.nn.TrackNet attribute)</a>
 </li>
+        <li><a href="reference/api.html#phasecurvefit.nn.VelocityWidthNet.mlp">(phasecurvefit.nn.VelocityWidthNet attribute)</a>
+</li>
         <li><a href="reference/api.html#phasecurvefit.nn.WidthNet.mlp">(phasecurvefit.nn.WidthNet attribute)</a>
 </li>
       </ul></li>
@@ -1285,6 +1289,8 @@ document.write(`
         <li><a href="reference/api.html#phasecurvefit.nn.PhaseSpaceTrackNet.out_size">(phasecurvefit.nn.PhaseSpaceTrackNet attribute)</a>
 </li>
         <li><a href="reference/api.html#phasecurvefit.nn.TrackNet.out_size">(phasecurvefit.nn.TrackNet attribute)</a>
+</li>
+        <li><a href="reference/api.html#phasecurvefit.nn.VelocityWidthNet.out_size">(phasecurvefit.nn.VelocityWidthNet attribute)</a>
 </li>
       </ul></li>
       <li><a href="reference/api.html#phasecurvefit.orderers.SOMOrderer.outlier_mixture">outlier_mixture (phasecurvefit.orderers.SOMOrderer attribute)</a>
@@ -1542,6 +1548,8 @@ document.write(`
       <li><a href="reference/api.html#phasecurvefit.nn.MixtureMembershipConfig.sigma_min">sigma_min (phasecurvefit.nn.MixtureMembershipConfig attribute)</a>
 
       <ul>
+        <li><a href="reference/api.html#phasecurvefit.nn.VelocityWidthNet.sigma_min">(phasecurvefit.nn.VelocityWidthNet attribute)</a>
+</li>
         <li><a href="reference/api.html#phasecurvefit.nn.WidthNet.sigma_min">(phasecurvefit.nn.WidthNet attribute)</a>
 </li>
       </ul></li>
@@ -1563,10 +1571,10 @@ document.write(`
         <li><a href="reference/api.html#phasecurvefit.WalkLocalFlowResult.skipped_indices">(phasecurvefit.WalkLocalFlowResult property)</a>
 </li>
       </ul></li>
-      <li><a href="reference/api.html#phasecurvefit.nn.SoftTangentCoupling">SoftTangentCoupling (class in phasecurvefit.nn)</a>
-</li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="reference/api.html#phasecurvefit.nn.SoftTangentCoupling">SoftTangentCoupling (class in phasecurvefit.nn)</a>
+</li>
       <li><a href="reference/api.html#phasecurvefit.som.SOM1D">SOM1D (class in phasecurvefit.som)</a>
 </li>
       <li><a href="reference/api.html#phasecurvefit.som.SOMMixture">SOMMixture (class in phasecurvefit.som)</a>
@@ -1725,6 +1733,12 @@ document.write(`
   <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="reference/api.html#phasecurvefit.nn.PhaseSpaceTrackNet.v">v (phasecurvefit.nn.PhaseSpaceTrackNet attribute)</a>
 </li>
+      <li><a href="reference/api.html#phasecurvefit.nn.AbstractPhaseSpaceTrackNet.v_width">v_width (phasecurvefit.nn.AbstractPhaseSpaceTrackNet attribute)</a>
+
+      <ul>
+        <li><a href="reference/api.html#phasecurvefit.nn.PhaseSpaceTrackNet.v_width">(phasecurvefit.nn.PhaseSpaceTrackNet attribute)</a>
+</li>
+      </ul></li>
       <li><a href="reference/api.html#phasecurvefit.nn.TrainData.valid">valid (phasecurvefit.nn.TrainData attribute)</a>
 </li>
       <li><a href="reference/api.html#phasecurvefit.VectorComponents">VectorComponents (in module phasecurvefit)</a>
@@ -1770,6 +1784,18 @@ document.write(`
       <li><a href="reference/api.html#phasecurvefit.w.velocity_norm">velocity_norm() (in module phasecurvefit.w)</a>
 </li>
       <li><a href="reference/api.html#phasecurvefit.orderers.MSTOrderer.velocity_weight">velocity_weight (phasecurvefit.orderers.MSTOrderer attribute)</a>
+</li>
+      <li><a href="reference/api.html#phasecurvefit.nn.AbstractAutoencoder.velocity_width">velocity_width() (phasecurvefit.nn.AbstractAutoencoder method)</a>
+
+      <ul>
+        <li><a href="reference/api.html#phasecurvefit.nn.EncoderExternalDecoder.velocity_width">(phasecurvefit.nn.EncoderExternalDecoder method)</a>
+</li>
+        <li><a href="reference/api.html#phasecurvefit.nn.PathAutoencoder.velocity_width">(phasecurvefit.nn.PathAutoencoder method)</a>
+</li>
+        <li><a href="reference/api.html#phasecurvefit.TrackResult.velocity_width">(phasecurvefit.TrackResult method)</a>
+</li>
+      </ul></li>
+      <li><a href="reference/api.html#phasecurvefit.nn.VelocityWidthNet">VelocityWidthNet (class in phasecurvefit.nn)</a>
 </li>
       <li><a href="reference/api.html#phasecurvefit.orderers.Polyline.vertices">vertices (phasecurvefit.orderers.Polyline attribute)</a>
 </li>
@@ -1825,6 +1851,8 @@ document.write(`
         <li><a href="reference/api.html#phasecurvefit.nn.OrderingNet.width_size">(phasecurvefit.nn.OrderingNet attribute)</a>
 </li>
         <li><a href="reference/api.html#phasecurvefit.nn.TrackNet.width_size">(phasecurvefit.nn.TrackNet attribute)</a>
+</li>
+        <li><a href="reference/api.html#phasecurvefit.nn.VelocityWidthNet.width_size">(phasecurvefit.nn.VelocityWidthNet attribute)</a>
 </li>
         <li><a href="reference/api.html#phasecurvefit.nn.WidthNet.width_size">(phasecurvefit.nn.WidthNet attribute)</a>
 </li>

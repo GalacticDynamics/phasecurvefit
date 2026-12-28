@@ -733,9 +733,11 @@ adds to that variance, <span class="math notranslate nohighlight">\(\sigma_v^2 +
 <span class="math notranslate nohighlight">\(1 + 2 \lambda_v e^2\)</span>, in normalized units. A zero error leaves the loss as it was, an
 error well below <span class="math notranslate nohighlight">\(\sigma_v\)</span> changes little, and an error well above it drops the
 tracer’s velocity from the fit. It works the same with and without the mixture model.
-The width <span class="math notranslate nohighlight">\(\sigma_v\)</span> is one constant for every axis and every <span class="math notranslate nohighlight">\(\gamma\)</span>, set by
-<code class="docutils literal notranslate"><span class="pre">lambda_v</span></code>; fitting it as a function of <span class="math notranslate nohighlight">\(\gamma\)</span> is a planned extension. The
-velocity-alignment term of a position-only decoder uses only the direction of the
+By default the width <span class="math notranslate nohighlight">\(\sigma_v\)</span> is one constant for every axis and every <span class="math notranslate nohighlight">\(\gamma\)</span>, set
+by <code class="docutils literal notranslate"><span class="pre">lambda_v</span></code>. Give the decoder a <code class="docutils literal notranslate"><span class="pre">VelocityWidthNet</span></code> and <span class="math notranslate nohighlight">\(\sigma_v(\gamma)\)</span> is fitted
+instead, one width per axis. The velocity term is then the Gaussian negative log
+likelihood with variance <span class="math notranslate nohighlight">\(\sigma_v(\gamma)^2 + e^2\)</span>, and the joint phase does not use
+<code class="docutils literal notranslate"><span class="pre">lambda_v</span></code>. The velocity-alignment term of a position-only decoder uses only the direction of the
 velocity and does not use velocity errors, so they need a phase-space decoder.</p>
 </section>
 </section>

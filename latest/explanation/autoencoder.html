@@ -639,7 +639,7 @@ purpose: if <span class="math notranslate nohighlight">\(\kappa(\gamma)\)</span>
 smooth, low-capacity profile pools information across neighbouring <span class="math notranslate nohighlight">\(\gamma\)</span>. It comes out
 loose where the data want misalignment, relative to the rest of the track, and tight
 where they do not. The scatter of samples about the track velocity is a separate
-quantity, which a planned fitted velocity dispersion <span class="math notranslate nohighlight">\(\sigma_v(\gamma)\)</span> will measure.</p>
+quantity, which a fitted velocity dispersion <span class="math notranslate nohighlight">\(\sigma_v(\gamma)\)</span> measures (see below).</p>
 </section>
 <section id="why-kappa-has-a-ceiling-and-a-warm-up">
 <h3>Why <span class="math notranslate nohighlight">\(\kappa\)</span> has a ceiling and a warm-up<a class="headerlink" href="#why-kappa-has-a-ceiling-and-a-warm-up" title="Link to this heading">#</a></h3>
@@ -668,9 +668,15 @@ weights are inverse variances, <span class="math notranslate nohighlight">\(\lam
 <span class="math notranslate nohighlight">\(\sigma\)</span> of 0.07 gives about 100, which is what the validation tests use. With the
 default weight of 1 the coupling can outweigh the data. A fixed coupling then bends the
 position track to hide a real misalignment, and a learned strength rises everywhere.
-Training warns when a decoder has a coupling and both weights are left at 1. The
-planned fitted velocity dispersion <span class="math notranslate nohighlight">\(\sigma_v(\gamma)\)</span> will set this weight
-automatically.</p>
+Training warns when a decoder has a coupling and both weights are left at 1.</p>
+<p>Giving the decoder a <code class="docutils literal notranslate"><span class="pre">VelocityWidthNet</span></code> replaces the constant <span class="math notranslate nohighlight">\(\lambda_v\)</span> with a fitted
+velocity dispersion <span class="math notranslate nohighlight">\(\sigma_v(\gamma)\)</span>, one width per velocity component. The velocity
+term then becomes the Gaussian negative log likelihood of each sample’s velocity, in
+nats like the coupling term, with variance <span class="math notranslate nohighlight">\(\sigma_v(\gamma)^2 + e^2\)</span> for a
+measurement error <span class="math notranslate nohighlight">\(e\)</span>. The width falls where the samples follow the track velocity
+closely and rises where they scatter, and the data set it, so <code class="docutils literal notranslate"><span class="pre">lambda_v</span></code> no longer
+applies in the joint phase and only <code class="docutils literal notranslate"><span class="pre">lambda_q</span></code> is left to choose there. The width has a floor <code class="docutils literal notranslate"><span class="pre">sigma_min</span></code> but no
+ceiling. <code class="docutils literal notranslate"><span class="pre">result.velocity_width(gamma)</span></code> gives it in physical units.</p>
 <p>The learned strength also needs a long joint phase to show contrast. The validation
 stream has a stretch where the velocity is tilted off the track. Over that stretch
 <span class="math notranslate nohighlight">\(\kappa\)</span> stayed near its starting value, <code class="docutils literal notranslate"><span class="pre">kappa_init</span></code> (10 by default), and over the

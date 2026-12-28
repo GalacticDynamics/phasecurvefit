@@ -157,7 +157,7 @@ number of epochs is a `Plan`, below.
 | `lambda_prob` | `1.0` | weight of the membership loss terms |
 | `lambda_q` | `1.0` | weight of position reconstruction in phase 3 |
 | `lambda_p` | `(0.1, 0.5)` | `(start, stop)` of the velocity-alignment weight, ramped over phase 3 |
-| `lambda_v` | `1.0` | weight of the velocity reconstruction error of a phase-space decoder, in phases 2 and 3; ignored by position-only decoders ([](../how-to/autoencoder.md)) |
+| `lambda_v` | `1.0` | weight of the velocity reconstruction error of a phase-space decoder, in phases 2 and 3; phase 3 does not use it if the decoder has a `VelocityWidthNet`; ignored by position-only decoders ([](../how-to/autoencoder.md)) |
 | `weight_by_density` | `False` | weight samples by inverse density: `True`, or a mapping of keyword arguments passed to the density estimate; use with care |
 | `target_window` | `0.05` | width in $\gamma$ of the running mean the decoder fits in phase 2 |
 | `freeze_encoder` | `None` | freeze the encoder during phase 3; `None` freezes it when `membership` is set, and then its membership head still trains |
