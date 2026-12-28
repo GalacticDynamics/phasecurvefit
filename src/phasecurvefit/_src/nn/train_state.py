@@ -40,6 +40,7 @@ from .abstractautoencoder import AbstractAutoencoder
 from .autoencoder import (
     EncoderDecoderTrainingConfig,
     PathAutoencoder,
+    _check_velocity_mixture,
     _decoder_targets,
     _encode_all,
     _joint_filter_spec,
@@ -509,6 +510,13 @@ def _run_phase(
             "initialised with: initialise the state with the same trainer."
         )
         raise ValueError(msg)
+    if state.log_bg_velocity is not None:
+        # `init` checked its own trainer's lambda_v; this one may differ.
+        _check_velocity_mixture(
+            state.model.decoder,
+            config.lambda_v,
+            "MixtureMembershipConfig(velocity_membership=True)",
+        )
     _check_ready(state, phase, p)
 
     trainer, data, mask, carry, normalizer = _build_phase(

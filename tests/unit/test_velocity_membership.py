@@ -284,6 +284,14 @@ def test_needs_a_velocity_width(lambda_v):
         posterior_membership(model, ws, velocity=True, lambda_v=lambda_v)
 
 
+def test_run_checks_the_lambda_v_of_its_own_trainer():
+    """A trainer changed after `init` is checked too, not only the one at `init`."""
+    _, state, data = _init(VEL, model=_model(v_width=False)[0])
+    trainer = pcf.nn.TrackTrainer(membership=VEL, lambda_q=100.0, lambda_v=-1.0)
+    with pytest.raises(ValueError, match="needs lambda_v > 0"):
+        trainer.run(state, data)
+
+
 def test_train_ordering_and_track_net_uses_the_velocity():
     """The function applies the option, and refuses a decoder without velocities."""
 
