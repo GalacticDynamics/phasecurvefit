@@ -241,6 +241,10 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          # With a restored cache, this job installed the package without
+          # building it, and the build is what writes `_version.py`.
+          enable-cache: false
 
       - name: Run benchmarks
         uses: CodSpeedHQ/action@b1f28b5eccf7cb5bfe6a2a89cb3053eb67f1150c # v5.8.0
