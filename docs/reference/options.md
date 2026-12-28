@@ -192,9 +192,9 @@ mixture model ([](../how-to/outliers.md)).
 | `sigma_ceiling` | `(0.5, 0.1)` | `(start, stop)` of the width ceiling, shrunk geometrically over training; the trained width stays capped at the last ceiling the fit used (`stop` after a full joint phase when the joint plan is more than one epoch, `start` when the plan is one epoch or none) |
 | `warmup_frac` | `0.3` | fraction of training spent ramping the membership term in |
 | `background_density` | `None` | the background density $\rho_{\mathrm{bg}}$; `None` computes it from the extent of the training positions |
-| `background_inflate` | `1.0` | inflation of that extent when `background_density` is `None`; raise it if the stars do not fill the survey footprint |
+| `background_inflate` | `1.0` | inflation of that extent when `background_density` is `None`, and of the velocity extent when `velocity_background_density` is `None`; raise it if the stars do not fill the survey footprint |
 | `width_size` | `32` | width of the network that predicts the track width |
 | `depth` | `2` | depth of that network |
 | `lambda_velocity` | `1.0` | weight of the velocity-alignment term, reweighted by membership; 0 turns it off |
 | `velocity_membership` | `False` | for a phase-space decoder, put the velocity into the mixture: a velocity Gaussian in the foreground and a flat velocity density in the background |
-| `velocity_background_density` | `None` | the flat velocity background density; `None` derives it from the extent of the training velocities |
+| `velocity_background_density` | `None` | the flat velocity background density; `None` derives it from the extent of the training velocities, times `background_inflate` |

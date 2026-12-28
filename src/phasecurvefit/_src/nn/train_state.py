@@ -45,6 +45,7 @@ from .autoencoder import (
     _joint_filter_spec,
     _joint_problem,
     _log_bg_density,
+    _log_bg_velocity,
     _with_final_sigma_max,
 )
 from .membership import MixtureMembershipConfig
@@ -102,6 +103,9 @@ class TrainState(eqx.Module):
     log_bg_density
         Log of the flat background density of the mixture membership, fixed at
         ``init`` from the data (0 without membership).
+    log_bg_velocity
+        Log of the flat velocity background density, fixed at ``init`` too.
+        ``None`` unless the membership has ``velocity_membership``.
     key_data
         Raw data of the base key; phase and epoch keys are made from it with
         ``fold_in``.
@@ -112,7 +116,8 @@ class TrainState(eqx.Module):
         The `Plan`, static.
     membership
         Whether the state was initialised with mixture membership, static.
-        Training refuses a `TrackTrainer` that differs in this. The other
+        Training refuses a `TrackTrainer` that differs in this, or in
+        ``velocity_membership``. The other
         membership settings (background density, ceiling, ramp, width size) are
         part of the trainer that must be the same on every call; they are not
         compared.
@@ -125,6 +130,7 @@ class TrainState(eqx.Module):
     planned: Int[Array, " 3"]
     phase_ends: tuple[PathAutoencoder, PathAutoencoder]
     log_bg_density: Float[Array, ""]
+    log_bg_velocity: Float[Array, ""] | None
     key_data: UInt32[Array, " ..."]
     carry_key_data: UInt32[Array, "3 ..."]
     plan: Plan = eqx.field(static=True)
@@ -172,6 +178,7 @@ def _init_state(
     key = _as_key(key)
     membership = trainer.membership
     log_bg_density = jnp.zeros((), dtype=all_ws.dtype)
+    log_bg_velocity = None
     if membership is not None:
         if model.width is None:
             model = eqx.tree_at(
@@ -180,7 +187,10 @@ def _init_state(
                 membership.make_width_net(key=jr.fold_in(key, 20)),
                 is_leaf=lambda x: x is None,
             )
-        log_bg_density = _log_bg_density(membership, all_ws, model.decoder)
+        log_bg_density = _log_bg_density(membership, all_ws)
+        log_bg_velocity = _log_bg_velocity(
+            membership, all_ws, model.decoder, trainer.lambda_v
+        )
         # The width reports the ceiling it has trained under: `start` at epoch 0.
         model = _with_final_sigma_max(model, membership, 0, plan.joint)
 
@@ -196,10 +206,21 @@ def _init_state(
         planned=jnp.asarray(plan.counts, dtype=jnp.int32),
         phase_ends=(model, model),
         log_bg_density=log_bg_density,
+        log_bg_velocity=log_bg_velocity,
         key_data=jr.key_data(key),
         carry_key_data=jr.key_data(jr.split(jr.fold_in(key, 21), 3)),
         plan=plan,
         membership=membership is not None,
+    )
+
+
+def _same_membership(
+    membership: MixtureMembershipConfig | None, state: TrainState, /
+) -> bool:
+    """Whether ``membership`` is the kind of mixture ``state`` was initialised with."""
+    in_mixture = membership is not None and membership.velocity_membership
+    return (membership is not None) == state.membership and in_mixture == (
+        state.log_bg_velocity is not None
     )
 
 
@@ -390,6 +411,7 @@ def _build_phase(
         position_errors=position_errors,
         velocity_errors=velocity_errors,
         log_bg_density=state.log_bg_density,
+        log_bg_velocity=state.log_bg_velocity,
         density_key=jr.fold_in(key, _DENSITY_KEY),
     )
     bare = eqx.tree_at(lambda m: m.normalizer, model, None)
@@ -480,7 +502,7 @@ def _run_phase(
     if n < 0:
         msg = f"num_epochs must be non-negative, got {n}."
         raise ValueError(msg)
-    if (config.membership is not None) != state.membership:
+    if not _same_membership(config.membership, state):
         msg = (
             "the trainer's membership differs from the one the state was "
             "initialised with: initialise the state with the same trainer."

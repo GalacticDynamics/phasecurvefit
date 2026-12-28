@@ -27,7 +27,6 @@ from .membership import (
     _EPS,
     MixtureMembershipConfig,
     WidthNet,
-    _log_foreground_density,
     _log_foreground_density_obs,
     _schedule_fraction,
     membership_rampup,
@@ -44,7 +43,7 @@ from .order_net import (
 from .phase_space_loss import (
     _phase_space_sample_terms,
     _phase_space_train_kw,
-    _velocity_log_density,
+    _velocity_log_ratio,
 )
 from .phase_space_track_net import AbstractPhaseSpaceTrackNet
 from .physical import PhysicalScales
@@ -324,7 +323,9 @@ def posterior_membership(
         decoder must be a phase-space decoder.
     velocity_errors : Array, shape (N, D) | None
         Velocity errors in the normalised frame, added in quadrature to the
-        velocity width. Only used with ``velocity``.
+        velocity width and to the background's extent, so a velocity that was
+        hardly measured leaves the membership to the position. Only used with
+        ``velocity``.
     velocity_background_density : float | None
         The flat velocity background density. If None, recomputed from the extent
         of the velocities in ``ws``; pass the training value for a different
@@ -344,7 +345,9 @@ def posterior_membership(
     Raises
     ------
     ValueError
-        If the model was not trained with mixture membership.
+        If the model was not trained with mixture membership, or if ``velocity``
+        is set and the decoder has no velocity, or has no ``v_width`` and
+        ``lambda_v`` is not positive.
 
     """
     if model.width is None:
@@ -370,34 +373,33 @@ def posterior_membership(
         if background_density is not None
         else uniform_background_density(qs)
     )
-    log_bg_density = jnp.log(rho_bg)
-    log_extra: Array | float = 0.0
+    if position_errors is None and not velocity:
+        return membership_responsibility(
+            prob, r2, sigma, log_bg_density=jnp.log(rho_bg), n_dims=D
+        )
+    prob = jnp.clip(prob, _EPS, 1.0 - _EPS)
+    log_fg = jnp.log(prob) + _log_foreground_density_obs(
+        qs - qs_pred,
+        sigma,
+        jnp.zeros_like(qs) if position_errors is None else position_errors,
+    )
     if velocity:
-        decoder = model.decoder
-        if not isinstance(decoder, AbstractPhaseSpaceTrackNet):
-            msg = "velocity=True needs a model with a phase-space decoder."
-            raise ValueError(msg)
+        decoder = _check_velocity_mixture(model.decoder, lambda_v, "velocity=True")
         v_bg = (
             velocity_background_density
             if velocity_background_density is not None
             else uniform_background_density(ws[:, D:])
         )
-        log_bg_density = log_bg_density + jnp.log(v_bg)
-        log_extra = _velocity_log_density(
-            decoder, ws, gamma, key, velocity_errors=velocity_errors, lambda_v=lambda_v
+        log_fg = log_fg + _velocity_log_ratio(
+            decoder,
+            ws,
+            gamma,
+            key,
+            log_bg_velocity=jnp.log(v_bg),
+            velocity_errors=velocity_errors,
+            lambda_v=lambda_v,
         )
-    if position_errors is None and not velocity:
-        return membership_responsibility(
-            prob, r2, sigma, log_bg_density=log_bg_density, n_dims=D
-        )
-    prob = jnp.clip(prob, _EPS, 1.0 - _EPS)
-    log_pos = (
-        _log_foreground_density(r2, sigma, D)
-        if position_errors is None
-        else _log_foreground_density_obs(qs - qs_pred, sigma, position_errors)
-    )
-    log_fg = jnp.log(prob) + log_pos + log_extra
-    return jax.nn.sigmoid(log_fg - (jnp.log1p(-prob) + log_bg_density))
+    return jax.nn.sigmoid(log_fg - (jnp.log1p(-prob) + jnp.log(rho_bg)))
 
 
 def _unit_rows(x: Float[Array, "N D"], /) -> Float[Array, "N D"]:
@@ -598,7 +600,7 @@ def _mixture_decoder_loss(
     scales: PhysicalScales | None = None,
     coupling_rampup: FSz0 | float = 1.0,
     velocity_errors: Float[Array, " B D"] | None = None,
-    velocity_membership: bool = False,
+    log_bg_velocity: FSz0 | None = None,
 ) -> FSz0:
     r"""Mixture-model loss: reconstruction, membership, and width, jointly.
 
@@ -629,11 +631,9 @@ def _mixture_decoder_loss(
     velocity term (the squared residual times ``lambda_v``, or the Gaussian
     negative log likelihood if the decoder has a ``v_width``) and the coupling's
     negative log prior (times ``coupling_rampup``), each weighted by the same
-    responsibilities. With ``velocity_membership`` the velocity instead enters the
-    mixture: the foreground density gets the velocity Gaussian (see
-    `_velocity_log_density`), so the responsibilities, the width and the
-    encoder's membership all use it, and ``log_bg_density`` must already include
-    the velocity background.
+    responsibilities. With ``log_bg_velocity``, the log of the velocity background
+    density, the velocity instead enters the mixture (see `_velocity_log_ratio`),
+    so the responsibilities, the width and the encoder's membership all use it.
 
     """
     if model.width is None:  # pragma: no cover - guarded by the caller
@@ -650,9 +650,6 @@ def _mixture_decoder_loss(
     # Track half-width at each star's gamma, capped by the annealing ceiling.
     sigma = jax.vmap(ft.partial(model.width, ceiling=sigma_ceil))(gamma)
 
-    in_mixture = velocity_membership and isinstance(
-        model.decoder, AbstractPhaseSpaceTrackNet
-    )
     nll, responsibility = mixture_membership_loss(
         qs,
         qs_pred,
@@ -663,17 +660,18 @@ def _mixture_decoder_loss(
         rampup=rampup,
         weights=weights,
         position_errors=position_errors,
-        log_fg_extra=(
-            _velocity_log_density(
+        log_ratio_extra=(
+            None
+            if log_bg_velocity is None
+            else _velocity_log_ratio(
                 model.decoder,
                 ws,
                 gamma,
                 skey2,
+                log_bg_velocity=log_bg_velocity,
                 velocity_errors=velocity_errors,
                 lambda_v=lambda_v,
             )
-            if in_mixture
-            else None
         ),
     )
 
@@ -701,7 +699,9 @@ def _mixture_decoder_loss(
                 )
             )
 
-        loss = nll if in_mixture else nll + resp_mean(vel_term)
+        loss = nll
+        if log_bg_velocity is None:
+            loss = loss + resp_mean(vel_term)
         if nlp is not None:
             loss = loss + coupling_rampup * resp_mean(nlp)
         return loss
@@ -745,6 +745,7 @@ def compute_decoder_loss(
     scales: PhysicalScales | None = None,
     coupling_rampup: FSz0 | float = 1.0,
     velocity_errors: Float[Array, " B D"] | None = None,
+    log_bg_velocity: FSz0 | None = None,
 ) -> FSz0:
     r"""Compute the Phase 3 (joint encoder + decoder) loss.
 
@@ -810,7 +811,9 @@ def compute_decoder_loss(
     has no $L_{\rm couple}$; one with a coupling requires ``scales``.
 
     With ``membership=`` the position term is instead the mixture likelihood, and
-    ``lambda_q`` does not apply.
+    ``lambda_q`` does not apply. With ``log_bg_velocity`` as well (a config with
+    ``velocity_membership``) the mixture is over phase space, and there is no
+    separate $\lambda_v L_v$ term.
 
     Velocity errors
     ---------------
@@ -822,7 +825,9 @@ def compute_decoder_loss(
     the loss as it was, and a poorly measured velocity weighs less, in both the
     default and the mixture loss. If the decoder has a ``v_width`` the velocity
     term is instead the Gaussian negative log likelihood with variance
-    $\sigma_v(\gamma)^2 + e^2$, and ``lambda_v`` is not used.
+    $\sigma_v(\gamma)^2 + e^2$, and ``lambda_v`` is not used. With
+    ``log_bg_velocity`` the errors also spread the velocity background, see
+    `_velocity_log_ratio`.
 
     """
     # Get phase-space q,p separation index
@@ -857,7 +862,7 @@ def compute_decoder_loss(
             scales=scales,
             coupling_rampup=jnp.asarray(coupling_rampup, dtype=float),
             velocity_errors=velocity_errors,
-            velocity_membership=membership.velocity_membership,
+            log_bg_velocity=log_bg_velocity,
         )
 
     # Compute q_predict by w -encoder-> gamma -decoder-> q
@@ -1179,7 +1184,10 @@ def train_ordering_and_track_net(
     Raises
     ------
     ValueError
-        If ``velocity_errors`` is given for a decoder that has no velocity.
+        If ``velocity_errors`` or ``velocity_membership`` is given for a decoder
+        that has no velocity, or if ``velocity_membership`` is set and a velocity
+        component is constant, or ``lambda_v`` is not positive without a
+        ``v_width``.
 
     Returns
     -------
@@ -1197,6 +1205,7 @@ def train_ordering_and_track_net(
     # `WidthNet`, and the background density is fixed once, from the field.
     membership = config.membership
     log_bg_density = jnp.zeros((), dtype=all_ws.dtype)
+    log_bg_velocity = None
     if membership is not None:
         if model.width is None:
             key, wkey = jr.split(key)
@@ -1206,7 +1215,10 @@ def train_ordering_and_track_net(
                 membership.make_width_net(key=wkey),
                 is_leaf=lambda x: x is None,
             )
-        log_bg_density = _log_bg_density(membership, all_ws, model.decoder)
+        log_bg_density = _log_bg_density(membership, all_ws)
+        log_bg_velocity = _log_bg_velocity(
+            membership, all_ws, model.decoder, config.lambda_v
+        )
     trainer, data, padded_mask, normalizer = _joint_problem(
         model,
         model.encoder,
@@ -1217,6 +1229,7 @@ def train_ordering_and_track_net(
         position_errors=position_errors,
         velocity_errors=velocity_errors,
         log_bg_density=log_bg_density,
+        log_bg_velocity=log_bg_velocity,
         density_key=subkey,
     )
     model = eqx.tree_at(lambda m: m.normalizer, model, None)
@@ -1238,30 +1251,53 @@ def train_ordering_and_track_net(
     return model, opt_state, epoch_losses
 
 
-def _log_bg_density(
+def _log_bg_density(membership: MixtureMembershipConfig, all_ws: Array, /) -> FSz0:
+    """Return the log membership background, as a 0-d array in the data's dtype."""
+    D = all_ws.shape[1] // 2
+    density = membership.resolve_background_density(all_ws[:, :D])
+    return jnp.log(jnp.asarray(density, dtype=all_ws.dtype))
+
+
+def _check_velocity_mixture(
+    decoder: eqx.Module, lambda_v: float, what: str, /
+) -> AbstractPhaseSpaceTrackNet:
+    """Return ``decoder``, or raise if it has no velocity width for a mixture."""
+    if not isinstance(decoder, AbstractPhaseSpaceTrackNet):
+        msg = f"{what} needs a phase-space decoder (e.g. `PhaseSpaceTrackNet`)."
+        raise ValueError(msg)  # noqa: TRY004
+    if decoder.v_width is None and lambda_v <= 0:
+        msg = (
+            f"{what} needs lambda_v > 0 (got {lambda_v}) or a decoder with a "
+            "v_width: lambda_v sets the width of the velocity density."
+        )
+        raise ValueError(msg)
+    return decoder
+
+
+def _log_bg_velocity(
     membership: MixtureMembershipConfig,
     all_ws: Array,
     decoder: eqx.Module,
+    lambda_v: float,
     /,
-) -> FSz0:
-    """Return the log membership background, as a 0-d array in the data's dtype.
-
-    With ``velocity_membership`` the background is a density over phase space, the
-    product of the position and the velocity densities.
-    """
-    D = all_ws.shape[1] // 2
-    density = membership.resolve_background_density(all_ws[:, :D])
-    log_bg = jnp.log(jnp.asarray(density, dtype=all_ws.dtype))
+) -> FSz0 | None:
+    """Return the log velocity background, or None without ``velocity_membership``."""
     if not membership.velocity_membership:
-        return log_bg
-    if not isinstance(decoder, AbstractPhaseSpaceTrackNet):
-        msg = (
-            "MixtureMembershipConfig(velocity_membership=True) needs a phase-space "
-            "decoder (PhaseSpaceTrackNet)."
-        )
-        raise ValueError(msg)  # noqa: TRY004
-    v_density = membership.resolve_velocity_background_density(all_ws[:, D:])
-    return log_bg + jnp.log(jnp.asarray(v_density, dtype=all_ws.dtype))
+        return None
+    _check_velocity_mixture(
+        decoder, lambda_v, "MixtureMembershipConfig(velocity_membership=True)"
+    )
+    vs = all_ws[:, all_ws.shape[1] // 2 :]
+    density = membership.resolve_velocity_background_density(vs)
+    # A fitted width shrinks to its floor on a constant component, and then any
+    # error of the track there makes every tracer background.
+    return value_error_if(
+        jnp.log(jnp.asarray(density, dtype=all_ws.dtype)),
+        jnp.any(jnp.max(vs, axis=0) == jnp.min(vs, axis=0)),
+        "velocity_membership=True needs every velocity component to vary, but one "
+        "is the same for all tracers. Leave that component out of the data, or "
+        "use velocity_membership=False.",
+    )
 
 
 def _joint_filter_spec(
@@ -1314,6 +1350,7 @@ def _joint_problem(
     position_errors: Float[Array, "N D"] | None,
     velocity_errors: Float[Array, "N D"] | None,
     log_bg_density: FSz0,
+    log_bg_velocity: FSz0 | None,
     density_key: PRNGKeyArray,
 ) -> tuple[
     "PathAutoencoderTrainer",
@@ -1411,6 +1448,7 @@ def _joint_problem(
             member_threshold=config.member_threshold,
             membership=membership,
             log_bg_density=log_bg_density,
+            log_bg_velocity=log_bg_velocity,
             frame=frame,
             **step_kw,
         ),

@@ -134,7 +134,9 @@ By default the mixture is over positions only, and the velocity residual is a te
 weighted by each star's responsibility. With `velocity_membership=True` the mixture is
 over phase space: the foreground density multiplies the position Gaussian by a velocity
 Gaussian about $v(\gamma)$ with variance $\sigma_v^2 + e^2$, and the background is flat
-in the velocity as well as the position. The responsibility of a star then falls when its
+in the velocity as well as the position. A velocity error spreads the flat background
+too, from a width $L$ to $\sqrt{L^2 + 2\pi e^2}$ on each axis, so a velocity that was
+hardly measured counts neither for nor against a star. The responsibility of a star then falls when its
 velocity disagrees with the track's, even if its position agrees, and the velocity
 residual enters through the likelihood rather than as a separate term.
 

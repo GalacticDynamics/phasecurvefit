@@ -682,7 +682,7 @@ def mixture_membership_loss(
     rampup: FSz0 | float = 1.0,
     weights: FSzN | None = None,
     position_errors: Float[Array, "N D"] | None = None,
-    log_fg_extra: FSzN | None = None,
+    log_ratio_extra: FSzN | None = None,
 ) -> tuple[FSz0, FSzN]:
     r"""Negative log-likelihood of the foreground/background mixture.
 
@@ -743,10 +743,11 @@ def mixture_membership_loss(
         intrinsic width and a poorly measured star is neither pulled hard onto
         the track nor mistaken for background. ``None`` (default) means no
         measurement error.
-    log_fg_extra : Array, shape (N,), optional
-        Extra log density multiplied into the foreground, such as the velocity
-        density of a phase-space track. ``log_bg_density`` must then include the
-        matching background factor. ``None`` (default) adds nothing.
+    log_ratio_extra : Array, shape (N,), optional
+        Log ratio of the foreground to the background density of further data on
+        each star, such as its velocity. The loss is then relative to the
+        background density of those data, a constant that trains nothing.
+        ``None`` (default) adds nothing.
 
     Returns
     -------
@@ -801,8 +802,8 @@ def mixture_membership_loss(
         if position_errors is None
         else _log_foreground_density_obs(resid, sigma, position_errors)
     )
-    if log_fg_extra is not None:
-        log_density = log_density + log_fg_extra
+    if log_ratio_extra is not None:
+        log_density = log_density + log_ratio_extra
     log_fg = jnp.log(prob_eff) + log_density
     log_bg = jnp.log1p(-prob_eff) + log_bg_density
 
@@ -863,6 +864,7 @@ class MixtureMembershipConfig:
         training positions via `uniform_background_density`.
     background_inflate : float
         Passed to `uniform_background_density` when ``background_density`` is
+        None, and for the velocities when ``velocity_background_density`` is
         None. Increase if the observed stars do not fill the survey footprint.
     width_size, depth : int
         Architecture of the `WidthNet`.
@@ -874,12 +876,15 @@ class MixtureMembershipConfig:
         For a phase-space decoder, put the velocity into the mixture. The
         foreground density gets a Gaussian factor in the velocity about the track
         velocity, with the width of the decoder's ``v_width`` (or the constant
-        $1 / \\sqrt{2 \\lambda_v}$ without one) and any velocity error added in
+        $1 / \sqrt{2 \lambda_v}$ without one) and any velocity error added in
         quadrature. The background gets a flat density over the field's velocity
-        extent. A star whose velocity is far from the track's is then pulled
-        towards the background even if its position is on the track, and the
-        velocity residual no longer enters the loss as a separate responsibility
-        weighted term. ``False`` (default) keeps the position-only mixture.
+        extent, spread by the same error, so a velocity that was hardly measured
+        does not count for or against membership. A star whose velocity is far
+        from the track's is then pulled towards the background even if its
+        position is on the track, and the velocity residual no longer enters the
+        loss as a separate responsibility weighted term. Every velocity component
+        must vary over the data, and ``lambda_v`` must be positive without a
+        ``v_width``. ``False`` (default) keeps the position-only mixture.
     velocity_background_density : float | None
         The flat velocity background density. If None (default), computed from the
         extent of the training velocities with ``background_inflate``.

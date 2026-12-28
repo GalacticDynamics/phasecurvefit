@@ -7,18 +7,25 @@ import jax.random as jr
 import numpy as np
 import pytest
 
+import phasecurvefit as pcf
 from phasecurvefit._src.nn.autoencoder import (
     _log_bg_density,
+    _log_bg_velocity,
     compute_decoder_loss,
     posterior_membership,
 )
 from phasecurvefit._src.nn.membership import mixture_membership_loss
-from phasecurvefit._src.nn.phase_space_loss import _velocity_log_density
+from phasecurvefit._src.nn.phase_space_loss import (
+    _phase_space_sample_terms,
+    _velocity_log_density,
+    _velocity_log_ratio,
+)
 from phasecurvefit._src.nn.physical import physical_scales
 from phasecurvefit.nn import (
     MixtureMembershipConfig,
     PathAutoencoder,
     PhaseSpaceTrackNet,
+    SoftTangentCoupling,
     StandardScalerNormalizer,
     TrackNet,
     VelocityWidthNet,
@@ -27,7 +34,7 @@ from phasecurvefit.nn import (
 N = 24
 
 
-def _model(*, v_width=True, q_only=False):
+def _model(*, v_width=True, q_only=False, coupling=None):
     """Autoencoder with a mixture width, plus its normalized phase-space data."""
     t = jnp.linspace(0.0, 2.0, N)
     pos = {"x": jnp.cos(t), "y": jnp.sin(t)}
@@ -41,6 +48,7 @@ def _model(*, v_width=True, q_only=False):
         else PhaseSpaceTrackNet(
             q,
             TrackNet(out_size=2, width_size=8, depth=1, key=kv),
+            coupling=coupling,
             v_width=VelocityWidthNet(2, key=kw) if v_width else None,
         )
     )
@@ -63,7 +71,7 @@ def _model(*, v_width=True, q_only=False):
     return model, jnp.concat([qs, ps], axis=1)
 
 
-def _loss(model, ws, cfg, /, **kw):
+def _loss(model, ws, cfg, /, *, lambda_v=1.0, **kw):
     n = ws.shape[0]
     return compute_decoder_loss(
         model,
@@ -76,7 +84,9 @@ def _loss(model, ws, cfg, /, **kw):
         member_threshold=0.5,
         key=jr.key(7),
         membership=cfg,
-        log_bg_density=_log_bg_density(cfg, ws, model.decoder),
+        log_bg_density=_log_bg_density(cfg, ws),
+        log_bg_velocity=_log_bg_velocity(cfg, ws, model.decoder, lambda_v),
+        lambda_v=lambda_v,
         scales=physical_scales(model.normalizer, 2),
         **kw,
     )
@@ -98,8 +108,8 @@ def test_velocity_log_density_is_the_gaussian(v_width):
     np.testing.assert_allclose(got, want, rtol=1e-5)
 
 
-def test_log_fg_extra_enters_the_responsibility():
-    """A foreground factor below the background's pushes a star to background."""
+def test_log_ratio_extra_enters_the_responsibility():
+    """A velocity that fits the background better pushes a star to background."""
     qs = jnp.zeros((3, 2))
     prob = jnp.full(3, 0.9)
     sigma = jnp.full(3, 0.1)
@@ -112,7 +122,7 @@ def test_log_fg_extra_enters_the_responsibility():
         prob,
         sigma,
         mask,
-        log_fg_extra=jnp.array([0.0, -20.0, 0.0]),
+        log_ratio_extra=jnp.array([0.0, -20.0, 0.0]),
         log_bg_density=bg,
     )
     assert float(plain[1]) > 0.99
@@ -122,16 +132,57 @@ def test_log_fg_extra_enters_the_responsibility():
     )
 
 
-def test_background_density_is_over_phase_space():
-    """With velocity membership the background is position times velocity."""
+def _want_log_ratio(model, ws, gamma, /, *, density, errors, lambda_v):
+    """Independent log ratio of the velocity densities, one axis at a time."""
+    resid = np.asarray(ws[:, 2:] - jax.vmap(model.decoder.velocity)(gamma))
+    var = np.full(resid.shape, 1 / (2 * lambda_v))
+    if model.decoder.v_width is not None:
+        var = np.asarray(jax.vmap(model.decoder.v_width)(gamma)) ** 2
+    e2 = np.zeros(resid.shape) if errors is None else np.asarray(errors) ** 2
+    log_fg = -0.5 * resid**2 / (var + e2) - 0.5 * np.log(2 * np.pi * (var + e2))
+    log_bg = -0.5 * np.log(1 / density + 2 * np.pi * e2)  # 1/density = L**2 in 2-D
+    return np.sum(log_fg - log_bg, axis=1)
+
+
+@pytest.mark.parametrize("with_errors", [False, True])
+@pytest.mark.parametrize("v_width", [False, True])
+def test_velocity_log_ratio(v_width, with_errors):
+    """The ratio is the Gaussian over the flat density, both spread by the error."""
+    model, ws = _model(v_width=v_width)
+    gamma = jnp.linspace(0.0, 1.0, N)
+    err = 0.2 + jr.uniform(jr.key(1), (N, 2)) if with_errors else None
+    got = _velocity_log_ratio(
+        model.decoder,
+        ws,
+        gamma,
+        None,
+        log_bg_velocity=jnp.log(0.07),
+        velocity_errors=err,
+        lambda_v=4.0,
+    )
+    want = _want_log_ratio(model, ws, gamma, density=0.07, errors=err, lambda_v=4.0)
+    np.testing.assert_allclose(got, want, rtol=1e-4, atol=1e-4)
+
+
+def test_an_unmeasured_velocity_leaves_the_membership_to_the_position():
+    """A huge velocity error favours neither component; a zero one changes nothing."""
     model, ws = _model()
-    pos_only = MixtureMembershipConfig()
-    both = MixtureMembershipConfig(velocity_membership=True)
-    extent_v = jnp.prod(jnp.max(ws[:, 2:], 0) - jnp.min(ws[:, 2:], 0))
+    kw = {"velocity": True, "velocity_background_density": 0.05}
+    huge = posterior_membership(model, ws, velocity_errors=jnp.full((N, 2), 1e4), **kw)
+    np.testing.assert_allclose(huge, posterior_membership(model, ws), atol=1e-3)
+    zero = posterior_membership(model, ws, velocity_errors=jnp.zeros((N, 2)), **kw)
+    np.testing.assert_allclose(zero, posterior_membership(model, ws, **kw), rtol=1e-5)
+
+
+@pytest.mark.parametrize("inflate", [1.0, 1.5])
+def test_background_is_one_over_the_velocity_extent(inflate):
+    """The velocity background is flat over the inflated extent of the velocities."""
+    model, ws = _model()
+    cfg = MixtureMembershipConfig(velocity_membership=True, background_inflate=inflate)
+    extent = inflate * (jnp.max(ws[:, 2:], 0) - jnp.min(ws[:, 2:], 0))
     np.testing.assert_allclose(
-        _log_bg_density(both, ws, model.decoder)
-        - _log_bg_density(pos_only, ws, model.decoder),
-        -jnp.log(extent_v),
+        _log_bg_velocity(cfg, ws, model.decoder, 1.0),
+        -jnp.sum(jnp.log(extent)),
         rtol=1e-4,
     )
 
@@ -140,36 +191,92 @@ def test_explicit_velocity_background_density():
     """A configured velocity density is used as given and must be positive."""
     model, ws = _model()
     cfg = MixtureMembershipConfig(
-        velocity_membership=True,
-        background_density=1.0,
-        velocity_background_density=0.25,
+        velocity_membership=True, velocity_background_density=0.25
     )
     np.testing.assert_allclose(
-        _log_bg_density(cfg, ws, model.decoder), jnp.log(0.25), rtol=1e-6
+        _log_bg_velocity(cfg, ws, model.decoder, 1.0), jnp.log(0.25), rtol=1e-6
     )
     bad = MixtureMembershipConfig(
         velocity_membership=True, velocity_background_density=-1.0
     )
     with pytest.raises(ValueError, match="velocity_background_density must be"):
-        _log_bg_density(bad, ws, model.decoder)
+        _log_bg_velocity(bad, ws, model.decoder, 1.0)
+
+
+# ---------------------------------------------------------------------------
+# What it refuses, through the public trainer
+
+
+def _init(cfg, /, *, model=None, vel=None, **kw):
+    t = jnp.linspace(0.0, 2.0, N)
+    pos = {"x": jnp.cos(t), "y": jnp.sin(t)}
+    vel = {"x": -jnp.sin(t), "y": jnp.cos(t)} if vel is None else vel
+    ordering = pcf.orderers.OrderingResult(
+        pos, vel, jnp.arange(N), gamma_range=(0.0, 1.0)
+    )
+    model = _model()[0] if model is None else model
+    trainer = pcf.nn.TrackTrainer(membership=cfg, lambda_q=100.0, **kw)
+    plan = pcf.nn.Plan(encoder=1, decoder=1, joint=1)
+    state = trainer.init(
+        jr.key(0), pos, vel, ordering, plan=plan, decoder=model.decoder
+    )
+    return trainer, state, trainer.prepare(pos, vel, ordering)
+
+
+VEL = MixtureMembershipConfig(velocity_membership=True)
 
 
 def test_needs_a_phase_space_decoder():
     """Velocity membership with a position-only decoder is refused."""
-    model, ws = _model(q_only=True)
     with pytest.raises(ValueError, match="needs a phase-space decoder"):
-        _log_bg_density(
-            MixtureMembershipConfig(velocity_membership=True), ws, model.decoder
-        )
+        _init(VEL, model=_model(q_only=True)[0])
+
+
+@pytest.mark.parametrize("lambda_v", [0.0, -1.0])
+def test_needs_a_velocity_width(lambda_v):
+    """Without a ``v_width``, ``lambda_v`` sets the width, so it must be positive."""
+    model, ws = _model(v_width=False)
+    with pytest.raises(ValueError, match="needs lambda_v > 0"):
+        _init(VEL, model=model, lambda_v=lambda_v)
+    with pytest.raises(ValueError, match="needs lambda_v > 0"):
+        posterior_membership(model, ws, velocity=True, lambda_v=lambda_v)
+
+
+def test_refuses_a_constant_velocity_component():
+    """A fitted width collapses on a constant component, so it is refused."""
+    vel = {"x": jnp.linspace(0.0, 1.0, N), "y": jnp.full(N, 3.0)}
+    with pytest.raises(ValueError, match="every velocity component to vary"):
+        _init(VEL, vel=vel)
+    _, state, _ = _init(MixtureMembershipConfig(), vel=vel)
+    assert state.log_bg_velocity is None
+
+
+@pytest.mark.parametrize("on_first", [True, False])
+def test_the_option_cannot_change_after_init(on_first):
+    """The background is fixed at ``init``, so another setting is refused."""
+    off = MixtureMembershipConfig()
+    first, second = (VEL, off) if on_first else (off, VEL)
+    trainer, state, data = _init(first)
+    state, _ = trainer.run(state, data)
+    other = pcf.nn.TrackTrainer(membership=second, lambda_q=100.0)
+    with pytest.raises(ValueError, match="membership differs"):
+        other.restart(state, jr.key(1), at="joint")
+    with pytest.raises(ValueError, match="membership differs"):
+        other.run(state, data, num_epochs={"joint": 1})
+    restarted = trainer.restart(state, jr.key(1), at="joint")
+    assert restarted.done.tolist() == [1, 1, 0]
+
+
+# ---------------------------------------------------------------------------
+# The loss and the posterior
 
 
 def test_loss_changes_and_trains_the_width():
     """The velocity changes the loss and trains the widths and the decoder."""
     model, ws = _model()
     off = MixtureMembershipConfig()
-    on = MixtureMembershipConfig(velocity_membership=True)
-    assert not jnp.allclose(_loss(model, ws, off), _loss(model, ws, on))
-    grads = eqx.filter_grad(lambda m: _loss(m, ws, on))(model)
+    assert not jnp.allclose(_loss(model, ws, off), _loss(model, ws, VEL))
+    grads = eqx.filter_grad(lambda m: _loss(m, ws, VEL))(model)
     for part in (grads.decoder.v_width, grads.decoder.v, grads.width):
         norm = sum(
             float(jnp.sum(jnp.square(x)))
@@ -178,36 +285,79 @@ def test_loss_changes_and_trains_the_width():
         assert norm > 0
 
 
-def test_velocity_errors_flow_through_the_mixture():
-    """Velocity errors raise the foreground variance, so they change the loss."""
-    model, ws = _model()
-    on = MixtureMembershipConfig(velocity_membership=True)
-    err = jnp.full((N, 2), 0.5)
-    a = _loss(model, ws, on)
-    b = _loss(model, ws, on, velocity_errors=err)
-    assert bool(jnp.isfinite(b))
-    assert not jnp.allclose(a, b)
-
-
-def test_posterior_membership_matches_the_training_responsibility():
-    """`posterior_membership(velocity=True)` agrees with the loss's responsibility."""
-    model, ws = _model()
+@pytest.mark.parametrize("v_width", [False, True])
+def test_loss_is_the_mixture_plus_the_coupling(v_width):
+    """The velocity enters through the likelihood only; the coupling is unchanged."""
+    model, ws = _model(v_width=v_width, coupling=SoftTangentCoupling(5.0))
+    err = 0.2 + jr.uniform(jr.key(1), (N, 2))
     gamma, prob = jax.vmap(model.encoder, (0, None))(ws, None)
-    extra = _velocity_log_density(model.decoder, ws, gamma, None)
-    sigma = jax.vmap(model.width)(gamma)
-    qs_pred = jax.vmap(model.decoder, (0, None))(gamma, None)
-    cfg = MixtureMembershipConfig(velocity_membership=True)
+    nll, resp = mixture_membership_loss(
+        ws[:, :2],
+        jax.vmap(model.decoder)(gamma),
+        prob,
+        jax.vmap(lambda g: model.width(g, ceiling=1.0))(gamma),
+        jnp.ones(N, dtype=bool),
+        log_bg_density=_log_bg_density(VEL, ws),
+        log_ratio_extra=jnp.asarray(
+            _want_log_ratio(
+                model,
+                ws,
+                gamma,
+                density=float(jnp.exp(_log_bg_velocity(VEL, ws, model.decoder, 4.0))),
+                errors=err,
+                lambda_v=4.0,
+            )
+        ),
+        position_errors=jnp.ones((N, 2)),
+    )
+    scales = physical_scales(model.normalizer, 2)
+    _, nlp = _phase_space_sample_terms(model.decoder, ws, gamma, scales, None)
+    want = nll + jnp.sum(resp * nlp) / jnp.sum(resp)
+    got = _loss(model, ws, VEL, lambda_v=4.0, velocity_errors=err)
+    np.testing.assert_allclose(got, want, rtol=1e-4)
+
+
+@pytest.mark.parametrize("v_width", [False, True])
+def test_posterior_membership_uses_every_option(v_width):
+    """`posterior_membership(velocity=True)` is the responsibility of the loss."""
+    model, ws = _model(v_width=v_width)
+    pos_err = 0.1 + jr.uniform(jr.key(2), (N, 2))
+    vel_err = 0.2 + jr.uniform(jr.key(1), (N, 2))
+    gamma, prob = jax.vmap(model.encoder, (0, None))(ws, None)
     _, want = mixture_membership_loss(
         ws[:, :2],
-        qs_pred,
+        jax.vmap(model.decoder)(gamma),
         prob,
-        sigma,
+        jax.vmap(model.width)(gamma),
         jnp.ones(N, dtype=bool),
-        log_bg_density=_log_bg_density(cfg, ws, model.decoder),
-        log_fg_extra=extra,
+        log_bg_density=jnp.log(0.3),
+        log_ratio_extra=jnp.asarray(
+            _want_log_ratio(model, ws, gamma, density=0.02, errors=vel_err, lambda_v=4)
+        ),
+        position_errors=pos_err,
     )
-    got = posterior_membership(model, ws, velocity=True)
+    got = posterior_membership(
+        model,
+        ws,
+        background_density=0.3,
+        position_errors=pos_err,
+        velocity=True,
+        velocity_errors=vel_err,
+        velocity_background_density=0.02,
+        lambda_v=4.0,
+    )
     np.testing.assert_allclose(got, want, rtol=1e-4, atol=1e-6)
+
+
+def test_posterior_membership_derives_the_background():
+    """Without a density it takes the extent of the velocities it is given."""
+    model, ws = _model()
+    density = float(jnp.exp(_log_bg_velocity(VEL, ws, model.decoder, 1.0)))
+    got = posterior_membership(model, ws, velocity=True)
+    want = posterior_membership(
+        model, ws, velocity=True, velocity_background_density=density
+    )
+    np.testing.assert_allclose(got, want, rtol=1e-4)
     assert not jnp.allclose(got, posterior_membership(model, ws))
 
 

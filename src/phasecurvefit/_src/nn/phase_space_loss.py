@@ -37,8 +37,7 @@ def _velocity_log_density(
     A Gaussian on each component, with variance $\sigma_v^2 + e^2$ for a velocity
     error $e$ (``velocity_errors``, normalized units). $\sigma_v$ is the fitted
     width of the decoder's ``v_width``, or the constant $1 / \sqrt{2 \lambda_v}$
-    without one. This is what the mixture membership multiplies into the
-    foreground density; for a fitted width it is minus the velocity term of
+    without one. For a fitted width it is minus the velocity term of
     `_phase_space_sample_terms`.
     """
     D = ws.shape[1] // 2
@@ -52,6 +51,38 @@ def _velocity_log_density(
     return -jnp.sum(
         0.5 * jnp.square(resid) / var + 0.5 * jnp.log(var), axis=1
     ) - 0.5 * D * jnp.log(2 * jnp.pi)
+
+
+def _velocity_log_ratio(
+    decoder: AbstractPhaseSpaceTrackNet,
+    ws: Float[Array, "B TwoF"],
+    gamma: Float[Array, " B"],
+    key: PRNGKeyArray | None,
+    /,
+    *,
+    log_bg_velocity: FLikeSz0,
+    velocity_errors: Float[Array, "B D"] | None = None,
+    lambda_v: FLikeSz0 = 1.0,
+) -> Float[Array, " B"]:
+    r"""Log ratio of the track's to the background's density at each velocity.
+
+    This is the factor the velocity adds to the mixture membership. The track's
+    density is `_velocity_log_density`. The background's is flat,
+    $\rho_v = 1 / L^D$, for tracers without errors. An error spreads it as it
+    spreads the track's Gaussian: each axis has density
+    $1 / \sqrt{L^2 + 2 \pi e^2}$, the peak of a density of that width. So the
+    ratio goes to 1 as the error grows, and a velocity that was hardly measured
+    says nothing about membership.
+    """
+    log_fg = _velocity_log_density(
+        decoder, ws, gamma, key, velocity_errors=velocity_errors, lambda_v=lambda_v
+    )
+    if velocity_errors is None:
+        return log_fg - log_bg_velocity
+    extent2 = jnp.exp(-2.0 * log_bg_velocity / velocity_errors.shape[1])
+    return log_fg + 0.5 * jnp.sum(
+        jnp.log(extent2 + 2 * jnp.pi * jnp.square(velocity_errors)), axis=1
+    )
 
 
 def _phase_space_sample_terms(

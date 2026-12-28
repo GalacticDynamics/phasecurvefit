@@ -55,6 +55,7 @@ from .train_state import (
     _init_state,
     _is_concrete,
     _run_phase,
+    _same_membership,
     _where_tree,
 )
 from .trainer import default_optimizer
@@ -624,7 +625,7 @@ class TrackTrainer(eqx.Module):
         if at not in _PHASES:
             msg = f"at must be one of {_PHASES}, got {at!r}."
             raise ValueError(msg)
-        if (self.membership is not None) != state.membership:
+        if not _same_membership(self.membership, state):
             msg = (
                 "the trainer's membership differs from the one the state was "
                 "initialised with: restart with the same trainer."
