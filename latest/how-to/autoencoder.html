@@ -515,6 +515,7 @@ document.write(`
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#track-the-velocity-as-well">Track the velocity as well</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#share-one-network-between-the-position-and-the-velocity">Share one network between the position and the velocity</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#choose-a-coupling">Choose a coupling</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#set-the-loss-weights">Set the loss weights</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#weight-by-the-velocity-errors">Weight by the velocity errors</a></li>
@@ -755,6 +756,26 @@ order, so the first velocity component is the rate of change of the first positi
 component. When the velocity keys are the position keys, or the position keys with a
 leading <code class="docutils literal notranslate"><span class="pre">v</span></code>, in a different order, training and <code class="docutils literal notranslate"><span class="pre">result.misalignment</span></code> raise an error.
 The coupling works for two or three components.</p>
+<section id="share-one-network-between-the-position-and-the-velocity">
+<h3>Share one network between the position and the velocity<a class="headerlink" href="#share-one-network-between-the-position-and-the-velocity" title="Link to this heading">#</a></h3>
+<p><a class="reference internal" href="../reference/api.html#phasecurvefit.nn.SharedPhaseSpaceTrackNet" title="phasecurvefit.nn.SharedPhaseSpaceTrackNet"><code class="xref py py-class docutils literal notranslate"><span class="pre">SharedPhaseSpaceTrackNet</span></code></a> replaces the two networks with one
+trunk and two linear heads, one for the position and one for the velocity. The heads
+share what the trunk learns about the track’s shape. With two or more hidden layers the
+decoder has about half the parameters of two networks of the same width and depth. It takes the same <code class="docutils literal notranslate"><span class="pre">coupling</span></code> and <code class="docutils literal notranslate"><span class="pre">v_width</span></code>
+options:</p>
+<div class="cell docutils container">
+<div class="cell_input docutils container">
+<div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">decoder</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">SharedPhaseSpaceTrackNet</span><span class="p">(</span>
+    <span class="mi">2</span><span class="p">,</span> <span class="n">width_size</span><span class="o">=</span><span class="mi">32</span><span class="p">,</span> <span class="n">depth</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</div>
+<p>Use it when the position and the velocity curves have the same structure, for example
+when both bend at the same place along the track. Keep two networks when they do not,
+since a feature that serves one head also moves the other.</p>
+</section>
 <section id="choose-a-coupling">
 <h3>Choose a coupling<a class="headerlink" href="#choose-a-coupling" title="Link to this heading">#</a></h3>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -924,6 +945,7 @@ when it is accurate enough.</p>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#track-the-velocity-as-well">Track the velocity as well</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#share-one-network-between-the-position-and-the-velocity">Share one network between the position and the velocity</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#choose-a-coupling">Choose a coupling</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#set-the-loss-weights">Set the loss weights</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#weight-by-the-velocity-errors">Weight by the velocity errors</a></li>
