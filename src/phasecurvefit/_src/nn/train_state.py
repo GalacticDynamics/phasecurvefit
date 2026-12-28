@@ -104,7 +104,8 @@ class TrainState(eqx.Module):
         Log of the flat background density of the mixture membership, fixed at
         ``init`` from the data (0 without membership).
     log_bg_velocity
-        Log of the flat velocity background density, fixed at ``init`` too.
+        Log of the flat velocity background density on each axis, fixed at
+        ``init`` too.
         ``None`` unless the membership has ``velocity_membership``.
     key_data
         Raw data of the base key; phase and epoch keys are made from it with
@@ -130,7 +131,7 @@ class TrainState(eqx.Module):
     planned: Int[Array, " 3"]
     phase_ends: tuple[PathAutoencoder, PathAutoencoder]
     log_bg_density: Float[Array, ""]
-    log_bg_velocity: Float[Array, ""] | None
+    log_bg_velocity: Float[Array, " D"] | None
     key_data: UInt32[Array, " ..."]
     carry_key_data: UInt32[Array, "3 ..."]
     plan: Plan = eqx.field(static=True)

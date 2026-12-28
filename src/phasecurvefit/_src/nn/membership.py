@@ -561,6 +561,11 @@ def uniform_background_density(
     0.25
 
     """
+    return 1.0 / jnp.prod(_axis_extents(qs, inflate))
+
+
+def _axis_extents(qs: Float[Array, "N D"], inflate: float, /) -> Float[Array, " D"]:
+    """Width of the flat background on each axis."""
     if inflate <= 0:
         msg = f"inflate must be positive, got {inflate}."
         raise ValueError(msg)
@@ -569,8 +574,17 @@ def uniform_background_density(
     # A degenerate axis (all points share a coordinate) would give zero volume
     # and an infinite density. Treat it as unit extent -- the axis carries no
     # information either way.
-    extent = jnp.where(extent > 0, extent, 1.0)
-    return 1.0 / jnp.prod(extent)
+    return jnp.where(extent > 0, extent, 1.0)
+
+
+def _split_density(
+    density: float | FSz0 | Float[Array, " D"], n_dims: int, /
+) -> Float[Array, " D"]:
+    """Density on each axis; one number is split evenly over the axes."""
+    density = jnp.asarray(density)
+    if density.ndim == 0:
+        density = density ** (1.0 / n_dims)
+    return jnp.broadcast_to(density, (n_dims,))
 
 
 def _log_foreground_density(r2: FSzN, sigma: FSzN, n_dims: int, /) -> FSzN:
@@ -886,8 +900,9 @@ class MixtureMembershipConfig:
         must vary over the data, and ``lambda_v`` must be positive without a
         ``v_width``. ``False`` (default) keeps the position-only mixture.
     velocity_background_density : float | None
-        The flat velocity background density. If None (default), computed from the
-        extent of the training velocities with ``background_inflate``.
+        The flat velocity background density, split evenly over the axes. If None
+        (default), computed from the extent of the training velocities on each
+        axis with ``background_inflate``.
 
     Examples
     --------
@@ -963,8 +978,11 @@ class MixtureMembershipConfig:
 
     def resolve_velocity_background_density(
         self, vs: Real[Array, "N D"], /
-    ) -> FSz0 | float:
-        """Return the configured velocity background density, or derive it from `vs`."""
+    ) -> Float[Array, " D"]:
+        """Return the velocity background density on each axis.
+
+        Derived from `vs`, or the configured density split evenly over the axes.
+        """
         if self.velocity_background_density is not None:
             if self.velocity_background_density <= 0:
                 msg = (
@@ -972,8 +990,8 @@ class MixtureMembershipConfig:
                     f"{self.velocity_background_density}."
                 )
                 raise ValueError(msg)
-            return self.velocity_background_density
-        return uniform_background_density(vs, inflate=self.background_inflate)
+            return _split_density(self.velocity_background_density, vs.shape[1])
+        return 1.0 / _axis_extents(vs, self.background_inflate)
 
     def resolve_background_density(self, qs: Real[Array, "N D"], /) -> FSz0 | float:
         """Return the configured background density, or derive it from `qs`."""

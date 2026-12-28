@@ -68,26 +68,26 @@ def _velocity_log_ratio(
     key: PRNGKeyArray | None,
     /,
     *,
-    log_bg_velocity: FLikeSz0,
+    log_bg_velocity: Float[Array, " D"],
     velocity_errors: Float[Array, "B D"] | None = None,
     lambda_v: FLikeSz0 = 1.0,
 ) -> Float[Array, " B"]:
     r"""Log ratio of the track's to the background's density at each velocity.
 
     This is the factor the velocity adds to the mixture membership. The track's
-    density is `_velocity_log_density`. The background's is flat,
-    $\rho_v = 1 / L^D$, for tracers without errors. An error spreads it as it
-    spreads the track's Gaussian: each axis has density
-    $1 / \sqrt{L^2 + 2 \pi e^2}$, the peak of a density of that width. So the
-    ratio goes to 1 as the error grows, and a velocity that was hardly measured
-    says nothing about membership.
+    density is `_velocity_log_density`. The background's is flat, with density
+    $1 / L_d$ on axis $d$ for tracers without errors (``log_bg_velocity`` is its
+    log on each axis). An error spreads it as it spreads the track's Gaussian, to
+    $1 / \sqrt{L_d^2 + 2 \pi e_d^2}$, the peak of a density of that width. So the
+    ratio on an axis goes to 1 as its error grows, and a velocity component that
+    was hardly measured says nothing about membership.
     """
     log_fg = _velocity_log_density(
         decoder, ws, gamma, key, velocity_errors=velocity_errors, lambda_v=lambda_v
     )
     if velocity_errors is None:
-        return log_fg - log_bg_velocity
-    extent2 = jnp.exp(-2.0 * log_bg_velocity / velocity_errors.shape[1])
+        return log_fg - jnp.sum(log_bg_velocity)
+    extent2 = jnp.exp(-2.0 * log_bg_velocity)
     return log_fg + 0.5 * jnp.sum(
         jnp.log(extent2 + 2 * jnp.pi * _error_variance(velocity_errors)), axis=1
     )

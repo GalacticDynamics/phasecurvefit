@@ -267,8 +267,9 @@ Gaussian factor in the velocity about the track velocity (width from the decoder
 quadrature), while the background gets a flat density over the velocity extent. A star
 that sits on the track but moves against it is then background, which a position-only
 mixture cannot tell. The velocity term is then part of the mixture likelihood and is not
-added again. A velocity error spreads the background as well, so a star whose velocity
-was hardly measured is judged by its position. Every velocity component must vary over
+added again. A velocity error spreads the background as well, so a velocity component
+that was hardly measured, such as a missing radial velocity with a very large error, does
+not count, and the star is judged by the rest. Every velocity component must vary over
 the data. `velocity_background_density` overrides the flat density.
 
 To score stars the same way, pass `velocity=True` to `posterior_membership`, with the

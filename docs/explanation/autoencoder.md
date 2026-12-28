@@ -135,10 +135,11 @@ weighted by each star's responsibility. With `velocity_membership=True` the mixt
 over phase space: the foreground density multiplies the position Gaussian by a velocity
 Gaussian about $v(\gamma)$ with variance $\sigma_v^2 + e^2$, and the background is flat
 in the velocity as well as the position. A velocity error spreads the flat background
-too, from a width $L$ to $\sqrt{L^2 + 2\pi e^2}$ on each axis, so a velocity that was
-hardly measured counts neither for nor against a star. The responsibility of a star then falls when its
-velocity disagrees with the track's, even if its position agrees, and the velocity
-residual enters through the likelihood rather than as a separate term.
+too: on each axis its width goes from $L$, the extent of the velocities on that axis, to
+$\sqrt{L^2 + 2\pi e^2}$. A velocity component that was hardly measured then counts
+neither for nor against a star, while the others still do. The responsibility of a star
+falls when its velocity disagrees with the track's, even if its position agrees, and the
+velocity residual enters through the likelihood rather than as a separate term.
 
 The coupling term is a log prior in nats. $\lambda_q$ and $\lambda_v$ weight mean
 squared errors in normalized coordinates. The three terms share a scale only if the two

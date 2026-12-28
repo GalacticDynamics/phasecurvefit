@@ -27,8 +27,10 @@ from .membership import (
     _EPS,
     MixtureMembershipConfig,
     WidthNet,
+    _axis_extents,
     _log_foreground_density_obs,
     _schedule_fraction,
+    _split_density,
     membership_rampup,
     membership_responsibility,
     mixture_membership_loss,
@@ -267,12 +269,12 @@ def posterior_membership(
     ws: Float[Array, "N TwoF"],
     /,
     *,
-    background_density: float | None = None,
+    background_density: float | FSz0 | None = None,
     position_errors: Float[Array, "N D"] | None = None,
     velocity: bool = False,
     velocity_errors: Float[Array, "N D"] | None = None,
-    velocity_background_density: float | None = None,
-    lambda_v: float = 1.0,
+    velocity_background_density: float | FSz0 | Float[Array, " D"] | None = None,
+    lambda_v: float | FSz0 = 1.0,
     key: PRNGKeyArray | None = None,
 ) -> FSzN:
     r"""Posterior probability that each point belongs to the foreground component.
@@ -326,10 +328,11 @@ def posterior_membership(
         velocity width and to the background's extent, so a velocity that was
         hardly measured leaves the membership to the position. Only used with
         ``velocity``.
-    velocity_background_density : float | None
-        The flat velocity background density. If None, recomputed from the extent
-        of the velocities in ``ws``; pass the training value for a different
-        field. Only used with ``velocity``.
+    velocity_background_density : float | Array, shape (D,) | None
+        The flat velocity background density: its value on each axis, or their
+        product, which is split evenly over the axes. If None, recomputed from
+        the extent of the velocities in ``ws``; pass the training value for a
+        different field. Only used with ``velocity``.
     lambda_v : float
         The constant velocity weight of a decoder without a ``v_width``, as in
         training. Only used with ``velocity``.
@@ -346,8 +349,9 @@ def posterior_membership(
     ------
     ValueError
         If the model was not trained with mixture membership, or if ``velocity``
-        is set and the decoder has no velocity, or has no ``v_width`` and
-        ``lambda_v`` is not positive.
+        is set and the decoder has no velocity, or if a background density, or
+        ``lambda_v`` without a ``v_width``, is not positive. A NumPy or JAX value
+        that is not positive raises a JAX runtime error instead.
 
     """
     if model.width is None:
@@ -369,7 +373,7 @@ def posterior_membership(
     r2 = jnp.sum(jnp.square(qs - qs_pred), axis=-1)
 
     rho_bg = (
-        background_density
+        _check_density(background_density, "background_density")
         if background_density is not None
         else uniform_background_density(qs)
     )
@@ -386,9 +390,14 @@ def posterior_membership(
     if velocity:
         decoder = _check_velocity_mixture(model.decoder, lambda_v, "velocity=True")
         v_bg = (
-            velocity_background_density
+            _split_density(
+                _check_density(
+                    velocity_background_density, "velocity_background_density"
+                ),
+                D,
+            )
             if velocity_background_density is not None
-            else uniform_background_density(ws[:, D:])
+            else 1.0 / _axis_extents(ws[:, D:], 1.0)
         )
         log_fg = log_fg + _velocity_log_ratio(
             decoder,
@@ -600,7 +609,7 @@ def _mixture_decoder_loss(
     scales: PhysicalScales | None = None,
     coupling_rampup: FSz0 | float = 1.0,
     velocity_errors: Float[Array, " B D"] | None = None,
-    log_bg_velocity: FSz0 | None = None,
+    log_bg_velocity: Float[Array, " D"] | None = None,
 ) -> FSz0:
     r"""Mixture-model loss: reconstruction, membership, and width, jointly.
 
@@ -632,8 +641,9 @@ def _mixture_decoder_loss(
     negative log likelihood if the decoder has a ``v_width``) and the coupling's
     negative log prior (times ``coupling_rampup``), each weighted by the same
     responsibilities. With ``log_bg_velocity``, the log of the velocity background
-    density, the velocity instead enters the mixture (see `_velocity_log_ratio`),
-    so the responsibilities, the width and the encoder's membership all use it.
+    density on each axis, the velocity instead enters the mixture (see
+    `_velocity_log_ratio`), so the responsibilities, the width and the encoder's
+    membership all use it.
 
     """
     if model.width is None:  # pragma: no cover - guarded by the caller
@@ -745,7 +755,7 @@ def compute_decoder_loss(
     scales: PhysicalScales | None = None,
     coupling_rampup: FSz0 | float = 1.0,
     velocity_errors: Float[Array, " B D"] | None = None,
-    log_bg_velocity: FSz0 | None = None,
+    log_bg_velocity: Float[Array, " D"] | None = None,
 ) -> FSz0:
     r"""Compute the Phase 3 (joint encoder + decoder) loss.
 
@@ -1258,8 +1268,13 @@ def _log_bg_density(membership: MixtureMembershipConfig, all_ws: Array, /) -> FS
     return jnp.log(jnp.asarray(density, dtype=all_ws.dtype))
 
 
+def _check_density[T](density: T, name: str, /) -> T:
+    """Return a background density, or raise if it is not positive."""
+    return value_error_if(density, density <= 0, f"{name} must be positive.")  # type: ignore[operator]
+
+
 def _check_velocity_mixture(
-    decoder: eqx.Module, lambda_v: float, what: str, /
+    decoder: eqx.Module, lambda_v: float | FSz0, what: str, /
 ) -> AbstractPhaseSpaceTrackNet:
     """Return ``decoder``, or raise if it has no velocity width for a mixture."""
     if not isinstance(decoder, AbstractPhaseSpaceTrackNet):
@@ -1282,8 +1297,8 @@ def _log_bg_velocity(
     decoder: eqx.Module,
     lambda_v: float,
     /,
-) -> FSz0 | None:
-    """Return the log velocity background, or None without ``velocity_membership``."""
+) -> Float[Array, " D"] | None:
+    """Return the log velocity background on each axis, or None without the option."""
     if not membership.velocity_membership:
         return None
     _check_velocity_mixture(
@@ -1352,7 +1367,7 @@ def _joint_problem(
     position_errors: Float[Array, "N D"] | None,
     velocity_errors: Float[Array, "N D"] | None,
     log_bg_density: FSz0,
-    log_bg_velocity: FSz0 | None,
+    log_bg_velocity: Float[Array, " D"] | None,
     density_key: PRNGKeyArray,
 ) -> tuple[
     "PathAutoencoderTrainer",
