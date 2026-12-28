@@ -322,12 +322,12 @@ def _connect_components(
     rounds. The bridge edges are spatial lengths only -- they deliberately
     ignore ``jump_cap`` and velocity severing, which are what split the graph.
 
-    Performance: a component whose nearest outside point turns up among the
+    Performance: a component whose shortest link can be confirmed from the
     first few neighbours of its own points is bridged from one shared k-d tree
     (``_small_links``): a ``jump_cap`` far below the spacing shatters the graph
-    into ~``n`` such pieces. The others, whose points have only their own
-    component among their nearest neighbours, get a k-d tree of their own per
-    round, ``O(n log n)`` each.
+    into ~``n`` such pieces. The others, typically dense clumps of more
+    than a few points, get a k-d tree of their own per round, ``O(n log n)``
+    each.
     """
     n = P.shape[0]
     tiny = np.finfo(graph.dtype).tiny  # scipy treats zero weights as missing

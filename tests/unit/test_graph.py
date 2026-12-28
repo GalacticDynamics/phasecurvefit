@@ -356,13 +356,13 @@ class TestConnect:
         """Each link ``_small_links`` settles is the component's true shortest one.
 
         The rest is scattered over the unit square. The dense clump's points have
-        only each other as near neighbours, so it stays unsettled (NaN) and
-        ``_connect_components`` gives it a tree of its own. Every settled link
-        must match brute force.
+        mostly each other as near neighbours, so its shortest link cannot be
+        confirmed: it stays unsettled (NaN) and ``_connect_components`` gives it a
+        tree of its own. Every settled link must match brute force.
         """
         rng = np.random.default_rng(seed)
         p = rng.random((200, 2))
-        p[:100] *= 0.05  # clump: its neighbours are all inside it
+        p[:100] *= 0.05  # clump: nearly all its neighbours are inside it
         labels = np.r_[np.zeros(100, int), rng.integers(1, 30, 100)]
         n_comp = labels.max() + 1
         rows, cols, lengths = _small_links(p, labels, n_comp, 1)
