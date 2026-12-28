@@ -355,9 +355,10 @@ class TestConnect:
     def test_small_links_are_exact(self, seed):
         """Each link ``_small_links`` settles is the component's true shortest one.
 
-        A dense clump of one component with the rest scattered far away leaves
-        its components unsettled (NaN), which ``_connect_components`` then
-        bridges with a tree of their own; the others must match brute force.
+        The rest is scattered over the unit square. The dense clump's points have
+        only each other as near neighbours, so it stays unsettled (NaN) and
+        ``_connect_components`` gives it a tree of its own. Every settled link
+        must match brute force.
         """
         rng = np.random.default_rng(seed)
         p = rng.random((200, 2))
@@ -375,6 +376,15 @@ class TestConnect:
             assert labels[rows[c]] == c
             assert labels[cols[c]] != c
             assert d[rows[c], cols[c]] == pytest.approx(want)
+
+    def test_small_links_with_fewer_points_than_neighbours(self):
+        """The neighbour count is capped at the number of points."""
+        p = np.array([[0.0], [0.1], [0.2], [0.3], [0.4], [9.0]])
+        labels = np.array([0, 0, 0, 0, 0, 1])
+        rows, cols, lengths = _small_links(p, labels, 2, 1)
+        np.testing.assert_allclose(lengths, 8.6)
+        np.testing.assert_array_equal(rows, [4, 5])
+        np.testing.assert_array_equal(cols, [5, 4])
 
     def test_tied_distances_cycle(self):
         """Tied distances that form cycles are broken correctly.

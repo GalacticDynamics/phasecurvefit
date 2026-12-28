@@ -298,8 +298,9 @@ def _small_links(
         first = out.argmax(axis=1)
         dh = np.where(hit, d[r, first], np.inf)
         oh = idx[r, first]
-        # Per component: nearest hit, then lowest outside index, as the full
-        # query would pick.
+        # Per component: its nearest hit. Among outside points at the same
+        # distance the tree decides which one a point gets, so with ties the link
+        # may differ from a full query's, at the same length.
         order = np.lexsort((pts, oh, dh, lab))
         head = order[np.r_[True, lab[order][1:] != lab[order][:-1]]]
         floor = np.full(n_comp, np.inf)
@@ -324,8 +325,9 @@ def _connect_components(
     Performance: a component whose nearest outside point turns up among the
     first few neighbours of its own points is bridged from one shared k-d tree
     (``_small_links``): a ``jump_cap`` far below the spacing shatters the graph
-    into ~``n`` such pieces. The others, large and dense with their neighbours
-    far away, get a k-d tree of their own per round, ``O(n log n)`` each.
+    into ~``n`` such pieces. The others, whose points have only their own
+    component among their nearest neighbours, get a k-d tree of their own per
+    round, ``O(n log n)`` each.
     """
     n = P.shape[0]
     tiny = np.finfo(graph.dtype).tiny  # scipy treats zero weights as missing
