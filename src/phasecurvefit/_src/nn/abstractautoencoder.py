@@ -196,11 +196,13 @@ class AbstractAutoencoder(ReprMixin, eqx.Module):
         if gamma.ndim == 0:
             sigma = sigma.squeeze(0)
         zeros = jnp.zeros_like(sigma)
-        # The normalizer is affine, so the difference of two velocities is the
-        # width times its scale, whatever the mean was.
-        _, shifted = self.normalizer.inverse_transform(zeros, sigma)
-        _, origin = self.normalizer.inverse_transform(zeros, zeros)
-        return {k: shifted[k] - origin[k] for k in shifted}
+        # The normalizer is affine, so its derivative along the width is the width
+        # times its scale. The mean never enters, so it cannot round the width away.
+        return jax.jvp(
+            lambda ps: self.normalizer.inverse_transform(zeros, ps)[1],
+            (zeros,),
+            (sigma,),
+        )[1]
 
     def misalignment(self, gamma: Gamma, /) -> Float[Array, " N"]:
         r"""Angle between the decoded velocity and the track tangent.

@@ -209,11 +209,13 @@ def test_sample_term_adds_errors_in_quadrature():
     np.testing.assert_allclose(got, _nll(ws[:, 2:] - v_pred, sigma, err), rtol=1e-5)
 
 
-def test_lambda_v_does_not_reach_a_fitted_width():
-    """With a fitted width ``lambda_v`` has no effect on the loss."""
-    model, ws, scales = _model()
-    a = _loss(model, ws, scales, lambda_v=1.0)
-    b = _loss(model, ws, scales, lambda_v=50.0)
+@pytest.mark.parametrize("mixture", [False, True])
+def test_lambda_v_does_not_reach_a_fitted_width(mixture):
+    """With a fitted width ``lambda_v`` has no effect on either joint loss."""
+    model, ws, scales = _model(mixture=mixture)
+    kw: dict[str, object] = {"membership": MixtureMembershipConfig()} if mixture else {}
+    a = _loss(model, ws, scales, lambda_v=1.0, **kw)
+    b = _loss(model, ws, scales, lambda_v=50.0, **kw)
     np.testing.assert_allclose(a, b, rtol=1e-6)
 
 
@@ -241,13 +243,16 @@ def test_the_loss_trains_the_width(mixture):
 
 def test_the_width_is_the_scatter_that_minimises_the_loss():
     """At fixed tracks, the loss falls as the width approaches the residual rms."""
-    model, ws, scales = _model()
-    gamma, _ = jax.vmap(model.encoder, (0, None))(ws, jr.key(0))
+    model, ws, _ = _model()
+    gamma = jnp.linspace(0.0, 1.0, N)
     resid = ws[:, 2:] - jax.vmap(model.decoder.velocity)(gamma)
     rms = float(jnp.sqrt(jnp.mean(resid**2)))
 
     def total(sigma):
-        return float(jnp.mean(_nll(resid, jnp.full((N, 2), sigma))))
+        width = VelocityWidthNet(2, sigma_init=sigma, key=jr.key(0))  # constant
+        decoder = eqx.tree_at(lambda d: d.v_width, model.decoder, width)
+        term, _ = _phase_space_sample_terms(decoder, ws, gamma, None, jr.key(0))
+        return float(jnp.mean(term))
 
     assert total(rms) < total(0.5 * rms)
     assert total(rms) < total(2.0 * rms)
@@ -327,6 +332,19 @@ class TestVelocityWidthAccessor:
         with pytest.raises(ValueError, match="needs a decoder with a v_width"):
             model.velocity_width(jnp.array(0.3))
 
+    def test_a_large_mean_does_not_round_the_width(self):
+        """The width keeps its precision however large the mean velocity is."""
+        model, _, _ = _model()
+        t = jnp.linspace(0.0, 2.0, N)
+        vel = {"x": 1e5 + jnp.sin(t), "y": jnp.ones(N)}  # "y" has no spread
+        norm = StandardScalerNormalizer({"x": t, "y": t**2}, vel)
+        model = eqx.tree_at(lambda m: m.normalizer, model, norm)
+        gamma = jnp.linspace(0.0, 1.0, 5)
+        got = model.velocity_width(gamma)
+        want = jax.vmap(model.decoder.v_width)(gamma) * norm.p_std
+        np.testing.assert_allclose(got["x"], want[:, 0], rtol=1e-5)
+        np.testing.assert_allclose(got["y"], want[:, 1], rtol=1e-5)
+
     def test_position_only_decoder_raises(self):
         """A position-only decoder has no width either."""
         t = jnp.linspace(0.0, 1.0, 10)
@@ -354,3 +372,5 @@ class TestVelocityWidthAccessor:
         sigma = fit.velocity_width(jnp.linspace(lo, hi, 4))
         assert set(sigma) == {"x", "y"}
         assert sigma["x"].shape == (4,)
+        with pytest.raises(Exception, match="gamma_range"):
+            fit.velocity_width(jnp.array([lo, hi + 0.5]))

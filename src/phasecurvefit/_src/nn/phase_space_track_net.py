@@ -36,7 +36,8 @@ class VelocityWidthNet(ReprMixin, eqx.Module):
         + \tfrac12 \log(\sigma_{v,d}^2 + e_d^2)\right] + \tfrac{D}{2}\log 2\pi,
 
     with $e_d$ the tracer's velocity error, if any. Without ``v_width`` the
-    weight ``lambda_v`` stands for one constant width, $1 / (2\lambda_v)$.
+    weight ``lambda_v`` stands for one constant width,
+    $\sigma_v^2 = 1 / (2\lambda_v)$.
 
     The width is $\sigma_{\min} + \exp(\text{net})$, so it is positive and at
     least ``sigma_min``, which keeps it from collapsing onto single tracers

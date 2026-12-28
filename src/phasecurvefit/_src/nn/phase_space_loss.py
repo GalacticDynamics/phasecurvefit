@@ -136,8 +136,8 @@ def _warn_default_weights_with_coupling(
     if not isinstance(decoder, AbstractPhaseSpaceTrackNet) or decoder.coupling is None:
         return
     if decoder.v_width is not None:
-        # The velocity term is a likelihood in nats, like the coupling; only the
-        # position term, a mean squared error, is left to outweigh it.
+        # The velocity term is a likelihood in nats, like the coupling. Only the
+        # position term, a mean squared error, can still be outweighed by it.
         if lambda_q != 1.0:
             return
         msg = (

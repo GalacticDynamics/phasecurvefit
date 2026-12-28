@@ -263,8 +263,8 @@ decoder = pcf.nn.PhaseSpaceTrackNet(
 ```
 
 The velocity term becomes the Gaussian negative log likelihood with a width
-$\sigma_v(\gamma)$ for each component, `lambda_v` is not used, and only `lambda_q` needs
-setting. After training, `result.velocity_width(gamma)` returns the fitted widths in
+$\sigma_v(\gamma)$ for each component. Phase 3 then does not use `lambda_v`, so of its
+two weights only `lambda_q` needs setting. Phase 2 still uses `lambda_v`. After training, `result.velocity_width(gamma)` returns the fitted widths in
 physical units.
 
 The learned strength also needs a long phase 3 to show contrast along the track. The
@@ -285,7 +285,8 @@ velocity width, $\sigma_v^2 = 1 / (2 \lambda_v)$, and the errors add to it in
 quadrature: each squared velocity residual is divided by $1 + 2 \lambda_v e^2$, with
 $e$ in normalized units. So a zero error changes nothing, and a poorly measured
 velocity pulls less on the velocity track, with or without `membership=`. They combine
-with `position_errors`. `pcf.order` takes `velocity_errors` too and puts them on its
+with `position_errors`. If the decoder has a `VelocityWidthNet`, the errors add to its
+fitted width instead of the one `lambda_v` stands for. `pcf.order` takes `velocity_errors` too and puts them on its
 result, so {meth}`~phasecurvefit.nn.TrackTrainer.prepare` finds them there, or you
 can pass them to `prepare` yourself. A decoder without a velocity raises an error if
 given them.

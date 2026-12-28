@@ -146,8 +146,8 @@ tracer's velocity from the fit. It works the same with and without the mixture m
 By default the width $\sigma_v$ is one constant for every axis and every $\gamma$, set
 by `lambda_v`. Give the decoder a `VelocityWidthNet` and $\sigma_v(\gamma)$ is fitted
 instead, one width per axis. The velocity term is then the Gaussian negative log
-likelihood with variance $\sigma_v(\gamma)^2 + e^2$, and `lambda_v` is not used. The
-velocity-alignment term of a position-only decoder uses only the direction of the
+likelihood with variance $\sigma_v(\gamma)^2 + e^2$, and the joint phase does not use
+`lambda_v`. The velocity-alignment term of a position-only decoder uses only the direction of the
 velocity and does not use velocity errors, so they need a phase-space decoder.
 
 ## Why repeated samples are passed as rows

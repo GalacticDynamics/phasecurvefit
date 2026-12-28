@@ -586,8 +586,10 @@ def _mixture_decoder_loss(
     position errors, so the fitted width is the intrinsic one.
 
     For a phase-space decoder the velocity-alignment term is replaced by the
-    velocity residual (times ``lambda_v``) and the coupling's negative log prior
-    (times ``coupling_rampup``), each weighted by the same responsibilities.
+    velocity term (the squared residual times ``lambda_v``, or the Gaussian
+    negative log likelihood if the decoder has a ``v_width``) and the coupling's
+    negative log prior (times ``coupling_rampup``), each weighted by the same
+    responsibilities.
 
     """
     if model.width is None:  # pragma: no cover - guarded by the caller
@@ -1108,8 +1110,9 @@ def train_ordering_and_track_net(
         velocity width $\sigma_v^2 = 1 / (2 \lambda_v)$ and the errors add to it
         in quadrature, so each squared velocity residual is divided by
         $1 + 2 \lambda_v e^2$: zero error changes nothing and a poorly measured
-        velocity weighs less, with or without ``config.membership``. ``None``
-        (default) means no measurement error.
+        velocity weighs less, with or without ``config.membership``. If the
+        decoder has a ``v_width``, the errors add to that fitted width instead.
+        ``None`` (default) means no measurement error.
     key : PRNGKeyArray
         Random key for shuffling and batching.
 

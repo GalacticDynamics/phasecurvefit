@@ -145,7 +145,7 @@ term then becomes the Gaussian negative log likelihood of each sample's velocity
 nats like the coupling term, with variance $\sigma_v(\gamma)^2 + e^2$ for a
 measurement error $e$. The width falls where the samples follow the track velocity
 closely and rises where they scatter, and the data set it, so `lambda_v` no longer
-applies and only `lambda_q` is left to choose. The width has a floor `sigma_min` but no
+applies in the joint phase and only `lambda_q` is left to choose there. The width has a floor `sigma_min` but no
 ceiling. `result.velocity_width(gamma)` gives it in physical units.
 
 The learned strength also needs a long joint phase to show contrast. The validation
