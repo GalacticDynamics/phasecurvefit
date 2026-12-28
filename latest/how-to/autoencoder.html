@@ -815,6 +815,27 @@ coupling or a <code class="docutils literal notranslate"><span class="pre">misal
 <code class="docutils literal notranslate"><span class="pre">MixtureMembershipConfig.lambda_velocity</span></code> does not switch the velocity and coupling
 terms on or off. <code class="docutils literal notranslate"><span class="pre">lambda_v</span></code> is the weight of the velocity
 error, and it is ignored by position-only decoders.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">membership=</span></code> the velocity can also enter the mixture itself. Set
+<code class="docutils literal notranslate"><span class="pre">MixtureMembershipConfig(velocity_membership=True)</span></code> and the foreground density gets a
+Gaussian factor in the velocity about the track velocity (width from the decoder’s
+<code class="docutils literal notranslate"><span class="pre">v_width</span></code>, or <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">/</span> <span class="pre">sqrt(2</span> <span class="pre">*</span> <span class="pre">lambda_v)</span></code> without one, plus any velocity error in
+quadrature), while the background gets a flat density over the velocity extent. A star
+that sits on the track but moves against it is then background, which a position-only
+mixture cannot tell. The velocity term is then part of the mixture likelihood and is not
+added again. A velocity error spreads the background as well, so a velocity component
+that was hardly measured, such as a missing radial velocity with a very large error,
+drops out of the likelihood, and the star’s position and other components decide it. The
+encoder does not see the errors. It still reads the value you put in for the missing
+component when it predicts <code class="docutils literal notranslate"><span class="pre">gamma</span></code> and the prior membership, so score stars with the same
+placeholder value you trained with. Every velocity component must vary over the data.
+<code class="docutils literal notranslate"><span class="pre">velocity_background_density</span></code> overrides the flat density.</p>
+<p>To score stars the same way, pass <code class="docutils literal notranslate"><span class="pre">velocity=True</span></code> to <code class="docutils literal notranslate"><span class="pre">posterior_membership</span></code>, with the
+values you trained with: <code class="docutils literal notranslate"><span class="pre">lambda_v</span></code> if the decoder has no <code class="docutils literal notranslate"><span class="pre">v_width</span></code>, and the normalized
+<code class="docutils literal notranslate"><span class="pre">position_errors</span></code> and <code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code> if you gave any. Also pass <code class="docutils literal notranslate"><span class="pre">background_density</span></code>
+and <code class="docutils literal notranslate"><span class="pre">velocity_background_density</span></code> if you set them, changed <code class="docutils literal notranslate"><span class="pre">background_inflate</span></code> or score
+other data than you trained on. After a <code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code> run, with
+<code class="docutils literal notranslate"><span class="pre">params</span> <span class="pre">=</span> <span class="pre">trainer.params(state)</span></code>, the training values are <code class="docutils literal notranslate"><span class="pre">jnp.exp(params.log_bg_density)</span></code>
+and <code class="docutils literal notranslate"><span class="pre">jnp.exp(params.log_bg_velocity)</span></code>.</p>
 <p>The coupling term is a log prior, in nats. <code class="docutils literal notranslate"><span class="pre">lambda_q</span></code> and <code class="docutils literal notranslate"><span class="pre">lambda_v</span></code> weight mean squared
 errors in normalized coordinates, so the three terms share a scale only if you set the
 two weights as inverse variances, <code class="docutils literal notranslate"><span class="pre">lambda_q</span> <span class="pre">=</span> <span class="pre">lambda_v</span> <span class="pre">=</span> <span class="pre">1</span> <span class="pre">/</span> <span class="pre">(2</span> <span class="pre">sigma**2)</span></code>, with

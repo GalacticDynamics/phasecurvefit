@@ -130,6 +130,19 @@ term is not used for phase-space decoders, since the coupling replaces it. Nor d
 `MixtureMembershipConfig.lambda_velocity` switch the velocity and coupling terms on or
 off.
 
+By default the mixture is over positions only, and the velocity residual is a term
+weighted by each star's responsibility. With `velocity_membership=True` the mixture is
+over phase space: the foreground density multiplies the position Gaussian by a velocity
+Gaussian about $v(\gamma)$ with variance $\sigma_v^2 + e^2$, and the background is flat
+in the velocity as well as the position. A velocity error spreads the flat background
+too: on each axis its width goes from $L$, the extent of the velocities on that axis, to
+$\sqrt{L^2 + 2\pi e^2}$. A velocity component that was hardly measured then drops
+out of the likelihood ratio, while the others still count. The encoder does not see the
+errors, so the value given for that component still enters $\gamma$ and the prior
+membership. The responsibility of a star
+falls when its velocity disagrees with the track's, even if its position agrees, and the
+velocity residual enters through the likelihood rather than as a separate term.
+
 The coupling term is a log prior in nats. $\lambda_q$ and $\lambda_v$ weight mean
 squared errors in normalized coordinates. The three terms share a scale only if the two
 weights are inverse variances, $\lambda_q = \lambda_v \approx 1/(2\sigma^2)$, with

@@ -1054,7 +1054,7 @@ mixture model (<a class="reference internal" href="../how-to/outliers.html"><spa
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">background_inflate</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">1.0</span></code></p></td>
-<td><p>inflation of that extent when <code class="docutils literal notranslate"><span class="pre">background_density</span></code> is <code class="docutils literal notranslate"><span class="pre">None</span></code>; raise it if the stars do not fill the survey footprint</p></td>
+<td><p>inflation of that extent when <code class="docutils literal notranslate"><span class="pre">background_density</span></code> is <code class="docutils literal notranslate"><span class="pre">None</span></code>, and of the velocity extent when <code class="docutils literal notranslate"><span class="pre">velocity_background_density</span></code> is <code class="docutils literal notranslate"><span class="pre">None</span></code>; raise it if the stars do not fill the survey footprint</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">width_size</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">32</span></code></p></td>
@@ -1067,6 +1067,14 @@ mixture model (<a class="reference internal" href="../how-to/outliers.html"><spa
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lambda_velocity</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">1.0</span></code></p></td>
 <td><p>weight of the velocity-alignment term, reweighted by membership; 0 turns it off</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">velocity_membership</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p>for a phase-space decoder, put the velocity into the mixture: a velocity Gaussian in the foreground and a flat velocity density in the background</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">velocity_background_density</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>the flat velocity background density, split evenly over the axes; <code class="docutils literal notranslate"><span class="pre">None</span></code> derives it from the extent of the training velocities, times <code class="docutils literal notranslate"><span class="pre">background_inflate</span></code></p></td>
 </tr>
 </tbody>
 </table>

@@ -661,6 +661,18 @@ position term is the mixture likelihood, and <code class="docutils literal notra
 term is not used for phase-space decoders, since the coupling replaces it. Nor does
 <code class="docutils literal notranslate"><span class="pre">MixtureMembershipConfig.lambda_velocity</span></code> switch the velocity and coupling terms on or
 off.</p>
+<p>By default the mixture is over positions only, and the velocity residual is a term
+weighted by each star’s responsibility. With <code class="docutils literal notranslate"><span class="pre">velocity_membership=True</span></code> the mixture is
+over phase space: the foreground density multiplies the position Gaussian by a velocity
+Gaussian about <span class="math notranslate nohighlight">\(v(\gamma)\)</span> with variance <span class="math notranslate nohighlight">\(\sigma_v^2 + e^2\)</span>, and the background is flat
+in the velocity as well as the position. A velocity error spreads the flat background
+too: on each axis its width goes from <span class="math notranslate nohighlight">\(L\)</span>, the extent of the velocities on that axis, to
+<span class="math notranslate nohighlight">\(\sqrt{L^2 + 2\pi e^2}\)</span>. A velocity component that was hardly measured then drops
+out of the likelihood ratio, while the others still count. The encoder does not see the
+errors, so the value given for that component still enters <span class="math notranslate nohighlight">\(\gamma\)</span> and the prior
+membership. The responsibility of a star
+falls when its velocity disagrees with the track’s, even if its position agrees, and the
+velocity residual enters through the likelihood rather than as a separate term.</p>
 <p>The coupling term is a log prior in nats. <span class="math notranslate nohighlight">\(\lambda_q\)</span> and <span class="math notranslate nohighlight">\(\lambda_v\)</span> weight mean
 squared errors in normalized coordinates. The three terms share a scale only if the two
 weights are inverse variances, <span class="math notranslate nohighlight">\(\lambda_q = \lambda_v \approx 1/(2\sigma^2)\)</span>, with
