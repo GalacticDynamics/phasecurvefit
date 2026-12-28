@@ -222,8 +222,8 @@ The coupling works for two or three components.
 
 {class}`~phasecurvefit.nn.SharedPhaseSpaceTrackNet` replaces the two networks with one
 trunk and two linear heads, one for the position and one for the velocity. The heads
-share what the trunk learns about the track's shape, and the decoder has about half the
-parameters of two networks of the same size. It takes the same `coupling` and `v_width`
+share what the trunk learns about the track's shape. With two or more hidden layers the
+decoder has about half the parameters of two networks of the same width and depth. It takes the same `coupling` and `v_width`
 options:
 
 ```{code-cell} python

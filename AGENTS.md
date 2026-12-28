@@ -132,11 +132,12 @@ modelling the track. Training is built on `jaxmore.nn`.
 - `OrderingNet`, `TrackNet` / `FourierTrackNet`: ordering and track networks
   (`AbstractTrackNet`)
 - `PhaseSpaceTrackNet` (`AbstractPhaseSpaceTrackNet`): decoder mapping γ → (q,
-  v), i.e. a track with velocities
+  v), i.e. a track with velocities; `SharedPhaseSpaceTrackNet` does the same
+  with one trunk and two linear heads
 - Tangent couplings (`AbstractCoupling`): `SoftTangentCoupling` (constant
   concentration) and `LearnedTangentCoupling` (fitted κ(γ)) are von Mises-Fisher
-  priors on the angle between a track's velocity and its tangent, used with
-  `PhaseSpaceTrackNet`
+  priors on the angle between a track's velocity and its tangent, used with the
+  phase-space decoders
 - `TrackTrainer` (static loss weights, optimizer, batch size; hashable) trains
   the autoencoder: `init(key, q, p, ordering, plan=, decoder=)`,
   `prepare(q, p, ordering)` (data padded to `jaxknn.bucket(N)` rows),

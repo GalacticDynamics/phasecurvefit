@@ -1,6 +1,6 @@
 """End-to-end recovery of a known velocity field by a phase-space decoder.
 
-Every test trains `PathAutoencoder` with a `PhaseSpaceTrackNet` decoder on a
+Every test trains `PathAutoencoder` with a phase-space decoder on a
 noiseless synthetic stream whose misalignment angle ``theta_true`` and velocity
 profile are known, then compares the fitted track with the truth at each star's
 encoder ``gamma``.
@@ -274,8 +274,10 @@ def test_shared_trunk_recovers_the_track_and_its_velocity():
     q_fit, v_fit = result.model.decode_phase_space(gamma)
     q_err = np.stack([np.asarray(q_fit[k]) for k in ("x", "y")], axis=1) - q
     v_err = np.stack([np.asarray(v_fit[k]) for k in ("x", "y")], axis=1) - v
-    assert np.sqrt(np.mean(q_err**2)) < 0.15
-    assert np.sqrt(np.mean(v_err**2)) < 0.15
+    # Measured over keys 0, 1: position 0.004, velocity 0.001. A straight line in
+    # time gives 0.10 and 0.06.
+    assert np.sqrt(np.mean(q_err**2)) < 0.03
+    assert np.sqrt(np.mean(v_err**2)) < 0.01
 
 
 def test_velocity_errors_downweight_corrupted_velocities():

@@ -28,7 +28,7 @@ class VelocityWidthNet(ReprMixin, eqx.Module):
     velocity component, in the normalized units of the velocity net. It is the
     scatter of the *tracers'* velocities about the track velocity $v(\gamma)$,
     which a phase-space fit reports as a result. Give it to a
-    `PhaseSpaceTrackNet` as ``v_width`` and the velocity term of the loss becomes
+    phase-space decoder as ``v_width`` and the velocity term of the loss becomes
     the Gaussian negative log likelihood
 
     .. math::
@@ -270,8 +270,9 @@ class SharedPhaseSpaceTrackNet(AbstractPhaseSpaceTrackNet):
     One MLP maps $\gamma$ to a feature vector, and two linear heads read the
     position $q(\gamma)$ and the velocity $v(\gamma)$ from it. The two share what
     the trunk learns about the track's shape along $\gamma$, such as where it
-    bends, instead of finding it twice, and have about half the parameters of a
-    `PhaseSpaceTrackNet` with two networks of the same size. The trade is
+    bends, instead of finding it twice. With two or more hidden layers they have
+    about half the parameters of a `PhaseSpaceTrackNet` with two networks of the
+    same ``width_size`` and ``depth``. The trade is
     coupling: a feature that serves one head also moves the other, which can
     help when the two curves have the same structure and hurt when they do not.
 
@@ -283,22 +284,25 @@ class SharedPhaseSpaceTrackNet(AbstractPhaseSpaceTrackNet):
     out_size : int
         Number of position (and velocity) components.
     width_size : int
-        Width of the trunk's hidden layers and of its output features.
+        Width of the trunk's hidden layers. The last one is the feature vector.
     depth : int
-        Number of hidden layers of the trunk.
+        Number of hidden layers of the trunk, at least 1.
     coupling : AbstractCoupling | None
         Optional prior on the angle between the velocity and the tangent
         $\mathrm{d}q/\mathrm{d}\gamma$. Default: ``None``.
     v_width : VelocityWidthNet | None
-        Optional fitted velocity dispersion $\sigma_v(\gamma)$. Default: ``None``.
+        Optional fitted velocity dispersion $\sigma_v(\gamma)$. With it the
+        velocity term of the joint loss is a Gaussian likelihood with that width
+        and ``lambda_v`` is not used there. Default: ``None`` (the constant width
+        ``lambda_v`` stands for).
     key : PRNGKeyArray
         Random key for the initialisation.
 
     Raises
     ------
     ValueError
-        If ``v_width.out_size`` differs from ``out_size``, or if there is a
-        coupling and ``out_size`` is not 2 or 3.
+        If ``depth`` is less than 1, if ``v_width.out_size`` differs from
+        ``out_size``, or if there is a coupling and ``out_size`` is not 2 or 3.
 
     Examples
     --------
@@ -332,6 +336,9 @@ class SharedPhaseSpaceTrackNet(AbstractPhaseSpaceTrackNet):
         *,
         key: PRNGKeyArray,
     ) -> None:
+        if depth < 1:
+            msg = f"depth must be at least 1, got {depth}: the heads need a trunk."
+            raise ValueError(msg)
         if v_width is not None and v_width.out_size != out_size:
             msg = (
                 f"v_width.out_size ({v_width.out_size}) must match out_size "
@@ -345,13 +352,14 @@ class SharedPhaseSpaceTrackNet(AbstractPhaseSpaceTrackNet):
             )
             raise ValueError(msg)
         k_trunk, k_q, k_v = jax.random.split(key, 3)
+        # The features are the last hidden layer, so the MLP has one fewer; its
+        # activation is applied in `_features`, as an MLP of depth 0 skips it.
         self.trunk = eqx.nn.MLP(
             in_size="scalar",
             out_size=width_size,
             width_size=width_size,
-            depth=depth,
+            depth=depth - 1,
             activation=jax.nn.tanh,
-            final_activation=jax.nn.tanh,
             key=k_trunk,
         )
         self.q_head = eqx.nn.Linear(width_size, out_size, key=k_q)
@@ -362,21 +370,27 @@ class SharedPhaseSpaceTrackNet(AbstractPhaseSpaceTrackNet):
         self.width_size = width_size
         self.depth = depth
 
+    def _features(
+        self, gamma: RSz0, key: PRNGKeyArray | None, /
+    ) -> Float[Array, " {self.width_size}"]:
+        """Return the shared features at ``gamma``."""
+        return jax.nn.tanh(self.trunk(gamma, key=key))
+
     def __call__(
         self, gamma: RSz0, /, key: PRNGKeyArray | None = None
     ) -> Float[Array, " {self.out_size}"]:
         """Position at ``gamma``."""
-        return self.q_head(self.trunk(gamma, key=key))
+        return self.q_head(self._features(gamma, key))
 
     def velocity(
         self, gamma: RSz0, /, key: PRNGKeyArray | None = None
     ) -> Float[Array, " {self.out_size}"]:
         """Velocity at ``gamma``."""
-        return self.v_head(self.trunk(gamma, key=key))
+        return self.v_head(self._features(gamma, key))
 
     def phase_space(
         self, gamma: RSz0, /, key: PRNGKeyArray | None = None
     ) -> tuple[Float[Array, " {self.out_size}"], Float[Array, " {self.out_size}"]]:
         """Reconstruct ``(position, velocity)`` at ``gamma``, running the trunk once."""
-        features = self.trunk(gamma, key=key)
+        features = self._features(gamma, key)
         return self.q_head(features), self.v_head(features)
