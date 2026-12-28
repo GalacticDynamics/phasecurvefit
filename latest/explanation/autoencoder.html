@@ -668,7 +668,9 @@ weights are inverse variances, <span class="math notranslate nohighlight">\(\lam
 <span class="math notranslate nohighlight">\(\sigma\)</span> of 0.07 gives about 100, which is what the validation tests use. With the
 default weight of 1 the coupling can outweigh the data. A fixed coupling then bends the
 position track to hide a real misalignment, and a learned strength rises everywhere.
-Training warns when a decoder has a coupling and both weights are left at 1.</p>
+Training warns when a decoder has a coupling and both weights are left at 1.
+With a <code class="docutils literal notranslate"><span class="pre">VelocityWidthNet</span></code>, described next, it warns whenever <code class="docutils literal notranslate"><span class="pre">lambda_q</span></code> is left at 1,
+unless mixture membership is on.</p>
 <p>Giving the decoder a <code class="docutils literal notranslate"><span class="pre">VelocityWidthNet</span></code> replaces the constant <span class="math notranslate nohighlight">\(\lambda_v\)</span> with a fitted
 velocity dispersion <span class="math notranslate nohighlight">\(\sigma_v(\gamma)\)</span>, one width per velocity component. The velocity
 term then becomes the Gaussian negative log likelihood of each sample’s velocity, in

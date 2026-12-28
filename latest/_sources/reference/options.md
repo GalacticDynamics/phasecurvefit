@@ -155,7 +155,7 @@ number of epochs is a `Plan`, below.
 | `batch_size` | `100` | samples per batch |
 | `member_threshold` | `0.5` | membership probability above which a sample counts as a member |
 | `lambda_prob` | `1.0` | weight of the membership loss terms |
-| `lambda_q` | `1.0` | weight of position reconstruction in phase 3 |
+| `lambda_q` | `1.0` | weight of position reconstruction in phase 3; not used with `membership` |
 | `lambda_p` | `(0.1, 0.5)` | `(start, stop)` of the velocity-alignment weight, ramped over phase 3 |
 | `lambda_v` | `1.0` | weight of the velocity reconstruction error of a phase-space decoder, in phases 2 and 3; phase 3 does not use it if the decoder has a `VelocityWidthNet`; ignored by position-only decoders ([](../how-to/autoencoder.md)) |
 | `weight_by_density` | `False` | weight samples by inverse density: `True`, or a mapping of keyword arguments passed to the density estimate; use with care |
