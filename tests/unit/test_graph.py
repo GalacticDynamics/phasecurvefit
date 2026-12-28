@@ -20,6 +20,7 @@ from phasecurvefit._src.orderers.mst import (
     _diameter_path,
     _edge_cosine,
     _sigma_clip_edges,
+    _small_links,
 )
 
 _boruvka = jax.jit(gr.boruvka, static_argnums=0)
@@ -349,6 +350,41 @@ class TestConnect:
         t = minimum_spanning_tree(_connect_components(p, g, workers=1)).tocoo()
         want = {(min(i, j), max(i, j)) for i, j in zip(t.row, t.col, strict=True)}
         assert _edge_set(all_lo, all_hi, tree) == want
+
+    @pytest.mark.parametrize("seed", range(6))
+    def test_small_links_are_exact(self, seed):
+        """Each link ``_small_links`` settles is the component's true shortest one.
+
+        The rest is scattered over the unit square. The dense clump's points have
+        mostly each other as near neighbours, so its shortest link cannot be
+        confirmed: it stays unsettled (NaN) and ``_connect_components`` gives it a
+        tree of its own. Every settled link must match brute force.
+        """
+        rng = np.random.default_rng(seed)
+        p = rng.random((200, 2))
+        p[:100] *= 0.05  # clump: nearly all its neighbours are inside it
+        labels = np.r_[np.zeros(100, int), rng.integers(1, 30, 100)]
+        n_comp = labels.max() + 1
+        rows, cols, lengths = _small_links(p, labels, n_comp, 1)
+        d = np.linalg.norm(p[:, None] - p[None], axis=-1)
+        settled = ~np.isnan(lengths)
+        assert settled.any()
+        assert not settled[0]  # the clump falls back
+        for c in np.flatnonzero(settled):
+            want = d[np.ix_(labels == c, labels != c)].min()
+            assert lengths[c] == pytest.approx(want)
+            assert labels[rows[c]] == c
+            assert labels[cols[c]] != c
+            assert d[rows[c], cols[c]] == pytest.approx(want)
+
+    def test_small_links_with_fewer_points_than_neighbours(self):
+        """The neighbour count is capped at the number of points."""
+        p = np.array([[0.0], [0.1], [0.2], [0.3], [0.4], [9.0]])
+        labels = np.array([0, 0, 0, 0, 0, 1])
+        rows, cols, lengths = _small_links(p, labels, 2, 1)
+        np.testing.assert_allclose(lengths, 8.6)
+        np.testing.assert_array_equal(rows, [4, 5])
+        np.testing.assert_array_equal(cols, [5, 4])
 
     def test_tied_distances_cycle(self):
         """Tied distances that form cycles are broken correctly.
