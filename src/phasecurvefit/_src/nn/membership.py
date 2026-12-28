@@ -984,7 +984,7 @@ class MixtureMembershipConfig:
         Derived from `vs`, or the configured density split evenly over the axes.
         """
         if self.velocity_background_density is not None:
-            if self.velocity_background_density <= 0:
+            if not self.velocity_background_density > 0:
                 msg = (
                     "velocity_background_density must be positive, got "
                     f"{self.velocity_background_density}."
@@ -996,7 +996,7 @@ class MixtureMembershipConfig:
     def resolve_background_density(self, qs: Real[Array, "N D"], /) -> FSz0 | float:
         """Return the configured background density, or derive it from `qs`."""
         if self.background_density is not None:
-            if self.background_density <= 0:
+            if not self.background_density > 0:
                 msg = (
                     "background_density must be positive, got "
                     f"{self.background_density}."

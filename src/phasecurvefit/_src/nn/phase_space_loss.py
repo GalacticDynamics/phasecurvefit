@@ -140,7 +140,7 @@ def _phase_space_sample_terms(
         resid_v = ws[:, D:] - jax.vmap(decoder.velocity, (0, None))(gamma, key)
         if velocity_errors is not None:
             resid_v = resid_v / jnp.sqrt(
-                1.0 + 2.0 * lambda_v * jnp.square(velocity_errors)
+                1.0 + 2.0 * lambda_v * _error_variance(velocity_errors)
             )
         vel_term = lambda_v * jnp.sum(jnp.square(resid_v), axis=1)
     else:

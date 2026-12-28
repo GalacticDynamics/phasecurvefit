@@ -226,7 +226,8 @@ def test_background_is_one_over_the_velocity_extent(inflate):
     )
 
 
-def test_explicit_velocity_background_density():
+@pytest.mark.parametrize("bad_density", [-1.0, float("nan")])
+def test_explicit_velocity_background_density(bad_density):
     """A configured velocity density is used as given and must be positive."""
     model, ws = _model()
     cfg = MixtureMembershipConfig(
@@ -236,7 +237,7 @@ def test_explicit_velocity_background_density():
         _bg_velocity(cfg, ws, model.decoder), jnp.log(0.5), rtol=1e-6
     )
     bad = MixtureMembershipConfig(
-        velocity_membership=True, velocity_background_density=-1.0
+        velocity_membership=True, velocity_background_density=bad_density
     )
     with pytest.raises(ValueError, match="velocity_background_density must be"):
         _log_bg_velocity(bad, ws, model.decoder, 1.0)
@@ -271,7 +272,7 @@ def test_needs_a_phase_space_decoder():
         _init(VEL, model=_model(q_only=True)[0])
 
 
-@pytest.mark.parametrize("lambda_v", [0.0, -1.0])
+@pytest.mark.parametrize("lambda_v", [0.0, -1.0, float("nan")])
 def test_needs_a_velocity_width(lambda_v):
     """Without a ``v_width``, ``lambda_v`` sets the width, so it must be positive."""
     model, ws = _model(v_width=False)
@@ -333,15 +334,25 @@ def test_loss_changes_and_trains_the_width():
         assert norm > 0
 
 
-@pytest.mark.parametrize("velocity_membership", [False, True])
-@pytest.mark.parametrize("v_width", [False, True])
-def test_a_placeholder_error_keeps_the_gradients_finite(v_width, velocity_membership):
+@pytest.mark.parametrize(
+    ("v_width", "velocity_membership", "lambda_v"),
+    [
+        (False, False, 1.0),
+        (False, False, 0.0),
+        (False, True, 1.0),
+        (True, False, 1.0),
+        (True, True, 1.0),
+    ],
+)
+def test_a_placeholder_error_keeps_the_gradients_finite(
+    v_width, velocity_membership, lambda_v
+):
     """The square of a normalized error of 1e20 overflows float32."""
     model, ws = _model(v_width=v_width)
     cfg = MixtureMembershipConfig(velocity_membership=velocity_membership)
     err = jnp.full((N, 2), 0.1).at[3].set(1e20)
     loss, grads = eqx.filter_value_and_grad(
-        lambda m: _loss(m, ws, cfg, velocity_errors=err)
+        lambda m: _loss(m, ws, cfg, velocity_errors=err, lambda_v=lambda_v)
     )(model)
     assert jnp.isfinite(loss)
     for x in jax.tree.leaves(eqx.filter(grads, eqx.is_array)):
@@ -423,16 +434,17 @@ def test_posterior_membership_takes_an_array_lambda_v():
         posterior_membership(model, ws, velocity=True, lambda_v=np.float64(-1.0))
 
 
+@pytest.mark.parametrize("bad", [-2.3, 0.0, float("nan")])
 @pytest.mark.parametrize("name", ["background_density", "velocity_background_density"])
-def test_posterior_membership_refuses_a_density_that_is_not_positive(name):
+def test_posterior_membership_refuses_a_density_that_is_not_positive(name, bad):
     """A log density passed by mistake would give values outside [0, 1]."""
     model, ws = _model()
-    negative: dict[str, Any] = {name: -2.3}
-    zero: dict[str, Any] = {name: jnp.asarray(0.0)}
+    static: dict[str, Any] = {name: bad}
+    traced: dict[str, Any] = {name: jnp.asarray(bad)}
     with pytest.raises(ValueError, match=f"^{name} must be positive"):
-        posterior_membership(model, ws, velocity=True, **negative)
+        posterior_membership(model, ws, velocity=True, **static)
     with pytest.raises(RuntimeError, match=f"{name} must be positive"):
-        posterior_membership(model, ws, velocity=True, **zero)
+        posterior_membership(model, ws, velocity=True, **traced)
 
 
 def test_posterior_membership_derives_the_background():

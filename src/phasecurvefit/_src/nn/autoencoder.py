@@ -1268,9 +1268,15 @@ def _log_bg_density(membership: MixtureMembershipConfig, all_ws: Array, /) -> FS
     return jnp.log(jnp.asarray(density, dtype=all_ws.dtype))
 
 
+def _not_positive(x: Any, /) -> Any:
+    """Whether ``x`` is not positive, NaN included."""
+    # `~` is an integer operation on the `bool` that a Python float gives.
+    return (x > 0) ^ True
+
+
 def _check_density[T](density: T, name: str, /) -> T:
     """Return a background density, or raise if it is not positive."""
-    return value_error_if(density, density <= 0, f"{name} must be positive.")  # type: ignore[operator]
+    return value_error_if(density, _not_positive(density), f"{name} must be positive.")
 
 
 def _check_velocity_mixture(
@@ -1285,7 +1291,7 @@ def _check_velocity_mixture(
     # `posterior_membership` is jitted, which traces a NumPy or JAX `lambda_v`.
     return value_error_if(
         decoder,
-        lambda_v <= 0,
+        _not_positive(lambda_v),
         f"{what} needs lambda_v > 0 or a decoder with a v_width: lambda_v sets "
         "the width of the velocity density.",
     )
