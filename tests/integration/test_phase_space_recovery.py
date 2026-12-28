@@ -1,6 +1,6 @@
 """End-to-end recovery of a known velocity field by a phase-space decoder.
 
-Every test trains `PathAutoencoder` with a `PhaseSpaceTrackNet` decoder on a
+Every test trains `PathAutoencoder` with a phase-space decoder on a
 noiseless synthetic stream whose misalignment angle ``theta_true`` and velocity
 profile are known, then compares the fitted track with the truth at each star's
 encoder ``gamma``.
@@ -261,6 +261,23 @@ def test_crossing_arms_report():
     print(f"crossing arms, median |gamma - truth| of overlapping stars: {errors}")  # noqa: T201
     assert np.isfinite(errors["q_only"])
     assert np.isfinite(errors["phase_space"])
+
+
+def test_shared_trunk_recovers_the_track_and_its_velocity():
+    """A shared-trunk decoder fits the position and the velocity of a smooth stream."""
+    q, v, _ = _drifting_arc(0.0)
+    pos, vel = _dicts(q, v)
+    kd, kt = jr.split(jr.key(0))
+    decoder = pcf.nn.SharedPhaseSpaceTrackNet(2, width_size=48, depth=2, key=kd)
+    result = _train(pos, vel, decoder, kt)
+    gamma = _star_gamma(result)
+    q_fit, v_fit = result.model.decode_phase_space(gamma)
+    q_err = np.stack([np.asarray(q_fit[k]) for k in ("x", "y")], axis=1) - q
+    v_err = np.stack([np.asarray(v_fit[k]) for k in ("x", "y")], axis=1) - v
+    # Measured over keys 0, 1: position 0.004, velocity 0.001. A straight line in
+    # time gives 0.10 and 0.06.
+    assert np.sqrt(np.mean(q_err**2)) < 0.03
+    assert np.sqrt(np.mean(v_err**2)) < 0.01
 
 
 def test_velocity_errors_downweight_corrupted_velocities():

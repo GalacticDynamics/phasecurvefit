@@ -187,7 +187,7 @@ class AbstractAutoencoder(ReprMixin, eqx.Module):
         v_width = getattr(self.decoder, "v_width", None)
         if v_width is None:
             msg = (
-                "velocity_width needs a decoder with a v_width (a "
+                "velocity_width needs a decoder with a v_width (e.g. a "
                 "PhaseSpaceTrackNet built with a VelocityWidthNet); got "
                 f"{type(self.decoder).__name__} without one."
             )

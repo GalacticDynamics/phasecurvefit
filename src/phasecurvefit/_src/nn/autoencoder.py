@@ -1285,8 +1285,8 @@ def _joint_problem(
     if velocity_errors is not None:
         if not isinstance(model.decoder, AbstractPhaseSpaceTrackNet):
             msg = (
-                "velocity_errors need a phase-space decoder "
-                "(`PhaseSpaceTrackNet`): the decoder must predict a velocity."
+                "velocity_errors need a phase-space decoder (e.g. "
+                "`PhaseSpaceTrackNet`): the decoder must predict a velocity."
             )
             raise ValueError(msg)
         velocity_errors = jnp.asarray(velocity_errors).astype(all_ws.dtype)

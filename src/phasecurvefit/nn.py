@@ -36,6 +36,7 @@ __all__: tuple[str, ...] = (
     "FourierTrackNet",
     "AbstractPhaseSpaceTrackNet",
     "PhaseSpaceTrackNet",
+    "SharedPhaseSpaceTrackNet",
     "VelocityWidthNet",
     # Velocity-tangent couplings
     "AbstractCoupling",
@@ -105,6 +106,7 @@ from ._src.nn.order_net import (
 from ._src.nn.phase_space_track_net import (
     AbstractPhaseSpaceTrackNet,
     PhaseSpaceTrackNet,
+    SharedPhaseSpaceTrackNet,
     VelocityWidthNet,
 )
 from ._src.nn.plan import Plan
