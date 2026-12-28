@@ -136,8 +136,10 @@ over phase space: the foreground density multiplies the position Gaussian by a v
 Gaussian about $v(\gamma)$ with variance $\sigma_v^2 + e^2$, and the background is flat
 in the velocity as well as the position. A velocity error spreads the flat background
 too: on each axis its width goes from $L$, the extent of the velocities on that axis, to
-$\sqrt{L^2 + 2\pi e^2}$. A velocity component that was hardly measured then counts
-neither for nor against a star, while the others still do. The responsibility of a star
+$\sqrt{L^2 + 2\pi e^2}$. A velocity component that was hardly measured then drops
+out of the likelihood ratio, while the others still count. The encoder does not see the
+errors, so the value given for that component still enters $\gamma$ and the prior
+membership. The responsibility of a star
 falls when its velocity disagrees with the track's, even if its position agrees, and the
 velocity residual enters through the likelihood rather than as a separate term.
 

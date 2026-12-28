@@ -326,8 +326,9 @@ def posterior_membership(
     velocity_errors : Array, shape (N, D) | None
         Velocity errors in the normalised frame, added in quadrature to the
         velocity width and to the background's extent, so a velocity that was
-        hardly measured leaves the membership to the position. Only used with
-        ``velocity``.
+        hardly measured drops out of the likelihood. The encoder still reads its
+        value in ``ws``, so use the same placeholder as in training. Only used
+        with ``velocity``.
     velocity_background_density : float | Array, shape (D,) | None
         The flat velocity background density: its value on each axis, or their
         product, which is split evenly over the axes. If None, recomputed from

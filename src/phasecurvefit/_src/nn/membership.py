@@ -893,12 +893,13 @@ class MixtureMembershipConfig:
         $1 / \sqrt{2 \lambda_v}$ without one) and any velocity error added in
         quadrature. The background gets a flat density over the field's velocity
         extent, spread by the same error, so a velocity that was hardly measured
-        does not count for or against membership. A star whose velocity is far
-        from the track's is then pulled towards the background even if its
-        position is on the track, and the velocity residual no longer enters the
-        loss as a separate responsibility weighted term. Every velocity component
-        must vary over the data, and ``lambda_v`` must be positive without a
-        ``v_width``. ``False`` (default) keeps the position-only mixture.
+        drops out of the likelihood (the encoder still reads its value). A star
+        whose velocity is far from the track's is then pulled towards the
+        background even if its position is on the track, and the velocity
+        residual no longer enters the loss as a separate responsibility weighted
+        term. Every velocity component must vary over the data, and ``lambda_v``
+        must be positive without a ``v_width``. ``False`` (default) keeps the
+        position-only mixture.
     velocity_background_density : float | None
         The flat velocity background density, split evenly over the axes. If None
         (default), computed from the extent of the training velocities on each

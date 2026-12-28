@@ -268,9 +268,12 @@ quadrature), while the background gets a flat density over the velocity extent. 
 that sits on the track but moves against it is then background, which a position-only
 mixture cannot tell. The velocity term is then part of the mixture likelihood and is not
 added again. A velocity error spreads the background as well, so a velocity component
-that was hardly measured, such as a missing radial velocity with a very large error, does
-not count, and the star is judged by the rest. Every velocity component must vary over
-the data. `velocity_background_density` overrides the flat density.
+that was hardly measured, such as a missing radial velocity with a very large error,
+drops out of the likelihood, and the star's position and other components decide it. The
+encoder does not see the errors. It still reads the value you put in for the missing
+component when it predicts `gamma` and the prior membership, so score stars with the same
+placeholder value you trained with. Every velocity component must vary over the data.
+`velocity_background_density` overrides the flat density.
 
 To score stars the same way, pass `velocity=True` to `posterior_membership`, with the
 values you trained with: `lambda_v` if the decoder has no `v_width`, the normalized

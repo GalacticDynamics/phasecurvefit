@@ -11,10 +11,12 @@ import pytest
 
 import phasecurvefit as pcf
 from phasecurvefit._src.nn.autoencoder import (
+    EncoderDecoderTrainingConfig,
     _log_bg_density,
     _log_bg_velocity,
     compute_decoder_loss,
     posterior_membership,
+    train_ordering_and_track_net,
 )
 from phasecurvefit._src.nn.membership import mixture_membership_loss
 from phasecurvefit._src.nn.phase_space_loss import (
@@ -280,6 +282,23 @@ def test_needs_a_velocity_width(lambda_v):
         _init(VEL, model=model, lambda_v=lambda_v)
     with pytest.raises(ValueError, match="needs lambda_v > 0"):
         posterior_membership(model, ws, velocity=True, lambda_v=lambda_v)
+
+
+def test_train_ordering_and_track_net_uses_the_velocity():
+    """The function applies the option, and refuses a decoder without velocities."""
+
+    def losses(cfg, *, q_only=False):
+        model, ws = _model(q_only=q_only)
+        config = EncoderDecoderTrainingConfig(
+            n_epochs=1, batch_size=N, show_pbar=False, membership=cfg
+        )
+        return train_ordering_and_track_net(
+            model, ws, jnp.ones(N, dtype=bool), config, key=jr.key(0)
+        )[2]
+
+    assert not jnp.allclose(losses(VEL), losses(MixtureMembershipConfig()))
+    with pytest.raises(ValueError, match="needs a phase-space decoder"):
+        losses(VEL, q_only=True)
 
 
 def test_refuses_a_constant_velocity_component():
