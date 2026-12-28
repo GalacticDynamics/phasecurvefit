@@ -310,3 +310,25 @@ def test_velocity_errors_downweight_corrupted_velocities():
     informed = np.mean([clean_error(errors, seed) for seed in seeds])
     assert informed < 0.5 * blind  # measured at most 0.23
     assert informed < 0.035  # measured at most 0.016
+
+
+def test_velocity_width_tracks_the_velocity_dispersion():
+    """A fitted sigma_v(gamma) separates a quiet half of the track from a noisy one."""
+    q, v, _ = _drifting_arc(0.0)
+    t = np.linspace(0.0, 2.0, N)
+    sigma = np.where(t < 1.0, 0.05, 0.30)
+    noise = np.random.default_rng(0).normal(size=v.shape) * sigma[:, None]
+    pos, vel = _dicts(q, v + noise)
+    kq, kv, kw, kt = jr.split(jr.key(0), 4)
+    decoder = pcf.nn.PhaseSpaceTrackNet(
+        q=pcf.nn.TrackNet(out_size=2, width_size=32, depth=2, key=kq),
+        v=pcf.nn.TrackNet(out_size=2, width_size=32, depth=2, key=kv),
+        v_width=pcf.nn.VelocityWidthNet(2, key=kw),
+    )
+    result = _train(pos, vel, decoder, kt)
+    fitted = result.velocity_width(_star_gamma(result))
+    quiet = t < 1.0
+    for axis in ("x", "y"):
+        width = np.asarray(fitted[axis])
+        assert width[quiet].mean() < 0.15
+        assert 0.2 < width[~quiet].mean() < 0.45

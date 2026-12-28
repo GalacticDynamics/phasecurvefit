@@ -107,7 +107,7 @@ $\kappa$ at each $\gamma$ would only report $|\theta|$ there and tell you nothin
 smooth, low-capacity profile pools information across neighbouring $\gamma$. It comes out
 loose where the data want misalignment, relative to the rest of the track, and tight
 where they do not. The scatter of samples about the track velocity is a separate
-quantity, which a planned fitted velocity dispersion $\sigma_v(\gamma)$ will measure.
+quantity, which a fitted velocity dispersion $\sigma_v(\gamma)$ measures (see below).
 
 ### Why $\kappa$ has a ceiling and a warm-up
 
@@ -137,9 +137,16 @@ $\sigma$ the expected scatter of the samples about the track in normalized units
 $\sigma$ of 0.07 gives about 100, which is what the validation tests use. With the
 default weight of 1 the coupling can outweigh the data. A fixed coupling then bends the
 position track to hide a real misalignment, and a learned strength rises everywhere.
-Training warns when a decoder has a coupling and both weights are left at 1. The
-planned fitted velocity dispersion $\sigma_v(\gamma)$ will set this weight
-automatically.
+Training warns when a decoder has a coupling and both weights are left at 1.
+
+Giving the decoder a `VelocityWidthNet` replaces the constant $\lambda_v$ with a fitted
+velocity dispersion $\sigma_v(\gamma)$, one width per velocity component. The velocity
+term then becomes the Gaussian negative log likelihood of each sample's velocity, in
+nats like the coupling term, with variance $\sigma_v(\gamma)^2 + e^2$ for a
+measurement error $e$. The width falls where the samples follow the track velocity
+closely and rises where they scatter, and the data set it, so `lambda_v` no longer
+applies in the joint phase and only `lambda_q` is left to choose there. The width has a floor `sigma_min` but no
+ceiling. `result.velocity_width(gamma)` gives it in physical units.
 
 The learned strength also needs a long joint phase to show contrast. The validation
 stream has a stretch where the velocity is tilted off the track. Over that stretch

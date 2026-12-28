@@ -33,9 +33,9 @@ def _phase_space_sample_terms(
     velocity_errors: Float[Array, "B D"] | None = None,
     lambda_v: FLikeSz0 = 1.0,
 ) -> tuple[Float[Array, " B"], Float[Array, " B"] | None]:
-    r"""Squared velocity residual and coupling negative log prior, per sample.
+    r"""Velocity loss term and coupling negative log prior, per sample.
 
-    The velocity residual is $\lVert v_{\rm meas} - v(\gamma) \rVert^2$ in
+    The velocity term is built from the residual $v_{\rm meas} - v(\gamma)$ in
     normalized units, so the encoder gets gradient through $\gamma$ as it does
     from the position residual. The coupling is evaluated at a
     gradient-stopped $\gamma$: it trains the ``q`` and ``v`` networks (through
@@ -44,14 +44,19 @@ def _phase_space_sample_terms(
     ``None`` for a decoder without a coupling.
 
     The velocity weight $\lambda_v$ stands for an intrinsic velocity width,
-    $\sigma_v^2 = 1 / (2 \lambda_v)$: the loss $\lambda_v \lVert\Delta v\rVert^2$
+    $\sigma_v^2 = 1 / (2 \lambda_v)$: the term $\lambda_v \lVert\Delta v\rVert^2$
     is a Gaussian with that variance on each component. With ``velocity_errors``
     (per-axis, normalized units) the variance of a component becomes
     $\sigma_v^2 + e^2$, so its squared residual is divided by
-    $1 + 2 \lambda_v e^2$ and the loss is still multiplied by ``lambda_v``
-    outside. Zero error leaves the residual alone, and an error well above
-    $\sigma_v$ discounts the sample. $\sigma_v$ is fixed, so the log of the
+    $1 + 2 \lambda_v e^2$. Zero error leaves the term alone, and an error well
+    above $\sigma_v$ discounts the sample. $\sigma_v$ is fixed, so the log of the
     variance is a constant and drops out.
+
+    A decoder with a ``v_width`` replaces that constant width with the fitted
+    $\sigma_v(\gamma)$ (see `VelocityWidthNet`), at the sample's own $\gamma$,
+    and the term is the full Gaussian negative log likelihood in nats, with
+    variance $\sigma_v^2 + e^2$. ``lambda_v`` is not used then, and the
+    logarithm stays because the width is fitted.
 
     Raises
     ------
@@ -62,13 +67,24 @@ def _phase_space_sample_terms(
     D = ws.shape[1] // 2
     vs_pred = jax.vmap(decoder.velocity, (0, None))(gamma, key)
     resid_v = ws[:, D:] - vs_pred
-    if velocity_errors is not None:
-        resid_v = resid_v / jnp.sqrt(1.0 + 2.0 * lambda_v * jnp.square(velocity_errors))
-    sq_v = jnp.sum(jnp.square(resid_v), axis=1)
+    v_width = decoder.v_width
+    if v_width is None:
+        if velocity_errors is not None:
+            resid_v = resid_v / jnp.sqrt(
+                1.0 + 2.0 * lambda_v * jnp.square(velocity_errors)
+            )
+        vel_term = lambda_v * jnp.sum(jnp.square(resid_v), axis=1)
+    else:
+        var = jnp.square(jax.vmap(v_width, (0, None))(gamma, key))
+        if velocity_errors is not None:
+            var = var + jnp.square(velocity_errors)
+        vel_term = jnp.sum(
+            0.5 * jnp.square(resid_v) / var + 0.5 * jnp.log(var), axis=1
+        ) + 0.5 * D * jnp.log(2 * jnp.pi)
 
     coupling = decoder.coupling
     if coupling is None:
-        return sq_v, None
+        return jnp.asarray(vel_term), None
     if scales is None:
         msg = (
             "a phase-space decoder with a coupling needs `scales` (the physical "
@@ -81,7 +97,7 @@ def _phase_space_sample_terms(
         v_hat, t_hat = physical_unit_vectors(decoder, g, scales)
         return coupling.neg_log_prior(v_hat, t_hat, g)
 
-    return sq_v, jax.vmap(nlp)(jax.lax.stop_gradient(gamma))
+    return jnp.asarray(vel_term), jax.vmap(nlp)(jax.lax.stop_gradient(gamma))
 
 
 def _phase_space_train_kw(
@@ -119,6 +135,21 @@ def _warn_default_weights_with_coupling(
     """
     if not isinstance(decoder, AbstractPhaseSpaceTrackNet) or decoder.coupling is None:
         return
+    if decoder.v_width is not None:
+        # The velocity term is a likelihood in nats, like the coupling. Only the
+        # position term, a mean squared error, can still be outweighed by it.
+        if lambda_q != 1.0:
+            return
+        msg = (
+            "the phase-space decoder has a coupling, and lambda_q is at its "
+            "default of 1.0. The coupling is a log prior and the position term "
+            "is a mean squared error, so at this weight the coupling outweighs "
+            "the position data. Set lambda_q (unless you use mixture membership, "
+            "which ignores it) to about 1 / (2 sigma**2) for the expected "
+            "scatter sigma in normalized units (sigma = 0.07 gives about 100)."
+        )
+        warnings.warn(msg, UserWarning, skip_file_prefixes=_NOT_CALLER)
+        return
     if lambda_q != 1.0 or lambda_v != 1.0:
         return
     msg = (
@@ -128,6 +159,7 @@ def _warn_default_weights_with_coupling(
         "data and can bend the track to hide a real misalignment. Set lambda_v "
         "(and lambda_q, unless you use mixture membership, which ignores it) to "
         "about 1 / (2 sigma**2) for the expected scatter sigma in normalized "
-        "units (sigma = 0.07 gives about 100)."
+        "units (sigma = 0.07 gives about 100), or give the decoder a "
+        "`VelocityWidthNet` to fit the velocity width."
     )
     warnings.warn(msg, UserWarning, skip_file_prefixes=_NOT_CALLER)

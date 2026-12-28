@@ -3,16 +3,136 @@ r"""Phase-space decoders mapping $\gamma \to (q, v)$."""
 __all__: tuple[str, ...] = (
     "AbstractPhaseSpaceTrackNet",
     "PhaseSpaceTrackNet",
+    "VelocityWidthNet",
 )
 
 import abc
 
 import equinox as eqx
+import jax
+import jax.numpy as jnp
 from jaxtyping import Array, Float, PRNGKeyArray
 
 from .coupling import AbstractCoupling
+from .membership import _LOG_SIGMA_MAX, _LOG_SIGMA_MIN
 from .track_net import AbstractTrackNet
+from phasecurvefit._src._repr import ReprMixin
 from phasecurvefit._src.custom_types import RSz0
+
+
+class VelocityWidthNet(ReprMixin, eqx.Module):
+    r"""Intrinsic velocity dispersion $\sigma_v(\gamma)$ along the track.
+
+    A small MLP $\gamma \mapsto \sigma_v \in \mathbb{R}^D_{>0}$, one width per
+    velocity component, in the normalized units of the velocity net. It is the
+    scatter of the *tracers'* velocities about the track velocity $v(\gamma)$,
+    which a phase-space fit reports as a result. Give it to a
+    `PhaseSpaceTrackNet` as ``v_width`` and the velocity term of the loss becomes
+    the Gaussian negative log likelihood
+
+    .. math::
+
+        \sum_d \left[\frac{(v_d - v_d(\gamma))^2}{2 (\sigma_{v,d}^2 + e_d^2)}
+        + \tfrac12 \log(\sigma_{v,d}^2 + e_d^2)\right] + \tfrac{D}{2}\log 2\pi,
+
+    with $e_d$ the tracer's velocity error, if any. Without ``v_width`` the
+    weight ``lambda_v`` stands for one constant width,
+    $\sigma_v^2 = 1 / (2\lambda_v)$.
+
+    The width is $\sigma_{\min} + \exp(\text{net})$, so it is positive and at
+    least ``sigma_min``, which keeps it from collapsing onto single tracers
+    (the likelihood diverges as a width goes to zero).
+
+    Parameters
+    ----------
+    out_size : int
+        Number of velocity components.
+    width_size, depth : int
+        Hidden-layer size and number of hidden layers of the MLP.
+    sigma_init : float
+        Width the network predicts everywhere at initialisation, in normalized
+        units. It only sets the starting point.
+    sigma_min : float
+        Hard floor on the width, in normalized units.
+    key : PRNGKeyArray
+        JAX random key for initialisation.
+
+    Examples
+    --------
+    >>> import jax
+    >>> import jax.numpy as jnp
+    >>> import jax.random as jr
+    >>> import phasecurvefit as pcf
+
+    >>> width = pcf.nn.VelocityWidthNet(2, sigma_init=0.2, key=jr.key(0))
+    >>> width(jnp.array(0.3)).shape
+    (2,)
+
+    It starts near ``sigma_init`` and is positive everywhere:
+
+    >>> sigma = jax.vmap(width)(jnp.linspace(-1.0, 1.0, 5))
+    >>> bool(jnp.all(sigma > 0.19)) and bool(jnp.all(sigma < 0.21))
+    True
+
+    """
+
+    mlp: eqx.nn.MLP
+    out_size: int = eqx.field(static=True)
+    sigma_min: float = eqx.field(static=True)
+    width_size: int = eqx.field(static=True)
+    depth: int = eqx.field(static=True)
+
+    def __init__(
+        self,
+        out_size: int,
+        width_size: int = 16,
+        depth: int = 1,
+        *,
+        sigma_init: float = 0.1,
+        sigma_min: float = 1e-3,
+        key: PRNGKeyArray,
+    ) -> None:
+        if sigma_init <= 0:
+            msg = f"sigma_init must be positive, got {sigma_init}."
+            raise ValueError(msg)
+        if sigma_min <= 0:
+            msg = f"sigma_min must be positive, got {sigma_min}."
+            raise ValueError(msg)
+        if sigma_init <= sigma_min:
+            msg = f"sigma_init ({sigma_init}) must exceed sigma_min ({sigma_min})."
+            raise ValueError(msg)
+        self.out_size = out_size
+        self.sigma_min = sigma_min
+        self.width_size = width_size
+        self.depth = depth
+        mlp = eqx.nn.MLP(
+            in_size="scalar",
+            out_size=out_size,
+            width_size=width_size,
+            depth=depth,
+            activation=jax.nn.tanh,
+            key=key,
+        )
+        # Predict ``sigma_init`` everywhere at the start: zero the last layer's
+        # weights and set its bias, as `WidthNet` does.
+        final = mlp.layers[-1]
+        self.mlp = eqx.tree_at(
+            lambda m: (m.layers[-1].weight, m.layers[-1].bias),
+            mlp,
+            (
+                jnp.zeros_like(final.weight),
+                jnp.full_like(final.bias, jnp.log(sigma_init - sigma_min)),  # type: ignore[arg-type]
+            ),
+        )
+
+    def __call__(
+        self, gamma: RSz0, /, key: PRNGKeyArray | None = None
+    ) -> Float[Array, " {self.out_size}"]:
+        """Return the width of each velocity component at ``gamma``."""
+        del key
+        # Clamped before the exponential, which overflows float32 above ~88.
+        log_sigma = jnp.clip(self.mlp(gamma), _LOG_SIGMA_MIN, _LOG_SIGMA_MAX)
+        return self.sigma_min + jnp.exp(log_sigma)
 
 
 class AbstractPhaseSpaceTrackNet(AbstractTrackNet):
@@ -28,6 +148,9 @@ class AbstractPhaseSpaceTrackNet(AbstractTrackNet):
 
     coupling: eqx.AbstractVar[AbstractCoupling | None]
     """Optional prior tying the velocity direction to the track tangent."""
+
+    v_width: eqx.AbstractVar["VelocityWidthNet | None"]
+    """Optional fitted velocity dispersion $\\sigma_v(\\gamma)$."""
 
     @abc.abstractmethod
     def velocity(
@@ -55,12 +178,17 @@ class PhaseSpaceTrackNet(AbstractPhaseSpaceTrackNet):
     coupling : AbstractCoupling | None
         Optional prior on the angle between the velocity and the tangent
         $\mathrm{d}q/\mathrm{d}\gamma$. Default: ``None`` (no coupling).
+    v_width : VelocityWidthNet | None
+        Optional fitted velocity dispersion $\sigma_v(\gamma)$. With it the
+        velocity term of the joint loss is a Gaussian likelihood with that width
+        and ``lambda_v`` is not used there. Default: ``None`` (the constant width
+        ``lambda_v`` stands for).
 
     Raises
     ------
     ValueError
-        If ``v.out_size != q.out_size``, or if there is a coupling and
-        ``out_size`` is not 2 or 3.
+        If ``v.out_size != q.out_size``, if ``v_width.out_size`` differs, or if
+        there is a coupling and ``out_size`` is not 2 or 3.
 
     Examples
     --------
@@ -91,6 +219,7 @@ class PhaseSpaceTrackNet(AbstractPhaseSpaceTrackNet):
     q: AbstractTrackNet
     v: AbstractTrackNet
     coupling: AbstractCoupling | None
+    v_width: VelocityWidthNet | None
     out_size: int = eqx.field(static=True)
 
     def __init__(
@@ -98,9 +227,16 @@ class PhaseSpaceTrackNet(AbstractPhaseSpaceTrackNet):
         q: AbstractTrackNet,
         v: AbstractTrackNet,
         coupling: AbstractCoupling | None = None,
+        v_width: VelocityWidthNet | None = None,
     ) -> None:
         if v.out_size != q.out_size:
             msg = f"v.out_size ({v.out_size}) must match q.out_size ({q.out_size})."
+            raise ValueError(msg)
+        if v_width is not None and v_width.out_size != q.out_size:
+            msg = (
+                f"v_width.out_size ({v_width.out_size}) must match q.out_size "
+                f"({q.out_size})."
+            )
             raise ValueError(msg)
         if coupling is not None and q.out_size not in (2, 3):
             msg = (
@@ -111,6 +247,7 @@ class PhaseSpaceTrackNet(AbstractPhaseSpaceTrackNet):
         self.q = q
         self.v = v
         self.coupling = coupling
+        self.v_width = v_width
         self.out_size = q.out_size
 
     def __call__(

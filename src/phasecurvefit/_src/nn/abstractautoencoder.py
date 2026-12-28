@@ -138,6 +138,72 @@ class AbstractAutoencoder(ReprMixin, eqx.Module):
             qs_norm, ps_norm = qs_norm.squeeze(), ps_norm.squeeze()
         return self.normalizer.inverse_transform(qs_norm, ps_norm)
 
+    def velocity_width(self, gamma: Gamma, /) -> ArrayComponents:
+        r"""Fitted velocity dispersion $\sigma_v(\gamma)$, in physical units.
+
+        The scatter of the tracers' velocities about the track velocity, one
+        width per velocity component, in the units of the velocities (the
+        normalized width times the normalizer's scale).
+
+        Parameters
+        ----------
+        gamma : Array
+            Ordering parameter, shape (N,) or a scalar.
+
+        Returns
+        -------
+        sigma_v : dict of Array
+            Width of each velocity component, shape (N,) (a scalar for scalar
+            ``gamma``), with the keys of the velocities.
+
+        Raises
+        ------
+        ValueError
+            If the decoder has no ``v_width``.
+
+        Examples
+        --------
+        >>> import jax.numpy as jnp
+        >>> import jax.random as jr
+        >>> import phasecurvefit as pcf
+
+        >>> t = jnp.linspace(0.0, 1.0, 20)
+        >>> qs, ps = {"x": t, "y": t**2}, {"vx": 1 + t, "vy": 2 * t}
+        >>> norm = pcf.nn.StandardScalerNormalizer(qs, ps)
+        >>> kq, kv, kw, ka = jr.split(jr.key(0), 4)
+        >>> decoder = pcf.nn.PhaseSpaceTrackNet(
+        ...     pcf.nn.TrackNet(out_size=2, key=kq),
+        ...     pcf.nn.TrackNet(out_size=2, key=kv),
+        ...     v_width=pcf.nn.VelocityWidthNet(2, key=kw),
+        ... )
+        >>> ae = pcf.nn.PathAutoencoder.make(
+        ...     norm, gamma_range=(0.0, 1.0), decoder=decoder, key=ka
+        ... )
+        >>> sigma = ae.velocity_width(jnp.linspace(0.0, 1.0, 5))
+        >>> sigma["vx"].shape
+        (5,)
+
+        """
+        v_width = getattr(self.decoder, "v_width", None)
+        if v_width is None:
+            msg = (
+                "velocity_width needs a decoder with a v_width (a "
+                "PhaseSpaceTrackNet built with a VelocityWidthNet); got "
+                f"{type(self.decoder).__name__} without one."
+            )
+            raise ValueError(msg)
+        sigma = jax.vmap(v_width)(jnp.atleast_1d(gamma))
+        if gamma.ndim == 0:
+            sigma = sigma.squeeze(0)
+        zeros = jnp.zeros_like(sigma)
+        # The normalizer is affine, so its derivative along the width is the width
+        # times its scale. The mean never enters, so it cannot round the width away.
+        return jax.jvp(
+            lambda ps: self.normalizer.inverse_transform(zeros, ps)[1],
+            (zeros,),
+            (sigma,),
+        )[1]
+
     def misalignment(self, gamma: Gamma, /) -> Float[Array, " N"]:
         r"""Angle between the decoded velocity and the track tangent.
 

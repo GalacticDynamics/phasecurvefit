@@ -216,7 +216,8 @@ class TrackTrainer(eqx.Module):
         Weight of the velocity reconstruction of a phase-space decoder (phases 2
         and 3). It stands for an intrinsic velocity width
         $\sigma_v^2 = 1 / (2 \lambda_v)$, which velocity errors add to in
-        quadrature.
+        quadrature. Phase 3 does not use it when the decoder has a ``v_width``,
+        whose fitted $\sigma_v(\gamma)$ sets the width instead.
     target_window
         Width in $\gamma$ of the running mean the decoder fits in phase 2.
     weight_by_density
@@ -406,7 +407,9 @@ class TrackTrainer(eqx.Module):
             width in the mixture likelihood; without it they weight each
             position residual by its inverse variance. Velocity errors need a
             phase-space decoder: each squared velocity residual is divided by
-            $1 + 2 \lambda_v e^2$. ``None`` takes the ordering's own.
+            $1 + 2 \lambda_v e^2$, or, if the decoder has a ``v_width``, the
+            error adds to the fitted width in quadrature. ``None`` takes the
+            ordering's own.
         exclude
             Tracers to keep out of the fit of the track, e.g. the progenitor
             and the dense clump round it, which sit off the stream's smooth
