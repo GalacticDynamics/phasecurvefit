@@ -49,7 +49,7 @@ from .autoencoder import (
 )
 from .membership import MixtureMembershipConfig
 from .order_net import OrderingTrainingConfig, _ordering_problem
-from .phase_space_loss import _warn_default_weights_with_coupling
+from .phase_space_loss import _warn_default_weights
 from .phase_space_track_net import AbstractPhaseSpaceTrackNet
 from .physical import physical_scales
 from .plan import Plan
@@ -158,8 +158,11 @@ def _init_state(
     if not isinstance(model, PathAutoencoder):
         msg = f"training needs a PathAutoencoder, got {type(model).__name__}."
         raise TypeError(msg)
-    _warn_default_weights_with_coupling(
-        model.decoder, trainer.lambda_q, trainer.lambda_v
+    _warn_default_weights(
+        model.decoder,
+        trainer.lambda_q,
+        trainer.lambda_v,
+        mixture=trainer.membership is not None,
     )
     if isinstance(model.decoder, AbstractPhaseSpaceTrackNet):
         # Fail now, not after the first two phases, if the velocity keys are

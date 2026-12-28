@@ -19,7 +19,7 @@ import phasecurvefit as pcf
 from phasecurvefit._src.nn.autoencoder import compute_decoder_loss
 from phasecurvefit._src.nn.phase_space_loss import (
     _phase_space_sample_terms,
-    _warn_default_weights_with_coupling,
+    _warn_default_weights,
 )
 from phasecurvefit._src.nn.physical import physical_scales
 from phasecurvefit.nn import (
@@ -272,25 +272,55 @@ def test_errors_and_width_together_are_finite(mixture):
 # The warning
 
 
-def _warns(decoder, lambda_q, lambda_v):
+def _warns(decoder, lambda_q, lambda_v, **kw):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        _warn_default_weights_with_coupling(decoder, lambda_q, lambda_v)
+        _warn_default_weights(decoder, lambda_q, lambda_v, **kw)
     return [str(w.message) for w in caught]
 
 
-def _coupled(*, v_width):
+def _coupled(*, v_width, coupling=True):
     q = TrackNet(out_size=2, key=jr.key(0))
     return PhaseSpaceTrackNet(
-        q, q, SoftTangentCoupling(5.0), _width() if v_width else None
+        q,
+        q,
+        SoftTangentCoupling(5.0) if coupling else None,
+        _width() if v_width else None,
     )
 
 
-def test_warning_names_lambda_q_alone_with_a_fitted_width():
-    """With a fitted width only the position weight is left to set."""
-    (msg,) = _warns(_coupled(v_width=True), 1.0, 1.0)
+@pytest.mark.parametrize("coupling", [False, True])
+def test_warning_names_lambda_q_alone_with_a_fitted_width(coupling):
+    """A fitted width needs ``lambda_q`` set, with or without a coupling."""
+    (msg,) = _warns(_coupled(v_width=True, coupling=coupling), 1.0, 1.0)
     assert "lambda_q is at its default" in msg
     assert "lambda_v" not in msg
+
+
+@pytest.mark.parametrize(("mixture", "count"), [(False, 1), (True, 0)])
+def test_trainer_init_warns_unless_the_mixture_ignores_lambda_q(mixture, count):
+    """Mixture membership does not use ``lambda_q``, so it is not asked for."""
+    t = jnp.linspace(0.0, 2.0, N)
+    pos = {"x": jnp.cos(t), "y": jnp.sin(t)}
+    vel = {"x": -jnp.sin(t), "y": jnp.cos(t)}
+    ordering = pcf.orderers.OrderingResult(
+        pos, vel, jnp.arange(N), gamma_range=(0.0, 1.0)
+    )
+    trainer = pcf.nn.TrackTrainer(
+        membership=MixtureMembershipConfig() if mixture else None
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        trainer.init(
+            jr.key(0),
+            pos,
+            vel,
+            ordering,
+            plan=pcf.nn.Plan(encoder=1, decoder=1, joint=1),
+            decoder=_coupled(v_width=True),
+        )
+    files = [w.filename for w in caught if "lambda_q is at its" in str(w.message)]
+    assert files == [__file__] * count
 
 
 def test_no_warning_once_lambda_q_is_set_with_a_fitted_width():
@@ -298,9 +328,10 @@ def test_no_warning_once_lambda_q_is_set_with_a_fitted_width():
     assert _warns(_coupled(v_width=True), 100.0, 1.0) == []
 
 
-def test_the_constant_width_warning_points_at_the_fitted_one():
+@pytest.mark.parametrize("mixture", [False, True])
+def test_the_constant_width_warning_points_at_the_fitted_one(mixture):
     """Without a width the old warning stays and mentions the alternative."""
-    (msg,) = _warns(_coupled(v_width=False), 1.0, 1.0)
+    (msg,) = _warns(_coupled(v_width=False), 1.0, 1.0, mixture=mixture)
     assert "VelocityWidthNet" in msg
 
 
@@ -363,7 +394,7 @@ class TestVelocityWidthAccessor:
             TrackNet(out_size=2, key=jr.key(1)),
             v_width=VelocityWidthNet(2, key=jr.key(2)),
         )
-        trainer = pcf.nn.TrackTrainer(batch_size=10)
+        trainer = pcf.nn.TrackTrainer(batch_size=10, lambda_q=100.0)
         plan = pcf.nn.Plan(encoder=1, decoder=1, joint=1)
         state = trainer.init(jr.key(0), pos, vel, ordering, plan=plan, decoder=decoder)
         state, _ = trainer.run(state, trainer.prepare(pos, vel, ordering))

@@ -23,7 +23,7 @@ from phasecurvefit._src.nn.membership import mixture_membership_loss
 from phasecurvefit._src.nn.phase_space_loss import (
     _phase_space_sample_terms,
     _phase_space_train_kw,
-    _warn_default_weights_with_coupling,
+    _warn_default_weights,
 )
 from phasecurvefit._src.nn.physical import PhysicalScales, physical_scales
 from phasecurvefit._src.nn.trainer import eqx_step
@@ -332,14 +332,14 @@ def test_coupling_at_default_weights_warns():
 def test_no_default_weight_warning(coupling, lambda_q, lambda_v):
     """No warning without a coupling, or when either weight is set."""
     model, _, _ = _model(coupling)
-    _warn_default_weights_with_coupling(model.decoder, lambda_q, lambda_v)
+    _warn_default_weights(model.decoder, lambda_q, lambda_v)
 
 
 def test_no_default_weight_warning_for_q_only():
     model = PathAutoencoder.make(
         StandardScalerNormalizer(*_arc()), gamma_range=(0.0, 1.0), key=jr.key(0)
     )
-    _warn_default_weights_with_coupling(model.decoder, 1.0, 1.0)
+    _warn_default_weights(model.decoder, 1.0, 1.0)
 
 
 # ---- the Phase 3 phase-space loss, against hand-computed masked weighted means ----

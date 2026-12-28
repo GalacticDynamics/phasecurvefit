@@ -264,8 +264,10 @@ decoder = pcf.nn.PhaseSpaceTrackNet(
 
 The velocity term becomes the Gaussian negative log likelihood with a width
 $\sigma_v(\gamma)$ for each component. Phase 3 then does not use `lambda_v`, so of its
-two weights only `lambda_q` needs setting. Phase 2 still uses `lambda_v`. After training, `result.velocity_width(gamma)` returns the fitted widths in
-physical units.
+two weights only `lambda_q` needs setting. `TrackTrainer.init` warns if you leave it at 1,
+unless you use `membership=`, where it does not apply. Phase 2 still uses `lambda_v`.
+After training, `result.velocity_width(gamma)` returns the fitted widths in physical
+units.
 
 The learned strength also needs a long phase 3 to show contrast along the track. The
 validation stream has a stretch where the velocity is tilted off the track. There the

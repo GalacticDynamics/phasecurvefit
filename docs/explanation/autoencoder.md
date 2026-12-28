@@ -138,6 +138,8 @@ $\sigma$ of 0.07 gives about 100, which is what the validation tests use. With t
 default weight of 1 the coupling can outweigh the data. A fixed coupling then bends the
 position track to hide a real misalignment, and a learned strength rises everywhere.
 Training warns when a decoder has a coupling and both weights are left at 1.
+With a `VelocityWidthNet`, described next, it warns whenever `lambda_q` is left at 1,
+unless mixture membership is on.
 
 Giving the decoder a `VelocityWidthNet` replaces the constant $\lambda_v$ with a fitted
 velocity dispersion $\sigma_v(\gamma)$, one width per velocity component. The velocity

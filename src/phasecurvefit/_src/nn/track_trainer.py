@@ -209,7 +209,8 @@ class TrackTrainer(eqx.Module):
     lambda_prob
         Weight of the encoder's membership terms (phase 1).
     lambda_q
-        Weight of the spatial reconstruction (phase 3).
+        Weight of the spatial reconstruction (phase 3). Not used with
+        ``membership``.
     lambda_p
         ``(start, stop)`` of the velocity-alignment weight, ramped over phase 3.
     lambda_v
