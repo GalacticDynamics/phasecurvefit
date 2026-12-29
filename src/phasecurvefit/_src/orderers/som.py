@@ -47,7 +47,13 @@ from phasecurvefit._src.checks import (
     check_velocities,
     value_error_if,
 )
-from phasecurvefit._src.custom_types import BSzN, FSz0, ISzN, VectorComponents
+from phasecurvefit._src.custom_types import (
+    ArrayComponents,
+    BSzN,
+    FSz0,
+    ISzN,
+    VectorComponents,
+)
 from phasecurvefit._src.metrics import (
     AbstractDistanceMetric,
     FullPhaseSpaceDistanceMetric,
@@ -232,6 +238,13 @@ class SOMOrderer(AbstractOrderer):
     lattice counts only the visited ones, in the prior stage's order. The
     disagreement warning needs concrete values, so it is skipped under
     ``jit`` and ``vmap``.
+
+    ``weights`` are multiplicities: a tracer of weight ``w`` pulls on the
+    lattice like ``w`` copies of it. A tracer of weight 0 is absent: it does
+    not pull on the lattice or tilt the axis the lattice is seeded along, and
+    it stays ``-1`` in :attr:`OrderingResult.indices`. ``position_errors``
+    and ``velocity_errors`` are validated and carried on the result; the SOM
+    does not use them.
 
     Examples
     --------
@@ -549,7 +562,9 @@ class SOMOrderer(AbstractOrderer):
             # came from the unit-frame ``sub_q``.
             metric_scale = metric_scale / unit
         sub_p = self._check_velocities(sub_p, metric)
-        if prior is None:
+        if prior is None and sub_w is not None:
+            proto_q, proto_p = _seed_present(sub_q, sub_p, sub_w > 0, self.n_prototypes)
+        elif prior is None:
             proto_q, proto_p = _som.init_prototypes(
                 sub_q, sub_p, n_prototypes=self.n_prototypes
             )
@@ -653,6 +668,8 @@ class SOMOrderer(AbstractOrderer):
         # Back to the caller's units.
         lam = lam * state.unit
         backbone_q = {k: v * state.unit for k, v in backbone_q.items()}
+        if sub_w is not None:  # a tracer with weight 0 is absent
+            kept = kept & (sub_w > 0)
         if work is None:
             work = jnp.arange(n_obs)
 
@@ -786,17 +803,13 @@ def _gather(
     indices) are cast, as ``MSTOrderer`` and ``RidgeOrderer`` do.
     """
     dtype = jnp.result_type(*q.values(), *p.values(), float)
-    if work is None:
-        return (
-            {k: v.astype(dtype) for k, v in q.items()},
-            {k: v.astype(dtype) for k, v in p.items()},
-            weights,
-        )
-    return (
-        {k: v[work].astype(dtype) for k, v in q.items()},
-        {k: v[work].astype(dtype) for k, v in p.items()},
-        None if weights is None else weights[work],
-    )
+    q = {k: v.astype(dtype) for k, v in q.items()}
+    p = {k: v.astype(dtype) for k, v in p.items()}
+    if work is not None:
+        q = {k: v[work] for k, v in q.items()}
+        p = {k: v[work] for k, v in p.items()}
+        weights = None if weights is None else weights[work]
+    return q, p, weights
 
 
 @eqx.filter_jit
@@ -851,6 +864,36 @@ def _project_core(
         # flipped; ``backbone_p`` is not read again.
         backbone_q = {k: jnp.where(flip, v[::-1], v) for k, v in backbone_q.items()}
     return dict(backbone_q), lam, kept
+
+
+def _seed_present(
+    q: dict[str, Array], p: dict[str, Array], present: BSzN, n_prototypes: int, /
+) -> tuple[ArrayComponents, ArrayComponents]:
+    """Seed the lattice along the first principal axis of the present tracers.
+
+    :func:`~phasecurvefit.som.init_prototypes` with the zero-weight tracers
+    left out: they do not tilt the axis and fall in no bin. The count is
+    traced, so this works under ``jit``.
+    """
+    # Present rows first: the sign of the SVD's axis depends on the leading rows,
+    # so zeros among them could reverse the lattice.
+    front = jnp.argsort(~present, stable=True)
+    q = {k: v[front] for k, v in q.items()}
+    p = {k: v[front] for k, v in p.items()}
+    present = present[front]
+    keys = sorted(q)
+    x = jnp.stack([q[k] for k in keys], axis=-1)
+    keep = present[:, None]
+    centre = jnp.sum(jnp.where(keep, x, 0.0), 0) / jnp.sum(present)
+    centred = jnp.where(keep, x - centre, 0.0)
+    axis = jnp.linalg.svd(centred, full_matrices=False)[2][0]
+    order = jnp.lexsort((centred @ axis, ~present))  # present first
+    return _som._bin_prototypes(  # noqa: SLF001
+        {k: v[order] for k, v in q.items()},
+        {k: v[order] for k, v in p.items()},
+        jnp.sum(present),
+        n_prototypes,
+    )
 
 
 def _working_set(

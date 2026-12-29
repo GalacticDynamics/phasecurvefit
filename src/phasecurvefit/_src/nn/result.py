@@ -12,6 +12,7 @@ from jaxtyping import Array, PRNGKeyArray
 
 from .abstractautoencoder import AbstractAutoencoder
 from phasecurvefit._src.abstract_result import AbstractResult
+from phasecurvefit._src.checks import fill_absent, fill_rows
 from phasecurvefit._src.custom_types import (
     ArrayComponents,
     BSzN,
@@ -35,8 +36,8 @@ class TrackResult(AbstractResult):
         Original velocity data (dict with 1D arrays).
     indices : ISzN
         Indices of the members (membership probability at or above the
-        threshold), sorted by gamma value, padded with ``-1`` to one entry per
-        tracer so the shape does not depend on the data.
+        threshold, and not of weight 0), sorted by gamma value, padded with
+        ``-1`` to one entry per tracer so the shape does not depend on the data.
     gamma_range : tuple[float, float]
         Valid range for the ordering parameter: calling the result accepts any
         $\gamma$ in it, including every tracer's own.
@@ -51,9 +52,11 @@ class TrackResult(AbstractResult):
         they trace under ``jit``. ``None`` for a result built by hand; training
         sets it.
     gamma : FSzN
-        Ordering parameters for all tracers.
+        Ordering parameters for all tracers. NaN for a tracer of weight 0 whose
+        position or velocity is not finite.
     membership_prob : Array
-        Membership probabilities for all tracers.
+        Membership probabilities for all tracers. NaN for a tracer of weight 0
+        whose position or velocity is not finite.
     model : AbstractAutoencoder
         Trained autoencoder model with decoder for spatial interpolation.
 
@@ -230,9 +233,9 @@ def fill_ordering_gaps(
     Returns
     -------
     result : TrackResult
-        Complete ordering including previously skipped tracers. Its ``indices``
-        hold the members by increasing gamma, padded with ``-1`` to one entry per
-        tracer.
+        Complete ordering including previously skipped tracers, except those
+        of weight 0. Its ``indices`` hold the members by increasing gamma,
+        padded with ``-1`` to one entry per tracer.
 
     Examples
     --------
@@ -277,8 +280,22 @@ def _encode_to_result(
     per tracer, the members by increasing gamma first and ``-1`` after them,
     as for an orderer's result.
     """
-    gamma, prob = model.encode(q, p)
-    member = prob >= prob_threshold
+    if weights is None:
+        gamma, prob = model.encode(q, p)
+        member = prob >= prob_threshold
+        q_ends, gamma_ends = q, gamma
+    else:
+        # A tracer of weight 0 is absent, whatever the encoder says. One that is
+        # not finite is encoded as another row and set to NaN after, so that
+        # NaN reaches neither the ends of the track nor a gradient.
+        weights = jnp.asarray(weights)
+        present = weights > 0
+        finite = [jnp.isfinite(v) for v in jax.tree.leaves((q, p))]
+        known = present | jnp.all(jnp.stack(finite), axis=0)
+        gamma, prob = model.encode(*fill_rows((q, p), known))
+        member = (prob >= prob_threshold) & present
+        q_ends, gamma_ends = fill_absent((q, gamma), weights)
+        gamma, prob = (jnp.where(known, v, jnp.nan) for v in (gamma, prob))
     n_obs = gamma.shape[0]
     # All tracers by increasing gamma, then the members moved to the front
     # (the sort is stable, so they stay in gamma order). Which tracers are
@@ -293,7 +310,9 @@ def _encode_to_result(
         velocities=p,
         indices=indices,
         gamma_range=gamma_range,
-        track_range=_track_range(model, q, gamma, member, weights, ends=track_ends),
+        track_range=_track_range(
+            model, q_ends, gamma_ends, member, weights, ends=track_ends
+        ),
         gamma=gamma,
         membership_prob=prob,
         model=model,

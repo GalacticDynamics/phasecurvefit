@@ -126,7 +126,7 @@ class TestLocalFlowStartFromInit:
             vel,
             pcf.orderers.MSTOrderer(k=10, jump_cap=3.0, on_disconnected="largest"),
         )
-        resolved = _resolve_start_idx(None, prior)
+        resolved = _resolve_start_idx(None, prior, None)
         assert resolved == int(np.asarray(prior.ordering)[0])
 
     @pytest.mark.parametrize(
@@ -154,7 +154,7 @@ class TestLocalFlowStartFromInit:
                 velocities={"x": jnp.zeros(n)},
                 indices=jnp.asarray(indices, dtype=jnp.int32),
             )
-        assert _resolve_start_idx(start_idx, init) == expected
+        assert _resolve_start_idx(start_idx, init, None) == expected
 
 
 def test_order_facade_forwards_prior(arc):

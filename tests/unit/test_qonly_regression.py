@@ -27,6 +27,9 @@ It was re-pinned again for `TrackTrainer`: ``prepare`` pads the data to
 ``jaxknn.bucket(N)`` rows (60 -> 64), which changes the batches and the number
 of random negatives, and ``init`` splits one key into the model's and the
 training's, so the same seed gives other numbers.
+It was re-pinned a third time when the joint loss stopped counting the rows of
+padding, both the size bucket's and the last batch's: only the joint phase's
+losses changed.
 
 If a change on main alters the q-only numerics on purpose (for example a new
 Phase-3 alignment term), this baseline goes stale. Regenerate it from main

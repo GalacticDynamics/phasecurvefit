@@ -969,7 +969,9 @@ def bootstrap(
     A resample repeats some tracers and leaves out others. Repeats are passed as
     repeated rows, so ``weights`` stay free for their own meaning. A resampled
     tracer keeps its weight and its errors, and the positions are not
-    perturbed, since the resample already carries their noise. A bootstrap
+    perturbed, since the resample already carries their noise. Tracers of weight
+    0 are absent, so they are never drawn, and a resample has as many tracers as
+    are present. A bootstrap
     treats each tracer as one independent draw, so it gives an honest
     uncertainty only when the tracers are independent, for example stars, and
     not the pixels of an image.
@@ -1016,6 +1018,7 @@ def bootstrap(
     (2, 5, 2)
 
     """
+    weights = None if weights is None else jnp.asarray(weights)
     if n_samples < 1:
         msg = f"n_samples must be >= 1, got {n_samples}."
         raise ValueError(msg)
@@ -1035,11 +1038,20 @@ def bootstrap(
 
     def member(k: PRNGKeyArray, /) -> FitParams:
         key_draw, key_fit = jr.split(k)
-        idx = jr.randint(key_draw, (n,), 0, n)
+        if weights is None:
+            w, idx = None, jr.randint(key_draw, (n,), 0, n)
+        else:
+            # An absent tracer is not there to be drawn: draw as many tracers as
+            # are present, from those. The absent rows stay absent, where they
+            # are, so a `start_idx` on a present row still has a tracer there.
+            n_present = jnp.sum(weights > 0)
+            present_first = jnp.argsort(weights <= 0, stable=True)
+            idx = present_first[jr.randint(key_draw, (n,), 0, n_present)]
+            w = jnp.where(weights > 0, weights[idx], 0)
         state, _ = pipe.fit(
             key_fit,
             *_take((q, p), idx),
-            weights=None if weights is None else jnp.asarray(weights)[idx],
+            weights=w,
             position_errors=None
             if position_errors is None
             else _take(position_errors, idx),

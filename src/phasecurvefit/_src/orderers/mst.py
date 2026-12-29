@@ -138,17 +138,18 @@ def _directed_knn(
     """KNN among directed tracers, and each tracer's nearest directed one.
 
     Stage (a) of ``_directionless_as_leaves``, in the selected backend with
-    static shapes (so it traces): directionless tracers are moved onto one
-    far row, which is never nearer than any real tracer, so each directed
+    static shapes (so it traces): directionless tracers are moved onto far
+    rows, which are never nearer than any real tracer, so each directed
     tracer's nearest neighbours are exactly its nearest directed ones (any
     far row past them is dropped by the graph stage). Returns ``(nbr_dir (n, k_eff),
     leaf (n,))``.
     """
     directed = _has_direction(V, jnp)
-    # Exact power-of-two scaling (neighbours unchanged) so the far row cannot
+    # Exact power-of-two scaling (neighbours unchanged) so the far rows cannot
     # overflow: float32 coordinates near 1e38 would otherwise put it at inf.
     P = P / pow2_scale(P, None)
-    P_dir = jnp.where(directed[:, None], P, far_rows(P, 1))
+    # One row each: identical rows make the kd-tree search quadratic.
+    P_dir = jnp.where(directed[:, None], P, far_rows(P, P.shape[0]))
     nbr_dir = neighbors.knn(P_dir, k_eff)[0]
     leaf = neighbors.knn(P_dir, 1, queries=P)[0][:, 0]
     return nbr_dir, leaf
@@ -812,12 +813,13 @@ def _graph_and_order(
     *,
     orderer: "MSTOrderer",
     traced: bool,
+    present: Array | None,
 ) -> tuple[Array, Array, Array, Array]:
     """Stage (b) for the host SciPy backend: the NumPy graph.
 
-    Eager only. Checks ``traced`` (P *or* V) rather than relying on
-    ``SciPy.knn``: under grad w.r.t. velocities alone, P is concrete and the
-    kNN would not notice.
+    Eager only, so ``present`` (traced weights) never reaches it. Checks
+    ``traced`` (P *or* V) rather than relying on ``SciPy.knn``: under grad
+    w.r.t. velocities alone, P is concrete and the kNN would not notice.
     """
     if traced:
         raise TypeError(SCIPY_TRACED)
@@ -840,8 +842,12 @@ def _graph_and_order(
     *,
     orderer: "MSTOrderer",
     traced: bool,
+    present: Array | None,
 ) -> tuple[Array, Array, Array, Array]:
     """Stage (b) for a JAX backend: the pure-JAX graph. Traceable.
+
+    ``present`` (from traced weights, so only on the traced branch) masks the
+    zero-weight tracers out of the graph, as the size-bucket padding is.
 
     No host callback: ``_jax_graph``, padded to a size bucket when eager.
     Returns ``(full, blen, in_comp, flip)``: the backbone's tracer indices
@@ -862,7 +868,7 @@ def _graph_and_order(
     scale = pow2_scale(P, None)
     P_g = P / scale
     if traced or _traced(nbr):
-        real = jnp.ones(n, bool)
+        real = jnp.ones(n, bool) if present is None else present
         full, blen, in_comp, flip, n_comp = _jax_graph(
             P_g,
             V,
@@ -1016,6 +1022,16 @@ class MSTOrderer(AbstractOrderer):
         A zero velocity is data (a stationary tracer), not missing. An
         infinite one is neither, so it raises under either policy.
 
+    Notes
+    -----
+    ``weights``: a tracer with weight 0 is left out of the tree, so it cannot
+    join two pieces or split the graph, and it stays unvisited, also in
+    ``project`` on ``params(state)``. The tree is built from geometry alone,
+    so any positive weights give the same ordering as none.
+
+    ``position_errors`` and ``velocity_errors`` are validated and carried on
+    the result; the MST does not use them.
+
     Examples
     --------
     Order a simple 2D stream using the MST backbone:
@@ -1156,16 +1172,19 @@ class MSTOrderer(AbstractOrderer):
 
     def _init(
         self,
-        key: PRNGKeyArray,  # noqa: ARG002
+        key: PRNGKeyArray,
         q: dict[str, Array],
         p: dict[str, Array],
-        prior: AbstractResult | None,  # noqa: ARG002
-        weights: Float[Array, " N"] | None,  # noqa: ARG002
+        prior: AbstractResult | None,
+        weights: Float[Array, " N"] | None,
         /,
     ) -> "MSTState":
         """Build the tree and find its backbone: stages (a) and (b).
 
-        ``weights`` do not change the tree, which is built from geometry alone.
+        A tracer with weight 0 is left out of the tree and stays unvisited; a
+        positive weight changes nothing, since the tree is built from geometry
+        alone. Concrete weights fit the tree on the present tracers only;
+        traced ones mask the absent tracers out of the JAX graph.
 
         (a) The kNN runs in the ``neighbors`` backend (by default SciPy when
         the inputs are concrete, ``BucketKDTree`` when traced). (b) The graph
@@ -1181,11 +1200,24 @@ class MSTOrderer(AbstractOrderer):
         warns in both cases (through ``jax.debug.callback`` when traced).
         Velocity checks (``nan_policy``) behave the same way.
         """
+        present = None if weights is None else weights > 0
+        if present is not None and not _traced(present):
+            keep = np.flatnonzero(np.asarray(present))
+            if keep.size < present.shape[0]:
+                sub = self._init(
+                    key,
+                    {c: v[keep] for c, v in q.items()},
+                    {c: v[keep] for c, v in p.items()},
+                    prior,
+                    None,
+                )
+                return _scatter_state(sub, keep, present.shape[0])
+            present = None
         comps = sorted(q)
         P = _as_float(jnp.stack([q[c] for c in comps], axis=1))
         V = _as_float(jnp.stack([p[c] for c in comps], axis=1))
         n = P.shape[0]
-        traced = _traced(P, V)
+        traced = _traced(P, V, present)
         neighbors = self._resolve_neighbors(traced)
 
         if n < 2:  # nothing to connect: identity ordering and backbone
@@ -1199,6 +1231,9 @@ class MSTOrderer(AbstractOrderer):
             # gather below, from the original P.
             P_s = jax.lax.stop_gradient(P)
             V_s = jax.lax.stop_gradient(V)
+            if present is not None:  # absent: far away, no neighbour slot taken
+                # One row each: identical rows make the kd-tree search quadratic.
+                P_s = jnp.where(present[:, None], P_s, far_rows(P_s, n))
             if used := self._velocity_users:  # a mechanism reads velocities
                 V_s = check_velocities(
                     {"v": V_s},
@@ -1215,7 +1250,15 @@ class MSTOrderer(AbstractOrderer):
                 nbr_dir, leaf = _directed_knn(P_s, V_s, k_eff, neighbors)
             # The graph stage depends on the backend: dispatched.
             full, blen, in_comp, flip = _graph_and_order(
-                neighbors, P_s, V_s, nbr, nbr_dir, leaf, orderer=self, traced=traced
+                neighbors,
+                P_s,
+                V_s,
+                nbr,
+                nbr_dir,
+                leaf,
+                orderer=self,
+                traced=traced,
+                present=present,
             )
         # The oriented backbone. A JAX gather: gradient flows via P.
         cb = P[_orient_backbone(full, blen, flip, jnp)]
@@ -1234,14 +1277,15 @@ class MSTOrderer(AbstractOrderer):
         q: dict[str, Array],
         p: dict[str, Array],
         prior: AbstractResult | None,  # noqa: ARG002
-        weights: Float[Array, " N"] | None,  # noqa: ARG002
+        weights: Float[Array, " N"] | None,
         /,
     ) -> OrderingResult:
         """Order tracers by arc length along the backbone: stage (c).
 
         With the State, the tracers the fit dropped (``edge_clip_sigma``,
-        ``on_disconnected="largest"``) stay unvisited; with
-        ``params(state)``, every tracer is ordered by its nearest vertex.
+        ``on_disconnected="largest"``, weight 0) stay unvisited; with
+        ``params(state)``, every tracer is ordered by its nearest vertex. A
+        tracer with weight 0 stays unvisited either way.
         """
         check_matching_keys(backbone=state.backbone.vertices, positions=q)
         comps = sorted(q)
@@ -1249,6 +1293,8 @@ class MSTOrderer(AbstractOrderer):
         n = P.shape[0]
         check_fitted_size(state.visited, n)
         in_comp = jnp.ones(n, bool) if state.visited is None else state.visited
+        if weights is not None:
+            in_comp = in_comp & (weights > 0)
         cb = state.backbone.stacked().astype(P.dtype)  # oriented
         blen, flip = state.backbone.size, state.flipped
         traced = _traced(P, cb, blen, flip, in_comp)
@@ -1286,6 +1332,25 @@ class MSTOrderer(AbstractOrderer):
             # the ordering itself velocity-aware.
             velocity_aware=self._splits_directionless,
         )
+
+
+def _scatter_state(sub: "MSTState", keep: np.ndarray, n: int, /) -> "MSTState":
+    """Put a fit on the tracers ``keep`` back in the frame of all ``n``.
+
+    The backbone is padded to ``n`` vertices by repeating its last, and the
+    tracers left out are unvisited.
+    """
+    pad = n - keep.size
+    vertices = {
+        c: jnp.concat([v, jnp.repeat(v[-1:], pad)])
+        for c, v in sub.backbone.vertices.items()
+    }
+    assert sub.visited is not None  # noqa: S101  # a fit always sets it
+    return MSTState(
+        backbone=Polyline(vertices=vertices, size=sub.backbone.size),
+        flipped=sub.flipped,
+        visited=jnp.zeros(n, bool).at[keep].set(sub.visited),
+    )
 
 
 class MSTState(eqx.Module):

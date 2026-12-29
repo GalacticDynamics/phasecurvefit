@@ -46,7 +46,7 @@ from jaxtyping import Array, Bool, Float, PRNGKeyArray
 from zeroth import zeroth
 
 from phasecurvefit._src._repr import ReprMixin
-from phasecurvefit._src.checks import check_matching_keys, value_error_if
+from phasecurvefit._src.checks import check_matching_keys, fill_absent, value_error_if
 from phasecurvefit._src.custom_types import (
     ArrayComponents,
     FSz0,
@@ -755,8 +755,10 @@ def fit(
     weights
         Per-datum weight ``omega_n`` in the update above, shape ``(N,)``.
         ``None`` (default) weighs every datum equally. A datum weighted ``0``
-        contributes to no prototype's update without changing any array's
-        shape.
+        contributes to no prototype's update, nor to the bounding box of the
+        default ``background_density``, without changing any array's shape. Its
+        position must still be finite. It still gets a ``kept`` and a
+        ``responsibility`` under the fit.
     outlier_mixture
         A :class:`SOMMixture` to reject outliers, or ``None`` (default) for none.
     mask
@@ -909,16 +911,18 @@ def _prepare(
     # is off.
     use_mix = outlier_mixture is not None
     mix = SOMMixture() if outlier_mixture is None else outlier_mixture
+    # A datum of weight 0 is absent, so it does not stretch the field.
+    field = fill_absent(data_qs, weights)
     rho_bg: float | Array
     if mix.background_density is None:
-        rho_bg = uniform_background_density(data_qs, inflate=mix.background_inflate)
+        rho_bg = uniform_background_density(field, inflate=mix.background_inflate)
     else:
         rho_bg = mix.background_density
     log_bg = jnp.log(jnp.asarray(rho_bg, dtype=dtype))
     # A floor on the width's square, relative to the field so it carries the
     # data's units: all-coincident data would otherwise fit s = 0 and send
     # every log density to -inf.
-    extent = jnp.max(data_qs, axis=0) - jnp.min(data_qs, axis=0)
+    extent = jnp.max(field, axis=0) - jnp.min(field, axis=0)
     s2_floor = 1e-12 * jnp.sum(jnp.where(extent > 0, extent, 1.0) ** 2)
     total_w = jnp.maximum(jnp.sum(omega), jnp.finfo(dtype).tiny)  # type: ignore[no-untyped-call]  # jnp.finfo is untyped
     return _Prepared(

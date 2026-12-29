@@ -141,7 +141,8 @@ From index 0, a random point after shuffling, the walk runs to one end and then
 jumps back to cover the rest. From the MST's end it runs from one end to the other.
 
 An explicit `start_idx` always wins. The default, `start_idx=None`, means "take the
-start from `prior`, or else start at index 0".
+start from `prior`, or else use the first sample with a positive weight (index 0
+without weights)".
 
 ## Keep rejections through a chain
 

@@ -207,7 +207,8 @@ def _turned_back(
 ) -> Array:
     """Whether the next tracer is nearer the walk's start than the current one.
 
-    Strict, so the first step -- from the start itself -- is never "nearer".
+    Not for the first step, from the start itself: there the two distances are
+    the same one computed twice, and may differ in the last bit.
     """
     return jnp.asarray(euclidean_distance(start_x, next_x) < step_length)
 
@@ -432,6 +433,7 @@ def _walk_body(
     turned_back = _turned_back(
         start_x, jtu.map(lambda x: x[best], cand_xs), spatial_ds[best]
     )
+    turned_back = turned_back & (cur_idx != start_idx)
     new_stop = jnp.logical_or(new_stop, opts.stop_at_start & turned_back)
 
     # Conditional update: only add if not terminating. Written as

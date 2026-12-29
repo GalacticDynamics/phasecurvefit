@@ -30,6 +30,7 @@ __all__: tuple[str, ...] = (
     "OrderInfo",
     "chord_along_ordering",
     "order",
+    "order_by_chord",
     "static_scalar",
 )
 
@@ -58,6 +59,8 @@ from phasecurvefit._src.checks import (
     check_position_errors,
     check_velocity_errors,
     check_weights,
+    drop_absent,
+    fill_absent,
 )
 from phasecurvefit._src.custom_types import VectorComponents
 from phasecurvefit._src.orderers.result import OrderingResult
@@ -184,6 +187,24 @@ _NOT_CALLER: tuple[str, ...] = tuple(
 )
 
 
+def order_by_chord(
+    chord: Float[Array, " N"], weights: Float[Array, " N"] | None, /
+) -> tuple[Int[Array, " N"], Float[Array, " N"]]:
+    """Order tracers by ``chord``, leaving zero-weight tracers out.
+
+    Returns ``(indices, chord)``: the tracers in ascending ``chord``, ties in
+    input order, then ``-1`` for each tracer with weight 0, whose chord becomes
+    NaN. A positive weight changes nothing.
+    """
+    if weights is None:
+        return jnp.argsort(chord, stable=True).astype(jnp.int32), chord
+    present = weights > 0
+    order = jnp.lexsort((chord, ~present))  # present first, then by chord
+    n_present = jnp.sum(present)
+    indices = jnp.where(jnp.arange(order.shape[0]) < n_present, order, -1)
+    return indices.astype(jnp.int32), jnp.where(present, chord, jnp.nan)
+
+
 def chord_along_ordering(
     positions: VectorComponents, indices: Int[Array, " n_obs"]
 ) -> Float[Array, " n_obs"]:
@@ -273,6 +294,15 @@ def _strip(
     return strip_units(positions, velocities, metadata)
 
 
+def _present_prior(
+    prior: AbstractResult | None, weights: Float[Array, " N"] | None, /
+) -> AbstractResult | None:
+    """Take the zero-weight tracers out of a prior stage's ordering."""
+    if prior is None or weights is None:
+        return prior
+    return eqx.tree_at(lambda r: r.indices, prior, drop_absent(prior.indices, weights))
+
+
 class AbstractOrderer(ReprMixin, eqx.Module):
     """Base class for ordering algorithms.
 
@@ -284,19 +314,33 @@ class AbstractOrderer(ReprMixin, eqx.Module):
 
     Every public method takes the data ``(positions, velocities)`` and the
     keywords ``weights``, ``position_errors``, ``velocity_errors`` and
-    ``metadata``. ``weights`` are optional per-observation weights, shape
-    ``(n_obs,)``, finite and non-negative; an orderer that can use them
-    (``SOMOrderer``, ``RidgeOrderer``) does, and one that cannot orders as if
-    they were absent. The errors are per-tracer 1-sigma errors (dicts with the
-    positions' or velocities' keys); no orderer uses them, and ``project``
-    validates them and carries them on its result, with the weights, so
+    ``metadata``.
+
+    ``weights`` are optional per-observation multiplicities, shape
+    ``(n_obs,)``: dimensionless, finite and non-negative, with at least one
+    positive. A tracer of weight ``w`` counts like ``w`` identical copies of
+    it, and a tracer of weight 0 is absent: no orderer fits it or visits it,
+    so it is ``-1`` in the result's ``indices``. Its position and velocity may
+    be NaN or inf: the public methods hand the hooks a present tracer's values
+    in its place, and the result carries the caller's. Between positive weights,
+    orderers that fit a density (``SOMOrderer``, ``RidgeOrderer``) use them,
+    and the nearest-neighbour orderers (``LocalFlowOrderer``, ``MSTOrderer``)
+    give the same ordering for any positive weights as for none.
+
+    ``position_errors`` and ``velocity_errors`` are optional 1-sigma
+    measurement errors, per tracer and per component, in the data's units
+    (dicts with the positions' or velocities' keys). They are a separate
+    thing from weights and are never turned into weights. No orderer uses
+    them yet: every call accepts them, and ``project`` validates them and
+    carries them on its result, with the weights, so
     :class:`~phasecurvefit.nn.TrackTrainer` sees them.
 
     ``prior`` is an optional result from a previous ordering stage. An orderer
     that can refine a prior ordering uses it: ``SOMOrderer`` fits the tracers
     it visited, ``LocalFlowOrderer`` takes its start index from it. An orderer
     that restricts itself to the tracers ``prior`` visited must not reintroduce
-    ones it left unvisited.
+    ones it left unvisited. A tracer of weight 0 counts as unvisited by
+    ``prior``, whether or not that stage was given the weights.
     """
 
     # --- the plain-array hooks subclasses implement ---------------------------
@@ -388,6 +432,8 @@ class AbstractOrderer(ReprMixin, eqx.Module):
         """
         q, p, usys = _strip(positions, velocities, metadata)
         weights = None if weights is None else check_weights(weights, _n_obs(q))
+        q, p = fill_absent((q, p), weights)
+        prior = _present_prior(prior, weights)
         key = jr.key(0) if key is None else key
         return self._with_usys(usys)._init(key, q, p, prior, weights)  # noqa: SLF001
 
@@ -410,6 +456,7 @@ class AbstractOrderer(ReprMixin, eqx.Module):
         """
         q, p, usys = _strip(positions, velocities, metadata)
         weights = None if weights is None else check_weights(weights, _n_obs(q))
+        q, p = fill_absent((q, p), weights)
         return self._with_usys(usys)._step(state, q, p, weights)  # noqa: SLF001
 
     def run(
@@ -436,6 +483,7 @@ class AbstractOrderer(ReprMixin, eqx.Module):
             raise ValueError(msg)
         q, p, usys = _strip(positions, velocities, metadata)
         weights = None if weights is None else check_weights(weights, _n_obs(q))
+        q, p = fill_absent((q, p), weights)
         return self._with_usys(usys)._run(state, q, p, num_steps, weights)  # noqa: SLF001
 
     def project(
@@ -464,16 +512,21 @@ class AbstractOrderer(ReprMixin, eqx.Module):
         record it. Pass the
         ``weights`` it was fitted with too: a stage that uses them in its
         membership (the SOM with an ``outlier_mixture``) keeps a different set
-        of tracers without them.
+        of tracers without them, and the ridge and the plain SOM order the
+        tracers of weight 0 again.
         """
         q, p, usys = _strip(positions, velocities, metadata)
         n = _n_obs(q)
         weights = None if weights is None else check_weights(weights, n)
         position_errors = check_position_errors(position_errors, positions)
         velocity_errors = check_velocity_errors(velocity_errors, velocities)
-        result = self._with_usys(usys)._project(state, q, p, prior, weights)  # noqa: SLF001
+        filled = fill_absent((q, p), weights)
+        prior = _present_prior(prior, weights)
+        result = self._with_usys(usys)._project(state, *filled, prior, weights)  # noqa: SLF001
         result = dataclasses.replace(
             result,
+            positions=q,  # as given, not the filled ones
+            velocities=p,
             weights=weights,
             position_errors=position_errors,
             velocity_errors=velocity_errors,
@@ -619,11 +672,15 @@ def order(
         # the type error.
         leaves = jax.tree.leaves(positions)
         n = int(jnp.shape(leaves[0])[0]) if leaves else N_PROTOTYPES
+        if leaves and weights is not None:
+            present = check_weights(weights, n) > 0
+            if not isinstance(present, jax.core.Tracer):  # else `n` is all we know
+                n = int(present.sum())
         if n < N_PROTOTYPES:
             msg = (
                 f"the default orderer (MST | SOM) needs at least {N_PROTOTYPES} "
-                f"tracers for its SOM, got {n}; pass an orderer, e.g. "
-                "`pcf.orderers.MSTOrderer()`."
+                f"tracers of positive weight for its SOM, got {n}; pass an "
+                "orderer, e.g. `pcf.orderers.MSTOrderer()`."
             )
             raise ValueError(msg)
         orderer = default_orderer()

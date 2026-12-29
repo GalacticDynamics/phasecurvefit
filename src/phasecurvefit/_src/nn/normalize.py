@@ -9,7 +9,7 @@ import jax
 import jax.numpy as jnp
 import plum
 import wadler_lindig as wl
-from jaxtyping import Array, Float
+from jaxtyping import Array, Bool, Float
 
 from phasecurvefit._src._repr import ReprMixin, attrs_pdoc
 from phasecurvefit._src.custom_types import ArrayComponents, VectorComponents
@@ -90,6 +90,9 @@ class StandardScalerNormalizer(AbstractNormalizer):
         Mapping of position components to arrays with shape ``(N,)``.
     ps
         Mapping of velocity components to arrays with shape ``(N,)``.
+    where
+        Boolean array of shape ``(N,)``: the tracers to compute the statistics
+        from. ``None`` (the default) uses all of them.
     **kwargs
         Ignored extra arguments for compatibility with other normalizers.
 
@@ -118,23 +121,27 @@ class StandardScalerNormalizer(AbstractNormalizer):
         qs: VectorComponents,
         ps: VectorComponents,
         /,
+        *,
+        where: Bool[Array, " N"] | None = None,
         **_: object,
     ) -> None:
         # Resolves to the plain no-op ``AbstractNormalizer.__init__`` (next in
         # the MRO), not back into this plum dispatch. Kept for static checkers.
         super().__init__(qs, ps)  # type: ignore[safe-super]  # no-op abstract init
 
+        rows = None if where is None else where[:, None]
+
         # Positions
         self.q_comps = list(qs.keys())
         xs = jnp.stack(list(qs.values()), axis=1)
-        self.q_mean = jnp.mean(xs, axis=0)
-        self.q_std = jnp.std(xs, axis=0) + 1e-8  # Prevent division by zero
+        self.q_mean = jnp.mean(xs, axis=0, where=rows)
+        self.q_std = jnp.std(xs, axis=0, where=rows) + 1e-8  # Prevent division by zero
 
         # Velocities
         self.p_comps = list(ps.keys())
         vs = jnp.stack(list(ps.values()), axis=1)
-        self.p_mean = jnp.mean(vs, axis=0)
-        self.p_std = jnp.std(vs, axis=0) + 1e-8  # Prevent division by zero
+        self.p_mean = jnp.mean(vs, axis=0, where=rows)
+        self.p_std = jnp.std(vs, axis=0, where=rows) + 1e-8  # Prevent division by zero
 
     def tree_flatten_with_keys(
         self,
