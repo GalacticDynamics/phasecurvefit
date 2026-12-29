@@ -686,9 +686,11 @@ among 540 drag the backbone off at 20 epochs.</p>
 </section>
 <section id="weights">
 <h3>Weights<a class="headerlink" href="#weights" title="Link to this heading">#</a></h3>
-<p>A weight multiplies a sample’s terms in every sum, the M-steps included, and never
-enters its membership, the rule <a class="reference internal" href="density-fields.html"><span class="std std-doc">Density fields</span></a> derives for the autoencoder. A
-sample of weight 2 trains exactly as two coincident copies of it.</p>
+<p>A weight multiplies a sample’s terms in every sum, the M-steps included. A positive
+weight doesn’t change whether the sample is a member, the rule <a class="reference internal" href="density-fields.html"><span class="std std-doc">Density fields</span></a>
+derives for the autoencoder. <a class="reference internal" href="../reference/api.html#phasecurvefit.orderers.SOMOrderer" title="phasecurvefit.orderers.SOMOrderer"><code class="xref py py-class docutils literal notranslate"><span class="pre">SOMOrderer</span></code></a> never makes a
+sample of weight 0 a member. A sample of weight 2 trains exactly as two coincident
+copies of it.</p>
 </section>
 <section id="limits">
 <h3>Limits<a class="headerlink" href="#limits" title="Link to this heading">#</a></h3>

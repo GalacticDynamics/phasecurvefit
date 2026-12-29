@@ -162,9 +162,11 @@ among 540 drag the backbone off at 20 epochs.
 
 ### Weights
 
-A weight multiplies a sample's terms in every sum, the M-steps included, and never
-enters its membership, the rule [](density-fields.md) derives for the autoencoder. A
-sample of weight 2 trains exactly as two coincident copies of it.
+A weight multiplies a sample's terms in every sum, the M-steps included. A positive
+weight doesn't change whether the sample is a member, the rule [](density-fields.md)
+derives for the autoencoder. {class}`~phasecurvefit.orderers.SOMOrderer` never makes a
+sample of weight 0 a member. A sample of weight 2 trains exactly as two coincident
+copies of it.
 
 ### Limits
 

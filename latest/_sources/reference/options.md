@@ -4,6 +4,30 @@ Every option of the orderers and of autoencoder training, with its default. Pass
 options as keywords. The [](api.md) has the full signatures, and the how-to guides
 ([](../how-to/index.md)) show how to choose values.
 
+## Weights and errors
+
+Every orderer takes the same three optional per-sample inputs, on `order()` and
+on each of `init`, `step`, `run` and `project`.
+
+| Input | Default | Meaning |
+|---|---|---|
+| `weights` | `None` | how many times each sample counts, as if it were that many identical copies: dimensionless, finite and non-negative. A sample with weight 0 is absent, so no orderer fits it and it comes out as `-1` in `indices`; its position and velocity may be NaN |
+| `position_errors` | `None` | 1-sigma measurement error of each position component, per sample, in the positions' units |
+| `velocity_errors` | `None` | the same for the velocities |
+
+What each orderer does with positive weights:
+
+- `SOMOrderer` and `RidgeOrderer` fit the weighted density, so a sample of
+  weight 2 pulls like two.
+- `LocalFlowOrderer` and `MSTOrderer` pick nearest neighbours, and a weight does
+  not change which sample is nearest. Any positive weights give the same
+  ordering as none.
+- `ChainOrderer` passes the weights to every stage.
+
+No orderer uses the errors yet. They are checked against the data and carried on
+the result for {class}`~phasecurvefit.nn.TrackTrainer`. They are never turned
+into weights.
+
 ## `LocalFlowOrderer`
 
 {class}`~phasecurvefit.orderers.LocalFlowOrderer`: the local-flow walk
@@ -13,7 +37,7 @@ options as keywords. The [](api.md) has the full signatures, and the how-to guid
 |---|---|---|
 | `metric_scale` | `1.0` | the metric's scale: a length for the default metric, a time for `FullPhaseSpaceDistanceMetric`, ignored by `SpatialDistanceMetric` ([](../how-to/tune-metric.md)) |
 | `config` | `WalkConfig()` | the distance metric and neighbour-query strategy, see below |
-| `start_idx` | `None` | index of the first sample; `None` takes it from a previous chained stage, or else uses 0 |
+| `start_idx` | `None` | index of the first sample; `None` takes it from a previous chained stage, or else uses the first sample with a positive weight (0 without weights) |
 | `direction` | `"forward"` | `"forward"` follows the velocities, `"backward"` goes against them, `"both"` walks each way from `start_idx` and joins the two |
 | `max_dist` | `inf` | stop when the next step would be longer than this, in position |
 | `terminate_indices` | `None` | a `frozenset` of indices at which the walk stops |

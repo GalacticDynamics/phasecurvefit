@@ -625,14 +625,28 @@ and the autoencoder reads them from there:</p>
 two copies of that sample:</p>
 <ul class="simple">
 <li><p>The self-organizing map fits the weighted density. The MST and the local-flow
-walk order by geometry alone and pass the weights through unchanged.</p></li>
+walk order by geometry alone, so any positive weights give the same order. In both,
+any positive weight counts fully, so if your weights are membership probabilities,
+apply a cutoff first and set the weights below it to 0.</p></li>
 <li><p>The autoencoder weights its ordering targets and its fit to the track, including
 the mixture likelihood when membership is on. A weight doesn’t decide membership:
 a low-weight sample counts less in the track and is still a member.</p></li>
-<li><p>A sample with weight 0 is still ordered, but it doesn’t count in the
-self-organizing map or the track fit.</p></li>
+<li><p>A sample with weight 0 is absent. No orderer visits it, so it comes out as <code class="docutils literal notranslate"><span class="pre">-1</span></code>
+in <code class="docutils literal notranslate"><span class="pre">indices</span></code>, it doesn’t count in the track fit, and it is never a member of the
+fitted track. Its row stays in the arrays, so their shapes don’t change, and its
+position and velocity may be NaN. To place weight-0 samples along a fitted track,
+project them with <code class="docutils literal notranslate"><span class="pre">params(state)</span></code> and no weights.</p></li>
+<li><p>If many samples are exactly the same distance apart, as on a pixel grid, a walk with
+<code class="docutils literal notranslate"><span class="pre">KDTree(k)</span></code> can give a slightly different order with weight 0 than if you delete
+those samples. The <code class="docutils literal notranslate"><span class="pre">k</span></code> it keeps among equal distances depends on which rows are
+there. A larger <code class="docutils literal notranslate"><span class="pre">k</span></code> or the default <code class="docutils literal notranslate"><span class="pre">BruteForce</span></code> strategy avoids this.</p></li>
 </ul>
 <p>Weights must be finite and non-negative, with at least one positive.</p>
+<p>To keep a sample in the ordering but out of the track fit, pass <code class="docutils literal notranslate"><span class="pre">exclude</span></code> to
+<a class="reference internal" href="../reference/api.html#phasecurvefit.TrackPipeline.fit" title="phasecurvefit.TrackPipeline.fit"><code class="xref py py-meth docutils literal notranslate"><span class="pre">TrackPipeline.fit</span></code></a> instead: a boolean array,
+<code class="docutils literal notranslate"><span class="pre">True</span></code> for each sample to leave out. Use it for the progenitor, which has a place along the stream but sits
+off its smooth track. Use weight 0 for a sample that should not be there at all, such
+as a masked pixel or a star you have rejected.</p>
 </section>
 <section id="check-the-shapes">
 <h2>Check the shapes<a class="headerlink" href="#check-the-shapes" title="Link to this heading">#</a></h2>

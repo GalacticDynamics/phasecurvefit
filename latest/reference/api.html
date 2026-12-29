@@ -1798,7 +1798,9 @@ clipping, the membership, the training and the noise in the data.</p>
 <p>A resample repeats some tracers and leaves out others. Repeats are passed as
 repeated rows, so <code class="docutils literal notranslate"><span class="pre">weights</span></code> stay free for their own meaning. A resampled
 tracer keeps its weight and its errors, and the positions are not
-perturbed, since the resample already carries their noise. A bootstrap
+perturbed, since the resample already carries their noise. Tracers of weight
+0 are absent, so they are never drawn, and a resample has as many tracers as
+are present. A bootstrap
 treats each tracer as one independent draw, so it gives an honest
 uncertainty only when the tracers are independent, for example stars, and
 not the pixels of an image.</p>
@@ -1980,8 +1982,8 @@ provides spatial interpolation via the trained decoder network.</p>
 <li><p><strong>positions</strong> (<em>VectorComponents</em>) – Original position data (dict with 1D arrays).</p></li>
 <li><p><strong>velocities</strong> (<em>VectorComponents</em>) – Original velocity data (dict with 1D arrays).</p></li>
 <li><p><strong>indices</strong> (<em>ISzN</em>) – Indices of the members (membership probability at or above the
-threshold), sorted by gamma value, padded with <code class="docutils literal notranslate"><span class="pre">-1</span></code> to one entry per
-tracer so the shape does not depend on the data.</p></li>
+threshold, and not of weight 0), sorted by gamma value, padded with
+<code class="docutils literal notranslate"><span class="pre">-1</span></code> to one entry per tracer so the shape does not depend on the data.</p></li>
 <li><p><strong>gamma_range</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><em>tuple</em></a><em>[</em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>]</em>) – Valid range for the ordering parameter: calling the result accepts any
 $gamma$ in it, including every tracer’s own.</p></li>
 <li><p><strong>track_range</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><em>tuple</em></a><em>[</em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em> | </em><em>Array</em><em>, </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em> | </em><em>Array</em><em>] </em><em>| </em><em>None</em>) – The range of $gamma$ the track covers, for drawing it:
@@ -1993,8 +1995,10 @@ track past the end, while a track that narrows or fades keeps its
 ends. Within <code class="docutils literal notranslate"><span class="pre">gamma_range</span></code>. Scalars of the same dtype as gamma, so
 they trace under <code class="docutils literal notranslate"><span class="pre">jit</span></code>. <code class="docutils literal notranslate"><span class="pre">None</span></code> for a result built by hand; training
 sets it.</p></li>
-<li><p><strong>gamma</strong> (<em>FSzN</em>) – Ordering parameters for all tracers.</p></li>
-<li><p><strong>membership_prob</strong> (<em>Array</em>) – Membership probabilities for all tracers.</p></li>
+<li><p><strong>gamma</strong> (<em>FSzN</em>) – Ordering parameters for all tracers. NaN for a tracer of weight 0 whose
+position or velocity is not finite.</p></li>
+<li><p><strong>membership_prob</strong> (<em>Array</em>) – Membership probabilities for all tracers. NaN for a tracer of weight 0
+whose position or velocity is not finite.</p></li>
 <li><p><strong>model</strong> (<a class="reference internal" href="#phasecurvefit.nn.AbstractAutoencoder" title="phasecurvefit.nn.AbstractAutoencoder"><em>AbstractAutoencoder</em></a>) – Trained autoencoder model with decoder for spatial interpolation.</p></li>
 </ul>
 </dd>
@@ -2371,18 +2375,30 @@ hooks <code class="docutils literal notranslate"><span class="pre">_init</span><
 call them.</p>
 <p>Every public method takes the data <code class="docutils literal notranslate"><span class="pre">(positions,</span> <span class="pre">velocities)</span></code> and the
 keywords <code class="docutils literal notranslate"><span class="pre">weights</span></code>, <code class="docutils literal notranslate"><span class="pre">position_errors</span></code>, <code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code> and
-<code class="docutils literal notranslate"><span class="pre">metadata</span></code>. <code class="docutils literal notranslate"><span class="pre">weights</span></code> are optional per-observation weights, shape
-<code class="docutils literal notranslate"><span class="pre">(n_obs,)</span></code>, finite and non-negative; an orderer that can use them
-(<code class="docutils literal notranslate"><span class="pre">SOMOrderer</span></code>, <code class="docutils literal notranslate"><span class="pre">RidgeOrderer</span></code>) does, and one that cannot orders as if
-they were absent. The errors are per-tracer 1-sigma errors (dicts with the
-positions’ or velocities’ keys); no orderer uses them, and <code class="docutils literal notranslate"><span class="pre">project</span></code>
-validates them and carries them on its result, with the weights, so
+<code class="docutils literal notranslate"><span class="pre">metadata</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">weights</span></code> are optional per-observation multiplicities, shape
+<code class="docutils literal notranslate"><span class="pre">(n_obs,)</span></code>: dimensionless, finite and non-negative, with at least one
+positive. A tracer of weight <code class="docutils literal notranslate"><span class="pre">w</span></code> counts like <code class="docutils literal notranslate"><span class="pre">w</span></code> identical copies of
+it, and a tracer of weight 0 is absent: no orderer fits it or visits it,
+so it is <code class="docutils literal notranslate"><span class="pre">-1</span></code> in the result’s <code class="docutils literal notranslate"><span class="pre">indices</span></code>. Its position and velocity may
+be NaN or inf: the public methods hand the hooks a present tracer’s values
+in its place, and the result carries the caller’s. Between positive weights,
+orderers that fit a density (<code class="docutils literal notranslate"><span class="pre">SOMOrderer</span></code>, <code class="docutils literal notranslate"><span class="pre">RidgeOrderer</span></code>) use them,
+and the nearest-neighbour orderers (<code class="docutils literal notranslate"><span class="pre">LocalFlowOrderer</span></code>, <code class="docutils literal notranslate"><span class="pre">MSTOrderer</span></code>)
+give the same ordering for any positive weights as for none.</p>
+<p><code class="docutils literal notranslate"><span class="pre">position_errors</span></code> and <code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code> are optional 1-sigma
+measurement errors, per tracer and per component, in the data’s units
+(dicts with the positions’ or velocities’ keys). They are a separate
+thing from weights and are never turned into weights. No orderer uses
+them yet: every call accepts them, and <code class="docutils literal notranslate"><span class="pre">project</span></code> validates them and
+carries them on its result, with the weights, so
 <a class="reference internal" href="#phasecurvefit.nn.TrackTrainer" title="phasecurvefit.nn.TrackTrainer"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrackTrainer</span></code></a> sees them.</p>
 <p><code class="docutils literal notranslate"><span class="pre">prior</span></code> is an optional result from a previous ordering stage. An orderer
 that can refine a prior ordering uses it: <code class="docutils literal notranslate"><span class="pre">SOMOrderer</span></code> fits the tracers
 it visited, <code class="docutils literal notranslate"><span class="pre">LocalFlowOrderer</span></code> takes its start index from it. An orderer
 that restricts itself to the tracers <code class="docutils literal notranslate"><span class="pre">prior</span></code> visited must not reintroduce
-ones it left unvisited.</p>
+ones it left unvisited. A tracer of weight 0 counts as unvisited by
+<code class="docutils literal notranslate"><span class="pre">prior</span></code>, whether or not that stage was given the weights.</p>
 <dl class="field-list simple">
 </dl>
 <dl class="py method">
@@ -2493,7 +2509,8 @@ with: the state holds bare numbers in that unit system and does not
 record it. Pass the
 <code class="docutils literal notranslate"><span class="pre">weights</span></code> it was fitted with too: a stage that uses them in its
 membership (the SOM with an <code class="docutils literal notranslate"><span class="pre">outlier_mixture</span></code>) keeps a different set
-of tracers without them.</p>
+of tracers without them, and the ridge and the plain SOM order the
+tracers of weight 0 again.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -2558,7 +2575,8 @@ al. (2022); if you use it in published work, please cite that paper (see
 <li><p><strong>config</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference internal" href="#phasecurvefit.WalkConfig" title="phasecurvefit._src.query_config.WalkConfig"><code class="xref py py-class docutils literal notranslate"><span class="pre">WalkConfig</span></code></a></span>) – Neighbor-query configuration (metric + strategy).</p></li>
 <li><p><strong>start_idx</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">int</span></code></a> | <a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></a></span>) – <p>Index of the starting observation. <code class="docutils literal notranslate"><span class="pre">None</span></code> (the default) takes the
 start from <code class="docutils literal notranslate"><span class="pre">prior</span></code> when the walk is chained after another orderer, and
-falls back to <code class="docutils literal notranslate"><span class="pre">0</span></code> when it is not.</p>
+uses the first tracer with a positive weight (<code class="docutils literal notranslate"><span class="pre">0</span></code> without weights)
+when it is not.</p>
 <p>The walk has to be told where a curve <em>ends</em>, and picking that index by
 hand means knowing the answer in advance. An
 <a class="reference internal" href="#phasecurvefit.orderers.MSTOrderer" title="phasecurvefit.orderers.MSTOrderer"><code class="xref py py-class docutils literal notranslate"><span class="pre">MSTOrderer</span></code></a> finds the two tips itself –
@@ -2603,6 +2621,19 @@ is neither, so it raises under either policy.</p>
 </ul>
 </dd>
 </dl>
+<p class="rubric">Notes</p>
+<p><code class="docutils literal notranslate"><span class="pre">weights</span></code>: the walk never steps onto a tracer with weight 0, so it ends
+as a <code class="docutils literal notranslate"><span class="pre">-1</span></code> slot, and its velocity is not checked. A positive weight does
+not change which tracer is nearest, so any positive weights give the same
+walk as none. With <code class="docutils literal notranslate"><span class="pre">start_idx=None</span></code> and no prior stage the walk starts on
+the first tracer with a positive weight. Starting on a zero-weight tracer
+raises <a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">ValueError</span></code></a>; under <code class="docutils literal notranslate"><span class="pre">jit</span></code> or <code class="docutils literal notranslate"><span class="pre">vmap</span></code> the check runs on
+the device and fails with a JAX runtime error carrying the same message.
+Weights given only to <code class="docutils literal notranslate"><span class="pre">step</span></code> or <code class="docutils literal notranslate"><span class="pre">run</span></code> leave out tracers the walk has not
+reached yet; weight 0 on one it has already visited raises in the same way.
+<code class="docutils literal notranslate"><span class="pre">project</span></code> on <code class="docutils literal notranslate"><span class="pre">params(state)</span></code> leaves zero-weight tracers unvisited too.</p>
+<p><code class="docutils literal notranslate"><span class="pre">position_errors</span></code> and <code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code> are validated and carried on
+the result; the walk does not use them.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="phasecurvefit.orderers.LocalFlowOrderer.metric_scale">
 <span class="sig-name descname"><span class="pre">metric_scale</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">float</span></code></a></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">1.0</span></em><a class="headerlink" href="#phasecurvefit.orderers.LocalFlowOrderer.metric_scale" title="Link to this definition">#</a></dt>
@@ -2712,7 +2743,8 @@ with: the state holds bare numbers in that unit system and does not
 record it. Pass the
 <code class="docutils literal notranslate"><span class="pre">weights</span></code> it was fitted with too: a stage that uses them in its
 membership (the SOM with an <code class="docutils literal notranslate"><span class="pre">outlier_mixture</span></code>) keeps a different set
-of tracers without them.</p>
+of tracers without them, and the ridge and the plain SOM order the
+tracers of weight 0 again.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -2873,6 +2905,13 @@ infinite one is neither, so it raises under either policy.</p>
 </ul>
 </dd>
 </dl>
+<p class="rubric">Notes</p>
+<p><code class="docutils literal notranslate"><span class="pre">weights</span></code>: a tracer with weight 0 is left out of the tree, so it cannot
+join two pieces or split the graph, and it stays unvisited, also in
+<code class="docutils literal notranslate"><span class="pre">project</span></code> on <code class="docutils literal notranslate"><span class="pre">params(state)</span></code>. The tree is built from geometry alone,
+so any positive weights give the same ordering as none.</p>
+<p><code class="docutils literal notranslate"><span class="pre">position_errors</span></code> and <code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code> are validated and carried on
+the result; the MST does not use them.</p>
 <p class="rubric">Examples</p>
 <p>Order a simple 2D stream using the MST backbone:</p>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
@@ -3071,7 +3110,8 @@ with: the state holds bare numbers in that unit system and does not
 record it. Pass the
 <code class="docutils literal notranslate"><span class="pre">weights</span></code> it was fitted with too: a stage that uses them in its
 membership (the SOM with an <code class="docutils literal notranslate"><span class="pre">outlier_mixture</span></code>) keeps a different set
-of tracers without them.</p>
+of tracers without them, and the ridge and the plain SOM order the
+tracers of weight 0 again.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -3250,6 +3290,12 @@ left unvisited: they get zero weight in the fit and stay <code class="docutils l
 lattice counts only the visited ones, in the prior stage’s order. The
 disagreement warning needs concrete values, so it is skipped under
 <code class="docutils literal notranslate"><span class="pre">jit</span></code> and <code class="docutils literal notranslate"><span class="pre">vmap</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">weights</span></code> are multiplicities: a tracer of weight <code class="docutils literal notranslate"><span class="pre">w</span></code> pulls on the
+lattice like <code class="docutils literal notranslate"><span class="pre">w</span></code> copies of it. A tracer of weight 0 is absent: it does
+not pull on the lattice or tilt the axis the lattice is seeded along, and
+it stays <code class="docutils literal notranslate"><span class="pre">-1</span></code> in <a class="reference internal" href="#phasecurvefit.orderers.OrderingResult.indices" title="phasecurvefit.orderers.OrderingResult.indices"><code class="xref py py-attr docutils literal notranslate"><span class="pre">OrderingResult.indices</span></code></a>. <code class="docutils literal notranslate"><span class="pre">position_errors</span></code>
+and <code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code> are validated and carried on the result; the SOM
+does not use them.</p>
 <p class="rubric">Examples</p>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">phasecurvefit</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pcf</span>
@@ -3402,7 +3448,8 @@ with: the state holds bare numbers in that unit system and does not
 record it. Pass the
 <code class="docutils literal notranslate"><span class="pre">weights</span></code> it was fitted with too: a stage that uses them in its
 membership (the SOM with an <code class="docutils literal notranslate"><span class="pre">outlier_mixture</span></code>) keeps a different set
-of tracers without them.</p>
+of tracers without them, and the ridge and the plain SOM order the
+tracers of weight 0 again.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -3515,6 +3562,14 @@ inputs are padded to a size bucket (as
 <a class="reference internal" href="#phasecurvefit.neighbors.BucketKDTree" title="phasecurvefit.neighbors.BucketKDTree"><code class="xref py py-class docutils literal notranslate"><span class="pre">BucketKDTree</span></code></a> does), so eager calls with
 a different number of samples in the same bucket reuse the compiled ridge
 code. Under an outer <code class="docutils literal notranslate"><span class="pre">jit</span></code> each number of samples is its own trace.</p>
+<p><code class="docutils literal notranslate"><span class="pre">weights</span></code> are multiplicities: the density counts a sample of weight
+<code class="docutils literal notranslate"><span class="pre">w</span></code> like <code class="docutils literal notranslate"><span class="pre">w</span></code> copies of it. A sample of weight 0 is left out of the fit
+and stays unvisited, with a NaN chord. That equals deleting the sample,
+except where a random subsample is drawn: past 10 000 samples, or past 2000
+with an estimated <code class="docutils literal notranslate"><span class="pre">bandwidth</span></code>, deleting samples changes the draw, so the
+backbone can differ slightly. <code class="docutils literal notranslate"><span class="pre">position_errors</span></code> and
+<code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code> are validated and carried on the result; the ridge
+does not use them.</p>
 <p class="rubric">Examples</p>
 <p>An image of a blurred arc: each pixel is a sample weighted by its density.</p>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
@@ -3633,7 +3688,8 @@ with: the state holds bare numbers in that unit system and does not
 record it. Pass the
 <code class="docutils literal notranslate"><span class="pre">weights</span></code> it was fitted with too: a stage that uses them in its
 membership (the SOM with an <code class="docutils literal notranslate"><span class="pre">outlier_mixture</span></code>) keeps a different set
-of tracers without them.</p>
+of tracers without them, and the ridge and the plain SOM order the
+tracers of weight 0 again.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -3720,6 +3776,9 @@ the state holds bare numbers in that unit system and does not record it.</p>
 <code class="docutils literal notranslate"><span class="pre">init</span></code> or <code class="docutils literal notranslate"><span class="pre">order</span></code>. A <code class="docutils literal notranslate"><span class="pre">RidgeOrderer</span></code> that subsamples (above 2000
 samples for its bandwidth, 10 000 for its backbone) therefore draws a
 different subsample as a stage than it does standalone.</p>
+<p>Every stage gets the same <code class="docutils literal notranslate"><span class="pre">weights</span></code>, so a tracer of weight 0 is absent
+from all of them. <code class="docutils literal notranslate"><span class="pre">position_errors</span></code> and <code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code> are
+validated and carried on the result; no stage uses them.</p>
 <p class="rubric">Examples</p>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">phasecurvefit</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pcf</span>
@@ -3816,7 +3875,8 @@ with: the state holds bare numbers in that unit system and does not
 record it. Pass the
 <code class="docutils literal notranslate"><span class="pre">weights</span></code> it was fitted with too: a stage that uses them in its
 membership (the SOM with an <code class="docutils literal notranslate"><span class="pre">outlier_mixture</span></code>) keeps a different set
-of tracers without them.</p>
+of tracers without them, and the ridge and the plain SOM order the
+tracers of weight 0 again.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -4940,6 +5000,9 @@ SOM – are only meaningful under a symmetric metric.</p>
 which answers for an arbitrary position; the default <cite>query_at</cite> looks up
 the data point at <code class="docutils literal notranslate"><span class="pre">idx</span></code> and delegates to it. Override <cite>query_at</cite> only to
 use precomputed per-point state, as <cite>KDTree</cite> does.</p>
+<p>A tracer of weight 0 is absent. The walk never steps onto one, and it gives
+the strategy a position for it far from all the others, so that it takes no
+place among the nearest neighbors.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="phasecurvefit.strats.AbstractQueryStrategy.init">
 <em class="property"><span class="k"><span class="pre">abstractmethod</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">init</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">positions</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" title="(in Python v3.15)"><span class="pre">Mapping</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Real</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Real</span><span class="p"><span class="pre">[</span></span><span class="pre">ndarray</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Real</span><span class="p"><span class="pre">[</span></span><span class="pre">TypedNdArray</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">metadata</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#object" title="(in Python v3.15)"><span class="pre">object</span></a></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.strats.AbstractQueryStrategy.init" title="Link to this definition">#</a></dt>
@@ -6247,10 +6310,12 @@ state: <cite>run</cite> and <cite>step</cite> take no key. Use a key of the defa
 implementation (<code class="docutils literal notranslate"><span class="pre">jax.random.key(seed)</span></code>).</p></li>
 <li><p><strong>q</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapping</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a>, <code class="xref py py-data docutils literal notranslate"><span class="pre">Union</span></code>[<code class="xref py py-class docutils literal notranslate"><span class="pre">Real[Array,</span> <span class="pre">'N']</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">Real[ndarray,</span> <span class="pre">'N']</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">Real[TypedNdArray,</span> <span class="pre">'N']</span></code>]]</span>) – Positions and velocities, dicts with matching keys (Quantity dicts
 work too). They fit the normalizer and, with <code class="docutils literal notranslate"><span class="pre">membership</span></code>, the
-background density.</p></li>
+background density, except the tracers of weight 0 in
+<code class="docutils literal notranslate"><span class="pre">ordering.weights</span></code>.</p></li>
 <li><p><strong>p</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapping</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a>, <code class="xref py py-data docutils literal notranslate"><span class="pre">Union</span></code>[<code class="xref py py-class docutils literal notranslate"><span class="pre">Real[Array,</span> <span class="pre">'N']</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">Real[ndarray,</span> <span class="pre">'N']</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">Real[TypedNdArray,</span> <span class="pre">'N']</span></code>]]</span>) – Positions and velocities, dicts with matching keys (Quantity dicts
 work too). They fit the normalizer and, with <code class="docutils literal notranslate"><span class="pre">membership</span></code>, the
-background density.</p></li>
+background density, except the tracers of weight 0 in
+<code class="docutils literal notranslate"><span class="pre">ordering.weights</span></code>.</p></li>
 <li><p><strong>ordering</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference internal" href="#phasecurvefit.orderers.OrderingResult" title="phasecurvefit._src.orderers.result.OrderingResult"><code class="xref py py-class docutils literal notranslate"><span class="pre">OrderingResult</span></code></a></span>) – The ordering to train on, from <cite>phasecurvefit.order</cite>. Its
 <code class="docutils literal notranslate"><span class="pre">gamma_range</span></code> sets the encoder’s.</p></li>
 <li><p><strong>plan</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference internal" href="#phasecurvefit.Plan" title="phasecurvefit._src.nn.plan.Plan"><code class="xref py py-class docutils literal notranslate"><span class="pre">Plan</span></code></a></span>) – Epochs per phase; it sets the length of every schedule.</p></li>
@@ -6289,7 +6354,12 @@ to every <cite>run</cite> or <cite>step</cite> of a training.</p>
 <li><p><strong>weights</strong> (<span class="sphinx_autodoc_typehints-type"><code class="xref py py-class docutils literal notranslate"><span class="pre">Float[Array,</span> <span class="pre">'N']</span></code> | <a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></a></span>) – Per-tracer weights, e.g. the density at each pixel of a density
 field. All three phases use them, and a tracer of weight 2 counts
 like two coincident tracers of weight 1. <code class="docutils literal notranslate"><span class="pre">None</span></code> (the default)
-takes <code class="docutils literal notranslate"><span class="pre">ordering.weights</span></code>.</p></li>
+takes <code class="docutils literal notranslate"><span class="pre">ordering.weights</span></code>. Weights given only here do not change
+the ordering’s <code class="docutils literal notranslate"><span class="pre">chord</span></code>, so a walk’s chord still includes its
+steps to tracers of weight 0. Nor do they change the normalizer and
+the background densities of the mixture membership, which <cite>init</cite>
+takes from the tracers that have a positive weight in the ordering.
+Give the weights to <cite>order</cite> to leave the others out of all of these.</p></li>
 <li><p><strong>position_errors</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapping</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a>, <code class="xref py py-data docutils literal notranslate"><span class="pre">Union</span></code>[<code class="xref py py-class docutils literal notranslate"><span class="pre">Real[Array,</span> <span class="pre">'N']</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">Real[ndarray,</span> <span class="pre">'N']</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">Real[TypedNdArray,</span> <span class="pre">'N']</span></code>]] | <a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></a></span>) – 1-sigma measurement errors per axis, dicts with the positions’ and
 the velocities’ keys, in their units. Only the joint phase uses
 them. With <code class="docutils literal notranslate"><span class="pre">membership</span></code> the position errors join the foreground
@@ -6465,7 +6535,8 @@ stretched to match. It traces under <code class="docutils literal notranslate"><
 <span class="sig-name descname"><span class="pre">result</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">state</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#phasecurvefit.nn.TrainState" title="phasecurvefit._src.nn.train_state.TrainState"><span class="pre">TrainState</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference internal" href="#phasecurvefit.nn.TrainParams" title="phasecurvefit._src.nn.track_trainer.TrainParams"><span class="pre">TrainParams</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">q</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" title="(in Python v3.15)"><span class="pre">Mapping</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Real</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Real</span><span class="p"><span class="pre">[</span></span><span class="pre">ndarray</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Real</span><span class="p"><span class="pre">[</span></span><span class="pre">TypedNdArray</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">p</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" title="(in Python v3.15)"><span class="pre">Mapping</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Real</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Real</span><span class="p"><span class="pre">[</span></span><span class="pre">ndarray</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Real</span><span class="p"><span class="pre">[</span></span><span class="pre">TypedNdArray</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ordering</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#phasecurvefit.orderers.OrderingResult" title="phasecurvefit._src.orderers.result.OrderingResult"><span class="pre">OrderingResult</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">weights</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Float</span><span class="p"><span class="pre">[</span></span><span class="pre">Array</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'N'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">track_ends</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Literal" title="(in Python v3.15)"><span class="pre">Literal</span></a><span class="p"><span class="pre">[</span></span><span class="s"><span class="pre">'half_max'</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'mask'</span></span><span class="p"><span class="pre">]</span></span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'half_max'</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.TrackTrainer.result" title="Link to this definition">#</a></dt>
 <dd><p>Return the trained fit to <code class="docutils literal notranslate"><span class="pre">q</span></code> and <code class="docutils literal notranslate"><span class="pre">p</span></code> as a <cite>TrackResult</cite>.</p>
 <p>Its <code class="docutils literal notranslate"><span class="pre">indices</span></code> hold the members by increasing gamma, padded with <code class="docutils literal notranslate"><span class="pre">-1</span></code>
-to one entry per tracer. It traces under <code class="docutils literal notranslate"><span class="pre">jit</span></code>.</p>
+to one entry per tracer. A tracer of weight 0 is never a member. It
+traces under <code class="docutils literal notranslate"><span class="pre">jit</span></code>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -6474,7 +6545,8 @@ to one entry per tracer. It traces under <code class="docutils literal notransla
 <li><p><strong>p</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapping</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a>, <code class="xref py py-data docutils literal notranslate"><span class="pre">Union</span></code>[<code class="xref py py-class docutils literal notranslate"><span class="pre">Real[Array,</span> <span class="pre">'N']</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">Real[ndarray,</span> <span class="pre">'N']</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">Real[TypedNdArray,</span> <span class="pre">'N']</span></code>]]</span>) – The tracers to encode, usually the training data.</p></li>
 <li><p><strong>ordering</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference internal" href="#phasecurvefit.orderers.OrderingResult" title="phasecurvefit._src.orderers.result.OrderingResult"><code class="xref py py-class docutils literal notranslate"><span class="pre">OrderingResult</span></code></a> | <a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></a></span>) – The ordering trained on, which supplies the weights when <code class="docutils literal notranslate"><span class="pre">weights</span></code>
 is <code class="docutils literal notranslate"><span class="pre">None</span></code>; or <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></li>
-<li><p><strong>weights</strong> (<span class="sphinx_autodoc_typehints-type"><code class="xref py py-class docutils literal notranslate"><span class="pre">Float[Array,</span> <span class="pre">'N']</span></code> | <a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></a></span>) – Per-tracer weights for finding the ends of the track.</p></li>
+<li><p><strong>weights</strong> (<span class="sphinx_autodoc_typehints-type"><code class="xref py py-class docutils literal notranslate"><span class="pre">Float[Array,</span> <span class="pre">'N']</span></code> | <a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></a></span>) – Per-tracer weights for finding the ends of the track, and for
+leaving out the tracers of weight 0.</p></li>
 <li><p><strong>track_ends</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Literal" title="(in Python v3.15)"><code class="xref py py-data docutils literal notranslate"><span class="pre">Literal</span></code></a>[<code class="docutils literal notranslate"><span class="pre">'half_max'</span></code>, <code class="docutils literal notranslate"><span class="pre">'mask'</span></code>]</span>) – How <code class="docutils literal notranslate"><span class="pre">track_range</span></code> finds the ends of the curve. <code class="docutils literal notranslate"><span class="pre">&quot;half_max&quot;</span></code>
 (the default) cuts where the weighted number of samples per unit
 length falls to half its value just inside, the true end of a curve
@@ -8269,8 +8341,9 @@ returns NaN (so plots show gaps and downstream code can detect
 them); <code class="docutils literal notranslate"><span class="pre">&quot;nearest&quot;</span></code> returns the mean position of the member(s)
 closest in $gamma$.</p></li>
 <li><p><strong>weights</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>N</em><em>,</em><em>)</em><em>, </em><em>optional</em>) – Per-sample weights, e.g. the density at each pixel of a density
-field. The running mean becomes a weighted mean. <code class="docutils literal notranslate"><span class="pre">None</span></code> (default)
-weighs every member equally.</p></li>
+field. The running mean becomes a weighted mean, and a sample of
+weight 0 is never a member, so its position and velocity may be
+NaN. <code class="docutils literal notranslate"><span class="pre">None</span></code> (default) weighs every member equally.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -8381,8 +8454,8 @@ provides spatial interpolation via the trained decoder network.</p>
 <li><p><strong>positions</strong> (<em>VectorComponents</em>) – Original position data (dict with 1D arrays).</p></li>
 <li><p><strong>velocities</strong> (<em>VectorComponents</em>) – Original velocity data (dict with 1D arrays).</p></li>
 <li><p><strong>indices</strong> (<em>ISzN</em>) – Indices of the members (membership probability at or above the
-threshold), sorted by gamma value, padded with <code class="docutils literal notranslate"><span class="pre">-1</span></code> to one entry per
-tracer so the shape does not depend on the data.</p></li>
+threshold, and not of weight 0), sorted by gamma value, padded with
+<code class="docutils literal notranslate"><span class="pre">-1</span></code> to one entry per tracer so the shape does not depend on the data.</p></li>
 <li><p><strong>gamma_range</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><em>tuple</em></a><em>[</em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>]</em>) – Valid range for the ordering parameter: calling the result accepts any
 $gamma$ in it, including every tracer’s own.</p></li>
 <li><p><strong>track_range</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><em>tuple</em></a><em>[</em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em> | </em><em>Array</em><em>, </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em> | </em><em>Array</em><em>] </em><em>| </em><em>None</em>) – The range of $gamma$ the track covers, for drawing it:
@@ -8394,8 +8467,10 @@ track past the end, while a track that narrows or fades keeps its
 ends. Within <code class="docutils literal notranslate"><span class="pre">gamma_range</span></code>. Scalars of the same dtype as gamma, so
 they trace under <code class="docutils literal notranslate"><span class="pre">jit</span></code>. <code class="docutils literal notranslate"><span class="pre">None</span></code> for a result built by hand; training
 sets it.</p></li>
-<li><p><strong>gamma</strong> (<em>FSzN</em>) – Ordering parameters for all tracers.</p></li>
-<li><p><strong>membership_prob</strong> (<em>Array</em>) – Membership probabilities for all tracers.</p></li>
+<li><p><strong>gamma</strong> (<em>FSzN</em>) – Ordering parameters for all tracers. NaN for a tracer of weight 0 whose
+position or velocity is not finite.</p></li>
+<li><p><strong>membership_prob</strong> (<em>Array</em>) – Membership probabilities for all tracers. NaN for a tracer of weight 0
+whose position or velocity is not finite.</p></li>
 <li><p><strong>model</strong> (<a class="reference internal" href="#phasecurvefit.nn.AbstractAutoencoder" title="phasecurvefit.nn.AbstractAutoencoder"><em>AbstractAutoencoder</em></a>) – Trained autoencoder model with decoder for spatial interpolation.</p></li>
 </ul>
 </dd>
@@ -8722,7 +8797,7 @@ still works; it only fails when errors are actually given.</p>
 
 <dl class="py class">
 <dt class="sig sig-object py" id="phasecurvefit.nn.StandardScalerNormalizer">
-<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">phasecurvefit.nn.</span></span><span class="sig-name descname"><span class="pre">StandardScalerNormalizer</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">qs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ps</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">_</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.StandardScalerNormalizer" title="Link to this definition">#</a></dt>
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">phasecurvefit.nn.</span></span><span class="sig-name descname"><span class="pre">StandardScalerNormalizer</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">qs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ps</span></span></em>, <em class="sig-param"><span class="positional-only-separator o"><abbr title="Positional-only parameter separator (PEP 570)"><span class="pre">/</span></abbr></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">where</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">_</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#phasecurvefit.nn.StandardScalerNormalizer" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#phasecurvefit.nn.AbstractNormalizer" title="phasecurvefit._src.nn.normalize.AbstractNormalizer"><code class="xref py py-class docutils literal notranslate"><span class="pre">AbstractNormalizer</span></code></a></p>
 <p>Standardize phase-space data to zero mean and unit variance.</p>
 <p>This normalizer computes per-component statistics from the provided
@@ -8733,6 +8808,8 @@ position and velocity dictionaries, then uses them to scale data during
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>qs</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapping</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a>, <code class="xref py py-data docutils literal notranslate"><span class="pre">Union</span></code>[<code class="xref py py-class docutils literal notranslate"><span class="pre">Real[Array,</span> <span class="pre">'N']</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">Real[ndarray,</span> <span class="pre">'N']</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">Real[TypedNdArray,</span> <span class="pre">'N']</span></code>]]</span>) – Mapping of position components to arrays with shape <code class="docutils literal notranslate"><span class="pre">(N,)</span></code>.</p></li>
 <li><p><strong>ps</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapping</span></code></a>[<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a>, <code class="xref py py-data docutils literal notranslate"><span class="pre">Union</span></code>[<code class="xref py py-class docutils literal notranslate"><span class="pre">Real[Array,</span> <span class="pre">'N']</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">Real[ndarray,</span> <span class="pre">'N']</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">Real[TypedNdArray,</span> <span class="pre">'N']</span></code>]]</span>) – Mapping of velocity components to arrays with shape <code class="docutils literal notranslate"><span class="pre">(N,)</span></code>.</p></li>
+<li><p><strong>where</strong> (<span class="sphinx_autodoc_typehints-type"><code class="xref py py-class docutils literal notranslate"><span class="pre">Bool[Array,</span> <span class="pre">'N']</span></code> | <a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></a></span>) – Boolean array of shape <code class="docutils literal notranslate"><span class="pre">(N,)</span></code>: the tracers to compute the statistics
+from. <code class="docutils literal notranslate"><span class="pre">None</span></code> (the default) uses all of them.</p></li>
 <li><p><strong>**kwargs</strong> – Ignored extra arguments for compatibility with other normalizers.</p></li>
 <li><p><strong>_</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#object" title="(in Python v3.15)"><em>object</em></a>)</p></li>
 </ul>
@@ -8761,6 +8838,7 @@ position and velocity dictionaries, then uses them to scale data during
 <li><p><strong>_</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#object" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></a></span>)</p></li>
 <li><p><strong>qs</strong> (<a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" title="(in Python v3.15)"><em>Mapping</em></a><em>[</em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><em>Real</em><em>[</em><em>Array</em><em>, </em><em>'N'</em><em>] </em><em>| </em><em>Real</em><em>[</em><em>ndarray</em><em>, </em><em>'N'</em><em>] </em><em>| </em><em>Real</em><em>[</em><em>TypedNdArray</em><em>, </em><em>'N'</em><em>]</em><em>]</em>)</p></li>
 <li><p><strong>ps</strong> (<a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" title="(in Python v3.15)"><em>Mapping</em></a><em>[</em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><em>Real</em><em>[</em><em>Array</em><em>, </em><em>'N'</em><em>] </em><em>| </em><em>Real</em><em>[</em><em>ndarray</em><em>, </em><em>'N'</em><em>] </em><em>| </em><em>Real</em><em>[</em><em>TypedNdArray</em><em>, </em><em>'N'</em><em>]</em><em>]</em>)</p></li>
+<li><p><strong>where</strong> (<em>Bool</em><em>[</em><em>Array</em><em>, </em><em>'N'</em><em>] </em><em>| </em><em>None</em>)</p></li>
 </ul>
 </dd>
 </dl>
@@ -8923,9 +9001,9 @@ skipped by phase-flow walk) and returns a complete ordering.</p>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><strong>result</strong> – Complete ordering including previously skipped tracers. Its <code class="docutils literal notranslate"><span class="pre">indices</span></code>
-hold the members by increasing gamma, padded with <code class="docutils literal notranslate"><span class="pre">-1</span></code> to one entry per
-tracer.</p>
+<dd class="field-even"><p><strong>result</strong> – Complete ordering including previously skipped tracers, except those
+of weight 0. Its <code class="docutils literal notranslate"><span class="pre">indices</span></code> hold the members by increasing gamma,
+padded with <code class="docutils literal notranslate"><span class="pre">-1</span></code> to one entry per tracer.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><a class="reference internal" href="#phasecurvefit.TrackResult" title="phasecurvefit.TrackResult"><em>TrackResult</em></a></p>
@@ -9369,8 +9447,9 @@ as the last epoch of training.</p>
 <li><p><strong>ws</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>N</em><em>, </em><em>2D</em><em>)</em>) – Phase-space coordinates, in the same normalised frame used for training.</p></li>
 <li><p><strong>background_density</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em> | </em><em>None</em>) – $rho_{mathrm{bg}}$. If None, recomputed from the extent of <code class="docutils literal notranslate"><span class="pre">ws</span></code>.
 <strong>Pass the same value used at training time</strong> if you are scoring a
-different field from the one you trained on – otherwise the posterior is
-calibrated against the wrong background.</p></li>
+different field from the one you trained on, or trained on an ordering
+with tracers of weight 0 (training leaves those out of the extent) –
+otherwise the posterior is calibrated against the wrong background.</p></li>
 <li><p><strong>position_errors</strong> (<em>Array</em><em>, </em><em>shape</em><em> (</em><em>N</em><em>, </em><em>D</em><em>) </em><em>| </em><em>None</em>) – Position errors in the same normalised frame, as given to training
 (<cite>StandardScalerNormalizer.transform_position_errors</cite> makes them). Each
 axis then has variance $sigma^2(gamma_n) + sigma_{mathrm{obs},n,d}^2$.
@@ -9386,7 +9465,8 @@ with <code class="docutils literal notranslate"><span class="pre">velocity</span
 <li><p><strong>velocity_background_density</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em> | </em><em>Array</em><em>, </em><em>shape</em><em> (</em><em>D</em><em>,</em><em>) </em><em>| </em><em>None</em>) – The flat velocity background density: its value on each axis, or their
 product, which is split evenly over the axes. If None, recomputed from
 the extent of the velocities in <code class="docutils literal notranslate"><span class="pre">ws</span></code>; pass the training value for a
-different field. Only used with <code class="docutils literal notranslate"><span class="pre">velocity</span></code>.</p></li>
+different field, or if the ordering had tracers of weight 0. Only used
+with <code class="docutils literal notranslate"><span class="pre">velocity</span></code>.</p></li>
 <li><p><strong>lambda_v</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – The constant velocity weight of a decoder without a <code class="docutils literal notranslate"><span class="pre">v_width</span></code>, as in
 training. Only used with <code class="docutils literal notranslate"><span class="pre">velocity</span></code>.</p></li>
 <li><p><strong>key</strong> (<em>PRNGKeyArray</em><em> | </em><em>None</em>) – Optional key for the (deterministic) networks.</p></li>
@@ -10045,8 +10125,10 @@ the anneal is never inverted on a very small lattice.</p></li>
 <li><p><strong>sigma_end</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">float</span></code></a></span>) – Final neighbourhood width in lattice units.</p></li>
 <li><p><strong>weights</strong> (<span class="sphinx_autodoc_typehints-type"><code class="xref py py-class docutils literal notranslate"><span class="pre">Float[Array,</span> <span class="pre">'N']</span></code> | <a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></a></span>) – Per-datum weight <code class="docutils literal notranslate"><span class="pre">omega_n</span></code> in the update above, shape <code class="docutils literal notranslate"><span class="pre">(N,)</span></code>.
 <code class="docutils literal notranslate"><span class="pre">None</span></code> (default) weighs every datum equally. A datum weighted <code class="docutils literal notranslate"><span class="pre">0</span></code>
-contributes to no prototype’s update without changing any array’s
-shape.</p></li>
+contributes to no prototype’s update, nor to the bounding box of the
+default <code class="docutils literal notranslate"><span class="pre">background_density</span></code>, without changing any array’s shape. Its
+position must still be finite. It still gets a <code class="docutils literal notranslate"><span class="pre">kept</span></code> and a
+<code class="docutils literal notranslate"><span class="pre">responsibility</span></code> under the fit.</p></li>
 <li><p><strong>outlier_mixture</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference internal" href="#phasecurvefit.som.SOMMixture" title="phasecurvefit._src.som.SOMMixture"><code class="xref py py-class docutils literal notranslate"><span class="pre">SOMMixture</span></code></a> | <a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></a></span>) – A <a class="reference internal" href="#phasecurvefit.som.SOMMixture" title="phasecurvefit.som.SOMMixture"><code class="xref py py-class docutils literal notranslate"><span class="pre">SOMMixture</span></code></a> to reject outliers, or <code class="docutils literal notranslate"><span class="pre">None</span></code> (default) for none.</p></li>
 <li><p><strong>mask</strong> (<span class="sphinx_autodoc_typehints-type"><code class="xref py py-class docutils literal notranslate"><span class="pre">Bool[Array,</span> <span class="pre">'N']</span></code> | <a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></a></span>) – Which data take part, shape <code class="docutils literal notranslate"><span class="pre">(N,)</span></code>. <code class="docutils literal notranslate"><span class="pre">None</span></code> (default) means all of
 them. A <code class="docutils literal notranslate"><span class="pre">False</span></code> datum is treated as absent: its weight is <code class="docutils literal notranslate"><span class="pre">0</span></code> in

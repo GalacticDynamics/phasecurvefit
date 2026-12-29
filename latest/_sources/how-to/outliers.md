@@ -76,6 +76,11 @@ coordinates before seeing how far the sample landed from the track.
 `posterior_membership` folds in that distance. Hogg, Bovy & Lang (2010) recommend
 keeping the posterior as a weight rather than thresholding it.
 
+If you gave `order` some samples of weight 0, pass the training's background density too, as
+`background_density=jnp.exp(trainer.params(state).log_bg_density)`. The default takes
+it from every row of `ws`, and the training left those samples out. Weights given only
+to `TrackTrainer.prepare` don't change this density.
+
 ## Keep the two schedules
 
 Both settings below close off a way the fit can fail. Keep them on.
@@ -133,7 +138,7 @@ trainer = pcf.nn.TrackTrainer(
 ```
 
 Pass the weighted ordering to `trainer.init` and `trainer.prepare` as above, and
-`prepare` reads the weights from there. A weight sets how much a pixel counts in the fit, not whether it is a
+`prepare` reads the weights from there. A positive weight sets how much a pixel counts in the fit, not whether it is a
 member, so the faint pixels at the edges of the curve stay members
 ([](../explanation/density-fields.md) derives why).
 

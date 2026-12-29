@@ -672,7 +672,8 @@ index 0 to 1.00 walking from the MST’s end:</p>
 <p>From index 0, a random point after shuffling, the walk runs to one end and then
 jumps back to cover the rest. From the MST’s end it runs from one end to the other.</p>
 <p>An explicit <code class="docutils literal notranslate"><span class="pre">start_idx</span></code> always wins. The default, <code class="docutils literal notranslate"><span class="pre">start_idx=None</span></code>, means “take the
-start from <code class="docutils literal notranslate"><span class="pre">prior</span></code>, or else start at index 0”.</p>
+start from <code class="docutils literal notranslate"><span class="pre">prior</span></code>, or else use the first sample with a positive weight (index 0
+without weights)”.</p>
 </section>
 <section id="keep-rejections-through-a-chain">
 <h2>Keep rejections through a chain<a class="headerlink" href="#keep-rejections-through-a-chain" title="Link to this heading">#</a></h2>

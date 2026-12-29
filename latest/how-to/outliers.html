@@ -601,6 +601,10 @@ in:</p>
 coordinates before seeing how far the sample landed from the track.
 <code class="docutils literal notranslate"><span class="pre">posterior_membership</span></code> folds in that distance. Hogg, Bovy &amp; Lang (2010) recommend
 keeping the posterior as a weight rather than thresholding it.</p>
+<p>If you gave <code class="docutils literal notranslate"><span class="pre">order</span></code> some samples of weight 0, pass the training’s background density too, as
+<code class="docutils literal notranslate"><span class="pre">background_density=jnp.exp(trainer.params(state).log_bg_density)</span></code>. The default takes
+it from every row of <code class="docutils literal notranslate"><span class="pre">ws</span></code>, and the training left those samples out. Weights given only
+to <code class="docutils literal notranslate"><span class="pre">TrackTrainer.prepare</span></code> don’t change this density.</p>
 </section>
 <section id="keep-the-two-schedules">
 <h2>Keep the two schedules<a class="headerlink" href="#keep-the-two-schedules" title="Link to this heading">#</a></h2>
@@ -689,7 +693,7 @@ the mixture and the two settings a wide curve needs (<a class="reference interna
 </div>
 </div>
 <p>Pass the weighted ordering to <code class="docutils literal notranslate"><span class="pre">trainer.init</span></code> and <code class="docutils literal notranslate"><span class="pre">trainer.prepare</span></code> as above, and
-<code class="docutils literal notranslate"><span class="pre">prepare</span></code> reads the weights from there. A weight sets how much a pixel counts in the fit, not whether it is a
+<code class="docutils literal notranslate"><span class="pre">prepare</span></code> reads the weights from there. A positive weight sets how much a pixel counts in the fit, not whether it is a
 member, so the faint pixels at the edges of the curve stay members
 (<a class="reference internal" href="../explanation/density-fields.html"><span class="std std-doc">Density fields</span></a> derives why).</p>
 <p>On the density-field tutorial’s image, with pixels of 0.1 and three bright blobs

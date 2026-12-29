@@ -627,13 +627,13 @@ is the original sample index:</p>
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">indices</span></code></p></td>
-<td><p>the indices of the samples whose membership probability is at least <code class="docutils literal notranslate"><span class="pre">member_threshold</span></code>, sorted by <span class="math notranslate nohighlight">\(\gamma\)</span>, padded with <code class="docutils literal notranslate"><span class="pre">-1</span></code> to one entry per sample so that its shape does not depend on the data; <code class="docutils literal notranslate"><span class="pre">indices[indices</span> <span class="pre">&gt;=</span> <span class="pre">0]</span></code> drops the padding outside <code class="docutils literal notranslate"><span class="pre">jit</span></code></p></td>
+<td><p>the indices of the samples whose membership probability is at least <code class="docutils literal notranslate"><span class="pre">member_threshold</span></code>, leaving out those with weight 0, sorted by <span class="math notranslate nohighlight">\(\gamma\)</span>, padded with <code class="docutils literal notranslate"><span class="pre">-1</span></code> to one entry per sample so that its shape does not depend on the data; <code class="docutils literal notranslate"><span class="pre">indices[indices</span> <span class="pre">&gt;=</span> <span class="pre">0]</span></code> drops the padding outside <code class="docutils literal notranslate"><span class="pre">jit</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">gamma</span></code></p></td>
-<td><p><span class="math notranslate nohighlight">\(\gamma\)</span> for every sample</p></td>
+<td><p><span class="math notranslate nohighlight">\(\gamma\)</span> for every sample; NaN for a sample of weight 0 whose position or velocity is not finite</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">membership_prob</span></code></p></td>
-<td><p>the encoder’s membership probability for every sample</p></td>
+<td><p>the encoder’s membership probability for every sample; NaN for a sample of weight 0 whose position or velocity is not finite</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">model</span></code></p></td>
 <td><p>the trained network</p></td>

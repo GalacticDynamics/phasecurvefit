@@ -507,6 +507,7 @@ document.write(`
             </div>
             <nav aria-label="Page">
                 <ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#weights-and-errors">Weights and errors</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#localfloworderer"><code class="docutils literal notranslate"><span class="pre">LocalFlowOrderer</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#walkconfig"><code class="docutils literal notranslate"><span class="pre">WalkConfig</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mstorderer"><code class="docutils literal notranslate"><span class="pre">MSTOrderer</span></code></a></li>
@@ -536,6 +537,46 @@ document.write(`
 <p>Every option of the orderers and of autoencoder training, with its default. Pass
 options as keywords. The <a class="reference internal" href="api.html"><span class="std std-doc">API Reference</span></a> has the full signatures, and the how-to guides
 (<a class="reference internal" href="../how-to/index.html"><span class="std std-doc">How-to guides</span></a>) show how to choose values.</p>
+<section id="weights-and-errors">
+<h2>Weights and errors<a class="headerlink" href="#weights-and-errors" title="Link to this heading">#</a></h2>
+<p>Every orderer takes the same three optional per-sample inputs, on <code class="docutils literal notranslate"><span class="pre">order()</span></code> and
+on each of <code class="docutils literal notranslate"><span class="pre">init</span></code>, <code class="docutils literal notranslate"><span class="pre">step</span></code>, <code class="docutils literal notranslate"><span class="pre">run</span></code> and <code class="docutils literal notranslate"><span class="pre">project</span></code>.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Input</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">weights</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>how many times each sample counts, as if it were that many identical copies: dimensionless, finite and non-negative. A sample with weight 0 is absent, so no orderer fits it and it comes out as <code class="docutils literal notranslate"><span class="pre">-1</span></code> in <code class="docutils literal notranslate"><span class="pre">indices</span></code>; its position and velocity may be NaN</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">position_errors</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>1-sigma measurement error of each position component, per sample, in the positions’ units</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>the same for the velocities</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>What each orderer does with positive weights:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">SOMOrderer</span></code> and <code class="docutils literal notranslate"><span class="pre">RidgeOrderer</span></code> fit the weighted density, so a sample of
+weight 2 pulls like two.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">LocalFlowOrderer</span></code> and <code class="docutils literal notranslate"><span class="pre">MSTOrderer</span></code> pick nearest neighbours, and a weight does
+not change which sample is nearest. Any positive weights give the same
+ordering as none.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ChainOrderer</span></code> passes the weights to every stage.</p></li>
+</ul>
+<p>No orderer uses the errors yet. They are checked against the data and carried on
+the result for <a class="reference internal" href="api.html#phasecurvefit.nn.TrackTrainer" title="phasecurvefit.nn.TrackTrainer"><code class="xref py py-class docutils literal notranslate"><span class="pre">TrackTrainer</span></code></a>. They are never turned
+into weights.</p>
+</section>
 <section id="localfloworderer">
 <h2><code class="docutils literal notranslate"><span class="pre">LocalFlowOrderer</span></code><a class="headerlink" href="#localfloworderer" title="Link to this heading">#</a></h2>
 <p><a class="reference internal" href="api.html#phasecurvefit.orderers.LocalFlowOrderer" title="phasecurvefit.orderers.LocalFlowOrderer"><code class="xref py py-class docutils literal notranslate"><span class="pre">LocalFlowOrderer</span></code></a>: the local-flow walk
@@ -558,7 +599,7 @@ options as keywords. The <a class="reference internal" href="api.html"><span cla
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">start_idx</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
-<td><p>index of the first sample; <code class="docutils literal notranslate"><span class="pre">None</span></code> takes it from a previous chained stage, or else uses 0</p></td>
+<td><p>index of the first sample; <code class="docutils literal notranslate"><span class="pre">None</span></code> takes it from a previous chained stage, or else uses the first sample with a positive weight (0 without weights)</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">direction</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">&quot;forward&quot;</span></code></p></td>
@@ -1127,6 +1168,7 @@ mixture model (<a class="reference internal" href="../how-to/outliers.html"><spa
   </div>
   <nav class="bd-toc-nav page-toc">
     <ul class="visible nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#weights-and-errors">Weights and errors</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#localfloworderer"><code class="docutils literal notranslate"><span class="pre">LocalFlowOrderer</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#walkconfig"><code class="docutils literal notranslate"><span class="pre">WalkConfig</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mstorderer"><code class="docutils literal notranslate"><span class="pre">MSTOrderer</span></code></a></li>

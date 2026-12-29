@@ -155,8 +155,9 @@ times the arc's scatter. At 240 the ones it kept reach 1.7 from the arc, which i
 where the larger error comes from. At 240 and 40 epochs it failed, keeping 237 of the
 240, with a backbone error of 0.65.
 
-The mixture works with `weights`: a weight counts a sample as that many copies, and
-doesn't change whether it is a member.
+The mixture works with `weights`: a positive weight counts a sample as that many
+copies, and doesn't change whether it is a member. `SOMOrderer` never makes a sample of
+weight 0 a member.
 
 On a mask or an image whose samples fill their own bounding box, the background
 explains the samples better than the curve does, and the fit ends with most of them

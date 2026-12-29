@@ -640,7 +640,7 @@ samples thin out at each end:</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<img alt="../_images/2ec32679557d25ac17534d9083e0f55248068eeac8b93eb235e976a000bc5205.png" src="../_images/2ec32679557d25ac17534d9083e0f55248068eeac8b93eb235e976a000bc5205.png" />
+<img alt="../_images/db73faa1e2c01096eec878705ecaddb41429be5ed6b66cd676cb692d30c7ba0d.png" src="../_images/db73faa1e2c01096eec878705ecaddb41429be5ed6b66cd676cb692d30c7ba0d.png" />
 </div>
 </div>
 <p>Training runs in three phases with different objectives, so compare <code class="docutils literal notranslate"><span class="pre">losses</span></code> only
@@ -832,8 +832,10 @@ placeholder value you trained with. Every velocity component must vary over the 
 <p>To score stars the same way, pass <code class="docutils literal notranslate"><span class="pre">velocity=True</span></code> to <code class="docutils literal notranslate"><span class="pre">posterior_membership</span></code>, with the
 values you trained with: <code class="docutils literal notranslate"><span class="pre">lambda_v</span></code> if the decoder has no <code class="docutils literal notranslate"><span class="pre">v_width</span></code>, and the normalized
 <code class="docutils literal notranslate"><span class="pre">position_errors</span></code> and <code class="docutils literal notranslate"><span class="pre">velocity_errors</span></code> if you gave any. Also pass <code class="docutils literal notranslate"><span class="pre">background_density</span></code>
-and <code class="docutils literal notranslate"><span class="pre">velocity_background_density</span></code> if you set them, changed <code class="docutils literal notranslate"><span class="pre">background_inflate</span></code> or score
-other data than you trained on. After a <code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code> run, with
+and <code class="docutils literal notranslate"><span class="pre">velocity_background_density</span></code> if you set them, changed <code class="docutils literal notranslate"><span class="pre">background_inflate</span></code>, gave
+some tracers weight 0 or score other data than you trained on. When the ordering
+carries the weights, the training takes both from the tracers of positive weight only.
+After a <code class="docutils literal notranslate"><span class="pre">TrackTrainer</span></code> run, with
 <code class="docutils literal notranslate"><span class="pre">params</span> <span class="pre">=</span> <span class="pre">trainer.params(state)</span></code>, the training values are <code class="docutils literal notranslate"><span class="pre">jnp.exp(params.log_bg_density)</span></code>
 and <code class="docutils literal notranslate"><span class="pre">jnp.exp(params.log_bg_velocity)</span></code>.</p>
 <p>The coupling term is a log prior, in nats. <code class="docutils literal notranslate"><span class="pre">lambda_q</span></code> and <code class="docutils literal notranslate"><span class="pre">lambda_v</span></code> weight mean squared
