@@ -933,7 +933,12 @@ class MSTOrderer(AbstractOrderer):
     Parameters
     ----------
     k
-        Number of nearest neighbours for the kNN graph.
+        Number of nearest neighbours for the kNN graph. Raise it (to 32 or 48) for
+        a well-sampled curve that crosses itself, above all with
+        ``sever_cos_threshold`` or in a `~phasecurvefit.bootstrap`: at a crossing
+        some neighbours lie on the other branch, and a resample repeats tracers.
+        On a small or contaminated sample a larger ``k`` can bridge separate parts
+        of the curve.
     jump_cap
         Edges longer than this (spatially) are severed before building the MST.
         Should exceed the typical inter-tracer spacing but stay below the
@@ -1100,7 +1105,7 @@ class MSTOrderer(AbstractOrderer):
 
     """
 
-    k: int = eqx.field(static=True, default=10)
+    k: int = eqx.field(static=True, default=16)
     jump_cap: float = eqx.field(static=True, default=3.0)
     velocity_weight: float = eqx.field(static=True, default=0.0)
     velocity_factor: float = eqx.field(static=True, default=0.0)

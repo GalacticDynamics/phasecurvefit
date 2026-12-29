@@ -60,7 +60,12 @@ assert res.gamma_range == (-1.0, 1.0)
 assert int(res.n_visited) == 20
 ```
 
-- **`k`** is the number of neighbours each sample links to.
+- **`k`** is the number of neighbours each sample links to, 16 by default. Raise it
+  to 32 or 48 for a well-sampled curve that crosses itself, above all if you cut
+  edges with `sever_cos_threshold` or run a bootstrap. Where branches cross, some of
+  the neighbours lie on the other branch, and a resample contains repeated samples,
+  so fewer of the links follow the curve. With few samples or many interlopers, a
+  larger `k` can link separate parts of the curve.
 - **`jump_cap`** cuts edges longer than its value before the tree is built. Set it
   above the typical spacing between neighbouring samples and below the distance
   between separate arms or the two ends of a near-closed loop. It is an absolute
