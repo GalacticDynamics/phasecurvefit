@@ -166,7 +166,11 @@ jobs:
         run: |
           uv run --frozen --no-sync nox -s pytest -- --cov --cov-report=xml --cov-report=term --durations=20
 
+      # Only the reference cell uploads. It runs every test, so the other cells
+      # add no coverage, and Codecov fails the PR on their partial reports until
+      # this one arrives.
       - name: Upload coverage report
+        if: matrix.runs-on == 'ubuntu-latest' && matrix.python-version == '3.13'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
@@ -175,10 +179,6 @@ jobs:
     name: Check Oldest Dependencies
     runs-on: ubuntu-latest
     needs: [pre-commit]
-    permissions:
-      contents: read
-      packages: read
-      id-token: write # Codecov OIDC upload; main is protected, so tokenless fails
 
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v5.5.0
@@ -195,12 +195,7 @@ jobs:
           PHASECURVEFIT_SKIP_TRAINING: "1"
           PYTEST_ADDOPTS: -m "not heavy"
         run: |
-          uv run --frozen --group test --resolution lowest-direct pytest --cov --cov-report=xml --cov-report=term --durations=20
-
-      - name: Upload coverage report
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          use_oidc: true
+          uv run --frozen --group test --resolution lowest-direct pytest --durations=20
 
   benchmark_smoke:
     name: Benchmark Smoke Test
