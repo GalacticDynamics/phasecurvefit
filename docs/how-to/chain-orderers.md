@@ -82,7 +82,7 @@ and `vmap` too ([](jax.md)). Its MST stage uses different settings from
 ([](../explanation/mst.md)). A gap in a stream wider than the neighbours reach does not lose either side:
 
 ```{code-cell} python
-t = jnp.concat([jnp.linspace(0.0, 1.0, 60), jnp.linspace(1.2, 2.2, 60)])
+t = jnp.concat([jnp.linspace(0.0, 1.0, 60), jnp.linspace(2.0, 3.0, 60)])
 gappy = {"x": t, "y": jnp.zeros(120)}
 flow = {"x": jnp.ones(120), "y": jnp.zeros(120)}
 assert int(pcf.order(gappy, flow).n_visited) == 120

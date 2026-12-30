@@ -712,3 +712,26 @@ class TestJaxGraphStageMatchesHost:
         with pytest.raises(ValueError, match=match) as err:
             pcf.order(pos, vel, orderer)
         assert "velocity_weight" in str(err.value)
+
+
+def test_default_k_keeps_a_resampled_figure_eight_whole():
+    """The default ``k`` links a crossing curve whose sample repeats tracers.
+
+    With ``k=10`` the repeats and the other branch use up the neighbours, the
+    severed graph falls apart and 46 of the 300 tracers are dropped.
+    """
+    rng = np.random.default_rng(2)
+    a = 2 * np.pi * rng.uniform(0.03, 0.97, 300)[rng.integers(0, 300, 300)]
+    pos = {"x": jnp.asarray(10 * np.sin(a)), "y": jnp.asarray(5 * np.sin(2 * a))}
+    vel = {"x": jnp.asarray(10 * np.cos(a)), "y": jnp.asarray(10 * np.cos(2 * a))}
+    orderer = pcf.orderers.MSTOrderer(
+        jump_cap=float("inf"),
+        velocity_factor=30.0,
+        sever_cos_threshold=0.8,
+        on_disconnected="largest",
+    )
+    result = pcf.order(pos, vel, orderer)
+    assert int(result.n_visited) == 300
+    ordered = a[np.asarray(result.ordering)]
+    rho = np.corrcoef(ordered, np.arange(300))[0, 1]
+    assert abs(rho) > 0.99
