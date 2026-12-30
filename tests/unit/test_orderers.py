@@ -80,7 +80,7 @@ class TestDefaultOrderer:
         On connected data every ``on_disconnected`` policy coincides, so the test
         above cannot tell them apart; a gap can.
         """
-        t = np.concatenate([np.linspace(0, 1, 60), np.linspace(1.2, 2.2, 60)])
+        t = np.concatenate([np.linspace(0, 1, 60), np.linspace(2, 3, 60)])
         pos = {"x": jnp.asarray(t), "y": jnp.zeros(t.size)}
         vel = {"x": jnp.ones(t.size), "y": jnp.zeros(t.size)}
         result = pcf.order(pos, vel)
@@ -129,7 +129,7 @@ class TestDefaultOrderer:
 
         A prolate trochoid crosses itself once. Ordered by position alone, the
         tree turns onto the other branch at the crossing (rank correlation with
-        the true parameter 0.6 to 0.9); the velocity penalty keeps it on its own
+        the true parameter 0.45 to 0.78); the velocity penalty keeps it on its own
         branch.
         """
         rng = np.random.default_rng(0)
@@ -158,7 +158,7 @@ class TestDefaultOrderer:
         Without bridging, the kNN graph disconnects at the gap and only the
         larger half would be ordered (and warned about).
         """
-        t = np.concatenate([np.linspace(0, 1, 60), np.linspace(1.2, 2.2, 60)])
+        t = np.concatenate([np.linspace(0, 1, 60), np.linspace(2, 3, 60)])
         pos = {"x": jnp.asarray(t), "y": jnp.zeros(t.size)}
         vel = {"x": jnp.ones(t.size), "y": jnp.zeros(t.size)}
         result = pcf.order(pos, vel)  # `filterwarnings = error`: no warning either
