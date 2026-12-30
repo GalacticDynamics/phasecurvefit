@@ -66,10 +66,14 @@ joins the tree as a leaf and is skipped when orienting.
 The value 30 was chosen on a looped test track that crosses itself once, drawn 8
 times with different noise. With positions alone the default turned onto the other
 branch at the crossing every time: the rank correlation between the ordering and
-the true position along the track was 0.60 to 0.91. With `velocity_factor=30` it
-was 0.997 to 1.000, and values from 10 to 100 all crossed correctly. On tracks that
-do not cross themselves (an arc, a helix, an arc with a gap, and the mock stream in
-the tutorials) the ordering did not change.
+the true position along the track was 0.45 to 0.78. With `velocity_factor=30` it
+was above 0.999, and so it was for every value tried from 3 to 100. On tracks that do
+not cross themselves (an arc, a helix and an arc with a gap) it was above 0.999 with
+and without the penalty.
+
+The penalty needs links that follow the branch through the crossing, so `k` matters
+too. With `velocity_factor=30` and `k=16`, 40 of 40 draws of the same track crossed
+correctly. With `k=10`, 32 of 40 did.
 
 ## Rejecting outliers
 

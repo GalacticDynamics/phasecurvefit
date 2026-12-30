@@ -589,10 +589,13 @@ joins the tree as a leaf and is skipped when orienting.</p>
 <p>The value 30 was chosen on a looped test track that crosses itself once, drawn 8
 times with different noise. With positions alone the default turned onto the other
 branch at the crossing every time: the rank correlation between the ordering and
-the true position along the track was 0.60 to 0.91. With <code class="docutils literal notranslate"><span class="pre">velocity_factor=30</span></code> it
-was 0.997 to 1.000, and values from 10 to 100 all crossed correctly. On tracks that
-do not cross themselves (an arc, a helix, an arc with a gap, and the mock stream in
-the tutorials) the ordering did not change.</p>
+the true position along the track was 0.45 to 0.78. With <code class="docutils literal notranslate"><span class="pre">velocity_factor=30</span></code> it
+was above 0.999, and so it was for every value tried from 3 to 100. On tracks that do
+not cross themselves (an arc, a helix and an arc with a gap) it was above 0.999 with
+and without the penalty.</p>
+<p>The penalty needs links that follow the branch through the crossing, so <code class="docutils literal notranslate"><span class="pre">k</span></code> matters
+too. With <code class="docutils literal notranslate"><span class="pre">velocity_factor=30</span></code> and <code class="docutils literal notranslate"><span class="pre">k=16</span></code>, 40 of 40 draws of the same track crossed
+correctly. With <code class="docutils literal notranslate"><span class="pre">k=10</span></code>, 32 of 40 did.</p>
 </section>
 <section id="rejecting-outliers">
 <h2>Rejecting outliers<a class="headerlink" href="#rejecting-outliers" title="Link to this heading">#</a></h2>

@@ -62,7 +62,7 @@ into weights.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `k` | `10` | neighbours each sample links to |
+| `k` | `16` | neighbours each sample links to |
 | `jump_cap` | `3.0` | cut edges longer than this, in position (in the unit system's length unit for Quantities) |
 | `velocity_weight` | `0.0` | weight of the velocity-alignment penalty added to edge lengths, in position |
 | `velocity_factor` | `0.0` | the same penalty in units of the median neighbour distance |
