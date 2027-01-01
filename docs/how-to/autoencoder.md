@@ -19,8 +19,8 @@ and trains it. `fit` runs the whole fit and returns its state and a record of th
 losses, and `result` reads the fitted track from the state:
 
 ```{code-cell} python
-import jax
 import jax.numpy as jnp
+import jax.random as jr
 
 import phasecurvefit as pcf
 
@@ -28,7 +28,7 @@ pos = {"x": jnp.linspace(0, 5, 50), "y": jnp.sin(jnp.linspace(0, jnp.pi, 50))}
 vel = {"x": jnp.ones(50), "y": jnp.cos(jnp.linspace(0, jnp.pi, 50))}
 
 pipe = pcf.TrackPipeline()
-state, info = pipe.fit(jax.random.key(0), pos, vel)
+state, info = pipe.fit(jr.key(0), pos, vel)
 ordering = pipe.project(state, pos, vel)
 result = pipe.result(state, pos, vel)
 losses = info.train.loss
@@ -59,7 +59,7 @@ mst = pcf.orderers.MSTOrderer(
 )
 som = pcf.orderers.SOMOrderer(n_prototypes=15, nan_policy="omit")
 pipe = pcf.TrackPipeline(orderer=mst | som)
-state, info = pipe.fit(jax.random.key(0), pos, vel)
+state, info = pipe.fit(jr.key(0), pos, vel)
 result = pipe.result(state, pos, vel)
 ```
 
@@ -76,7 +76,7 @@ ordering = pcf.order(pos, vel)
 
 trainer = pcf.nn.TrackTrainer()
 plan = pcf.nn.Plan()  # 800 encoder, 100 decoder and 200 joint epochs
-state = trainer.init(jax.random.key(0), pos, vel, ordering, plan=plan)
+state = trainer.init(jr.key(0), pos, vel, ordering, plan=plan)
 data = trainer.prepare(pos, vel, ordering)
 state, info = trainer.run(state, data)
 result = trainer.result(state, pos, vel, ordering)
@@ -128,7 +128,7 @@ trainer = pcf.nn.TrackTrainer(
     lambda_q=1.0,  # spatial reconstruction loss weight
     lambda_p=(0.1, 0.5),  # velocity alignment weight, ramped over phase 3
 )
-state = trainer.init(jax.random.key(0), pos, vel, ordering, plan=plan)
+state = trainer.init(jr.key(0), pos, vel, ordering, plan=plan)
 state, info = trainer.run(state, trainer.prepare(pos, vel, ordering))
 result = trainer.result(state, pos, vel, ordering)
 ```
@@ -180,7 +180,7 @@ the fitted strength has not moved far from its starting value:
 
 ```{code-cell} python
 def make_decoder(key):
-    kq, kv, kc = jax.random.split(key, 3)
+    kq, kv, kc = jr.split(key, 3)
     return pcf.nn.PhaseSpaceTrackNet(
         q=pcf.nn.TrackNet(out_size=2, key=kq),
         v=pcf.nn.TrackNet(out_size=2, key=kv),
@@ -194,7 +194,7 @@ trainer = pcf.nn.TrackTrainer(
 )
 plan = pcf.nn.Plan(encoder=100, decoder=50, joint=100)
 state = trainer.init(
-    jax.random.key(1), pos, vel, ordering, plan=plan, decoder=make_decoder
+    jr.key(1), pos, vel, ordering, plan=plan, decoder=make_decoder
 )
 state, info = trainer.run(state, trainer.prepare(pos, vel, ordering))
 result = trainer.result(state, pos, vel, ordering)
@@ -228,7 +228,7 @@ options:
 
 ```{code-cell} python
 decoder = pcf.nn.SharedPhaseSpaceTrackNet(
-    2, width_size=32, depth=2, key=jax.random.key(0)
+    2, width_size=32, depth=2, key=jr.key(0)
 )
 ```
 
@@ -297,7 +297,7 @@ are left at 1. To fit the velocity width instead of choosing it, give the decode
 `VelocityWidthNet`:
 
 ```{code-cell} python
-kq, kv, kw = jax.random.split(jax.random.key(0), 3)
+kq, kv, kw = jr.split(jr.key(0), 3)
 decoder = pcf.nn.PhaseSpaceTrackNet(
     q=pcf.nn.TrackNet(out_size=2, key=kq),
     v=pcf.nn.TrackNet(out_size=2, key=kv),
@@ -340,7 +340,7 @@ given them.
 vel_err = {k: jnp.full_like(v, 0.1) for k, v in vel.items()}
 ordering_err = pcf.order(pos, vel, velocity_errors=vel_err)
 state_err = trainer.init(
-    jax.random.key(1), pos, vel, ordering_err, plan=plan, decoder=make_decoder
+    jr.key(1), pos, vel, ordering_err, plan=plan, decoder=make_decoder
 )
 state_err, _ = trainer.run(state_err, trainer.prepare(pos, vel, ordering_err))
 result_err = trainer.result(state_err, pos, vel, ordering_err)

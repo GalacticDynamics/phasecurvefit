@@ -22,20 +22,21 @@ is unknown, and keep the true parameter `t` only to check the result at the end.
 ```{code-cell} python
 import jax
 import jax.numpy as jnp
+import jax.random as jr
 import matplotlib.pyplot as plt
 
 import phasecurvefit as pcf
 
 t = jnp.linspace(0.5, 0.5 + 3 * jnp.pi, 400)
 r = 1 + 0.6 * t
-kx, ky, kp = jax.random.split(jax.random.key(0), 3)
+kx, ky, kp = jr.split(jr.key(0), 3)
 pos = {
-    "x": r * jnp.cos(t) + 0.2 * jax.random.normal(kx, t.shape),
-    "y": r * jnp.sin(t) + 0.2 * jax.random.normal(ky, t.shape),
+    "x": r * jnp.cos(t) + 0.2 * jr.normal(kx, t.shape),
+    "y": r * jnp.sin(t) + 0.2 * jr.normal(ky, t.shape),
 }
 vel = {"x": 0.6 * jnp.cos(t) - r * jnp.sin(t), "y": 0.6 * jnp.sin(t) + r * jnp.cos(t)}
 
-shuffle = jax.random.permutation(kp, t.size)
+shuffle = jr.permutation(kp, t.size)
 t, pos, vel = jax.tree.map(lambda a: a[shuffle], (t, pos, vel))
 ```
 
@@ -89,7 +90,7 @@ into the fitted track. Training takes a few seconds.
 
 ```{code-cell} python
 pipe = pcf.TrackPipeline()
-state, info = pipe.fit(jax.random.key(1), pos, vel)
+state, info = pipe.fit(jr.key(1), pos, vel)
 fitted = pipe.result(state, pos, vel)
 ```
 

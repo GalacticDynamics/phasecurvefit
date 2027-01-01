@@ -3,6 +3,7 @@
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import jax.random as jr
 import numpy as np
 import pytest
 
@@ -23,7 +24,7 @@ def _arc40():
 @pytest.fixture(scope="module")
 def ensemble(fast_pipeline):
     pos, vel = _arc40()
-    return pcf.bootstrap(fast_pipeline(), jax.random.key(0), pos, vel, n_samples=3)
+    return pcf.bootstrap(fast_pipeline(), jr.key(0), pos, vel, n_samples=3)
 
 
 def _gamma(ens, n=7):
@@ -109,14 +110,14 @@ def test_from_params_applies_each_member_to_the_data(fast_pipeline):
     """``from_params`` gives one result per stacked member, on all the data."""
     pos, vel = _arc40()
     pipe = fast_pipeline(encoder=1, decoder=1, joint=1)
-    ref, _ = pipe.fit(jax.random.key(0), pos, vel)
+    ref, _ = pipe.fit(jr.key(0), pos, vel)
     members = eqx.filter_vmap(lambda k: pipe.params(pipe.fit(k, pos, vel)[0]))(
-        jax.random.split(jax.random.key(1), 2)
+        jr.split(jr.key(1), 2)
     )
     ens = pcf.TrackEnsemble.from_params(pipe, members, pos, vel, reference=ref)
     assert len(ens.members) == 2
     assert ens.members[0].gamma.shape == (40,)
-    one = pipe.params(pipe.fit(jax.random.split(jax.random.key(1), 2)[0], pos, vel)[0])
+    one = pipe.params(pipe.fit(jr.split(jr.key(1), 2)[0], pos, vel)[0])
     np.testing.assert_allclose(
         ens.members[0].gamma, pipe.result(one, pos, vel).gamma, atol=1e-4
     )
@@ -127,14 +128,12 @@ def test_takes_position_errors_and_refuses_wrong_lengths(fast_pipeline):
     pos, vel = _arc40()
     pipe = fast_pipeline(encoder=1, decoder=1, joint=1)
     err = {k: jnp.linspace(0.05, 0.2, 40) for k in pos}
-    ens = pcf.bootstrap(
-        pipe, jax.random.key(0), pos, vel, n_samples=2, position_errors=err
-    )
+    ens = pcf.bootstrap(pipe, jr.key(0), pos, vel, n_samples=2, position_errors=err)
     assert len(ens.members) == 2
     with pytest.raises(ValueError, match="one error per"):
         pcf.bootstrap(
             pipe,
-            jax.random.key(0),
+            jr.key(0),
             pos,
             vel,
             n_samples=2,
@@ -146,7 +145,7 @@ def test_n_samples_must_be_positive():
     pos = {"x": jnp.arange(10.0), "y": jnp.zeros(10)}
     vel = {"x": jnp.ones(10), "y": jnp.zeros(10)}
     with pytest.raises(ValueError, match="n_samples"):
-        pcf.bootstrap(pcf.TrackPipeline(), jax.random.key(0), pos, vel, n_samples=0)
+        pcf.bootstrap(pcf.TrackPipeline(), jr.key(0), pos, vel, n_samples=0)
 
 
 def test_quantity_inputs_give_quantity_offsets_and_radius(fast_pipeline):
@@ -160,7 +159,7 @@ def test_quantity_inputs_give_quantity_offsets_and_radius(fast_pipeline):
     }
     vel = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}  # km/s
     pipe = fast_pipeline()
-    key = jax.random.key(0)
+    key = jr.key(0)
     q_ens = pcf.bootstrap(
         pipe,
         key,

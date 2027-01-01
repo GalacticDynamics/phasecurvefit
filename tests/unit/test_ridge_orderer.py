@@ -6,6 +6,7 @@ everywhere, and one that covers it runs from angle ~0 to ~pi.
 
 import jax
 import jax.numpy as jnp
+import jax.random as jr
 import jaxknn
 import numpy as np
 import pytest
@@ -106,9 +107,9 @@ class TestRidgeOrderer:
 
     def test_point_cloud(self):
         """Unweighted noisy samples along the arc work too."""
-        key_a, key_r = jax.random.split(jax.random.key(0))
-        ang = jax.random.uniform(key_a, (400,), minval=0.0, maxval=jnp.pi)
-        rad = 1.0 + 0.05 * jax.random.normal(key_r, (400,))
+        key_a, key_r = jr.split(jr.key(0))
+        ang = jr.uniform(key_a, (400,), minval=0.0, maxval=jnp.pi)
+        rad = 1.0 + 0.05 * jr.normal(key_r, (400,))
         pos = {"x": rad * jnp.cos(ang), "y": rad * jnp.sin(ang)}
         vel = jax.tree.map(jnp.zeros_like, pos)
         result = pcf.order(pos, vel, pcf.orderers.RidgeOrderer(bandwidth=0.1))
@@ -173,9 +174,9 @@ class TestRidgeOrderer:
 
     def test_padding_does_not_change_the_answer(self):
         """More far, weightless padding leaves the real samples' chords alone."""
-        key_a, key_r = jax.random.split(jax.random.key(1))
-        ang = jax.random.uniform(key_a, (90,), minval=0.0, maxval=jnp.pi)
-        rad = 1.0 + 0.05 * jax.random.normal(key_r, (90,))
+        key_a, key_r = jr.split(jr.key(1))
+        ang = jr.uniform(key_a, (90,), minval=0.0, maxval=jnp.pi)
+        rad = 1.0 + 0.05 * jr.normal(key_r, (90,))
         pts = jnp.stack([rad * jnp.cos(ang), rad * jnp.sin(ang)], axis=1)
         chords = []
         for m in (96, 128):  # the bucket of 90, and one size up
@@ -186,7 +187,7 @@ class TestRidgeOrderer:
                 jnp.concat([jnp.ones(90), jnp.zeros(m - 90)]),
                 jnp.arange(m) < 90,
                 None,
-                jax.random.key(0),
+                jr.key(0),
                 k=8,
                 core=0.2,
                 trim=0.5,
@@ -210,7 +211,7 @@ class TestRidgeOrderer:
     def test_far_zero_weight_samples_change_nothing(self):
         """Zero-weight samples count as dropped, in the extent and scale too."""
         t = jnp.linspace(0.0, 3.0, 300)
-        noise = 0.02 * jax.random.normal(jax.random.key(1), (300,))
+        noise = 0.02 * jr.normal(jr.key(1), (300,))
         q = {"x": t, "y": jnp.sin(t) + noise}
         orderer = pcf.orderers.RidgeOrderer()
         want = pcf.order(q, q, orderer, weights=jnp.ones(300)).chord
@@ -228,11 +229,11 @@ class TestRidgeOrderer:
         samples must be dropped on both sides of it, not only past it.
         """
         small_caps(ridge_cap=100, estimate_cap=60)
-        key_a, key_r, key_w = jax.random.split(jax.random.key(2), 3)
-        ang = jax.random.uniform(key_a, (90,), minval=0.0, maxval=jnp.pi)
-        rad = 1.0 + 0.05 * jax.random.normal(key_r, (90,))
+        key_a, key_r, key_w = jr.split(jr.key(2), 3)
+        ang = jr.uniform(key_a, (90,), minval=0.0, maxval=jnp.pi)
+        rad = 1.0 + 0.05 * jr.normal(key_r, (90,))
         pts = jnp.stack([rad * jnp.cos(ang), rad * jnp.sin(ang)], axis=1)
-        w = jnp.where(jax.random.uniform(key_w, (90,)) < 0.3, 0.0, 1.0)
+        w = jnp.where(jr.uniform(key_w, (90,)) < 0.3, 0.0, 1.0)
         chords = []
         for m in (96, 128):  # under the patched cap of 100, and over it
             padded = jnp.concat([pts, jaxknn.far_rows(pts, m - 90)])
@@ -241,7 +242,7 @@ class TestRidgeOrderer:
                 jnp.concat([w, jnp.zeros(m - 90)]),
                 jnp.arange(m) < 90,
                 jnp.asarray(0.3),
-                jax.random.key(0),
+                jr.key(0),
                 k=8,
                 core=0.2,
                 trim=0.5,
@@ -287,7 +288,7 @@ def _soft_arc(seed: int = 0):
     half_width = 0.1 + 0.1 * theta / jnp.pi
     across = jnp.clip(1.0 - ((jnp.hypot(X, Y) - 1.0) / half_width) ** 2, 0.0)
     along = 1.0 + 0.5 * jnp.exp(-0.5 * ((theta - 1.0) / 0.3) ** 2)
-    noise = jax.random.lognormal(jax.random.key(seed), 0.3, X.shape)
+    noise = jr.lognormal(jr.key(seed), 0.3, X.shape)
     image = (along * across * noise * (Y > 0)).ravel()
     keep = image > 0
     pos = {"x": X.ravel()[keep], "y": Y.ravel()[keep]}
@@ -318,9 +319,9 @@ class TestBandwidthEstimate:
 
     def test_point_cloud_width(self):
         """Samples scattered by 0.05 about the arc give about 0.05."""
-        key_a, key_r = jax.random.split(jax.random.key(0))
-        ang = jax.random.uniform(key_a, (400,), minval=0.0, maxval=jnp.pi)
-        rad = 1.0 + 0.05 * jax.random.normal(key_r, (400,))
+        key_a, key_r = jr.split(jr.key(0))
+        ang = jr.uniform(key_a, (400,), minval=0.0, maxval=jnp.pi)
+        rad = 1.0 + 0.05 * jr.normal(key_r, (400,))
         pos = {"x": rad * jnp.cos(ang), "y": rad * jnp.sin(ang)}
         h = _estimate(pos, jnp.ones(400))
         assert h > 0.04
@@ -419,7 +420,7 @@ class TestBandwidthEstimate:
         pts = jnp.asarray(np.c_[xx.ravel(), yy.ravel()], jnp.float32)
         w = jnp.asarray(img.ravel())
         on = w > 0
-        key = jax.random.key(0)
+        key = jr.key(0)
         h_all = _estimate_bandwidth(pts, w, None, key, k=8, core=0.2, trim=0.5)
         h_on = _estimate_bandwidth(pts[on], w[on], None, key, k=8, core=0.2, trim=0.5)
         np.testing.assert_allclose(h_all, h_on, rtol=0.3)
@@ -458,7 +459,7 @@ class TestBandwidthEstimate:
         pts = jnp.stack([jnp.linspace(0.0, 1.0, n), jnp.zeros(n)], axis=1)
         w = jnp.ones(n)
         h = jnp.asarray(5.0)
-        key = jax.random.key(0)
+        key = jr.key(0)
         kw = {"k": 8, "core": 0.2, "trim": 0.5}  # the defaults
         bb, _ = _ridge(pts, w, jnp.ones(n, bool), h, key, **kw)
         chord = _project_onto(bb, pts)[0]
@@ -512,7 +513,7 @@ class TestBandwidthEstimate:
                 pos,
                 vel,
                 pcf.orderers.RidgeOrderer(),
-                key=jax.random.key(seed),
+                key=jr.key(seed),
                 weights=image[keep],
             )
             assert result.chord is not None
@@ -601,12 +602,12 @@ class TestRidgeOrdererTransforms:
 
     def test_vmap_matches_one_at_a_time(self):
         """Vmapping over point clouds gives each cloud's own answer."""
-        keys = jax.random.split(jax.random.key(2), 3)
+        keys = jr.split(jr.key(2), 3)
 
         def cloud(key):
-            key_a, key_r = jax.random.split(key)
-            ang = jax.random.uniform(key_a, (200,), minval=0.0, maxval=jnp.pi)
-            rad = 1.0 + 0.05 * jax.random.normal(key_r, (200,))
+            key_a, key_r = jr.split(key)
+            ang = jr.uniform(key_a, (200,), minval=0.0, maxval=jnp.pi)
+            rad = 1.0 + 0.05 * jr.normal(key_r, (200,))
             return {"x": rad * jnp.cos(ang), "y": rad * jnp.sin(ang)}
 
         orderer = pcf.orderers.RidgeOrderer()

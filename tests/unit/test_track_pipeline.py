@@ -6,13 +6,14 @@ from typing import Any
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import jax.random as jr
 import numpy as np
 import pytest
 
 import phasecurvefit as pcf
 from phasecurvefit._src.pipeline import tree_hash
 
-KEY = jax.random.key(0)
+KEY = jr.key(0)
 
 
 def _arc_with_far_pair():
@@ -329,7 +330,7 @@ class TestRestart:
         """At joint with a longer plan."""
         q, p, pipe, state, _ = fitted_pipeline
         longer = pipe.replace(plan=pipe.plan.replace(joint=4))
-        r = longer.restart(state, jax.random.key(1), at="joint")
+        r = longer.restart(state, jr.key(1), at="joint")
         assert r.train.done.tolist() == [2, 2, 0]
         assert r.train.planned.tolist() == [2, 2, 4]
         r, info = longer.run(r, q, p)
@@ -339,7 +340,7 @@ class TestRestart:
     def test_at_decoder_keeps_the_encoder(self, fitted_pipeline):
         """At decoder keeps the encoder."""
         q, p, pipe, state, _ = fitted_pipeline
-        r = pipe.restart(state, jax.random.key(1), at="decoder")
+        r = pipe.restart(state, jr.key(1), at="decoder")
         assert r.train.done.tolist() == [2, 0, 0]
         assert _same_tree(r.train.model.encoder, state.train.phase_ends[0].encoder)
         r, _ = pipe.run(r, q, p)
@@ -348,21 +349,21 @@ class TestRestart:
     def test_is_reproducible(self, fitted_pipeline):
         """Is reproducible."""
         q, p, pipe, state, _ = fitted_pipeline
-        a, _ = pipe.run(pipe.restart(state, jax.random.key(1), at="decoder"), q, p)
-        b, _ = pipe.run(pipe.restart(state, jax.random.key(1), at="decoder"), q, p)
+        a, _ = pipe.run(pipe.restart(state, jr.key(1), at="decoder"), q, p)
+        b, _ = pipe.run(pipe.restart(state, jr.key(1), at="decoder"), q, p)
         assert _same_tree(a.train.model, b.train.model)
 
     def test_at_encoder_draws_a_new_encoder(self, fitted_pipeline):
         """At encoder draws a new encoder."""
         _, _, pipe, state, _ = fitted_pipeline
-        r = pipe.restart(state, jax.random.key(1), at="encoder")
+        r = pipe.restart(state, jr.key(1), at="encoder")
         assert r.train.done.tolist() == [0, 0, 0]
         assert not _same_tree(r.train.model.encoder, state.train.model.encoder)
 
     def test_at_order_orders_again(self, fitted_pipeline):
         """At order orders again from the start."""
         q, p, pipe, state, _ = fitted_pipeline
-        r = pipe.restart(state, jax.random.key(1), at="order", q=q, p=p)
+        r = pipe.restart(state, jr.key(1), at="order", q=q, p=p)
         assert int(r.order_done) == 0
         assert r.train.done.tolist() == [0, 0, 0]
         r, _ = pipe.run(r, q, p)
@@ -373,20 +374,20 @@ class TestRestart:
         """At order needs the data."""
         _, _, pipe, state, _ = fitted_pipeline
         with pytest.raises(ValueError, match="needs q and p"):
-            pipe.restart(state, jax.random.key(1), at="order")
+            pipe.restart(state, jr.key(1), at="order")
 
     def test_at_order_checks_the_data(self, fitted_pipeline):
         """At order checks the data."""
         q, p, pipe, state, _ = fitted_pipeline
         q2 = {k: v[::-1] for k, v in q.items()}
         with pytest.raises(ValueError, match="data differ"):
-            pipe.restart(state, jax.random.key(1), at="order", q=q2, p=p)
+            pipe.restart(state, jr.key(1), at="order", q=q2, p=p)
 
     def test_unknown_stage(self, fitted_pipeline):
         """Unknown stage."""
         _, _, pipe, state, _ = fitted_pipeline
         with pytest.raises(ValueError, match="at must be"):
-            pipe.restart(state, jax.random.key(1), at="walk")
+            pipe.restart(state, jr.key(1), at="walk")
 
     def test_unfinished_earlier_phase_raises(self, fitted_pipeline):
         """Unfinished earlier phase raises."""
@@ -394,7 +395,7 @@ class TestRestart:
         s = pipe.init(KEY, q, p)
         s, _ = pipe.run(s, q, p, num_epochs={"order": 10, "encoder": 2, "decoder": 1})
         with pytest.raises(ValueError, match="has not finished"):
-            pipe.restart(s, jax.random.key(1), at="joint")
+            pipe.restart(s, jr.key(1), at="joint")
 
     def test_at_joint_after_no_decoder_epochs_keeps_the_encoder(
         self, fast_pipeline, arc
@@ -403,7 +404,7 @@ class TestRestart:
         pos, vel, _ = arc(n=30)
         pipe = fast_pipeline(encoder=2, decoder=0, joint=1)
         state, _ = pipe.fit(KEY, pos, vel)
-        r = pipe.restart(state, jax.random.key(1), at="joint")
+        r = pipe.restart(state, jr.key(1), at="joint")
         assert _same_tree(r.train.model.encoder, state.train.phase_ends[0].encoder)
 
     def test_at_order_with_a_plan_runs_its_orderer_steps(self, fitted_pipeline):
@@ -411,7 +412,7 @@ class TestRestart:
         q, p, pipe, state, _ = fitted_pipeline
         r = pipe.restart(
             state,
-            jax.random.key(1),
+            jr.key(1),
             at="order",
             plan=pipe.plan.replace(order=3),
             q=q,
@@ -435,7 +436,7 @@ class TestRestart:
         """A plan's order and earlier-phase counts do not reopen finished stages."""
         q, p, pipe, state, _ = fitted_pipeline
         plan = pcf.Plan(order=20, encoder=5, decoder=5, joint=3)
-        r = pipe.restart(state, jax.random.key(1), at="joint", plan=plan)
+        r = pipe.restart(state, jr.key(1), at="joint", plan=plan)
         assert r.train.planned.tolist() == [2, 2, 3]
         r, _ = pipe.run(r, q, p)
         assert r.train.done.tolist() == [2, 2, 3]
@@ -445,7 +446,7 @@ class TestRestart:
         """Traces."""
         _, _, pipe, state, _ = fitted_pipeline
         r = eqx.filter_jit(lambda s, k: pipe.restart(s, k, at="joint"))(
-            state, jax.random.key(1)
+            state, jr.key(1)
         )
         assert r.train.done.tolist() == [2, 2, 0]
 
@@ -511,7 +512,7 @@ class TestParams:
         """From params copies the networks."""
         q, p, pipe, state, _ = fitted_pipeline
         params = pipe.params(state)
-        s2 = pipe.init(jax.random.key(5), q, p, from_params=params)
+        s2 = pipe.init(jr.key(5), q, p, from_params=params)
         assert s2.train.done.tolist() == [0, 0, 0]
         assert _same_tree(s2.train.model, state.train.model)
 
@@ -520,7 +521,7 @@ class TestParams:
         q, p, pipe, state, _ = fitted_pipeline
         q2 = {k: 2.0 * v for k, v in q.items()}
         s2 = pipe.init(
-            jax.random.key(5), q2, p, from_params=pipe.params(state), normalizer="refit"
+            jr.key(5), q2, p, from_params=pipe.params(state), normalizer="refit"
         )
         assert _same_tree(s2.train.model.encoder, state.train.model.encoder)
         assert not _same_tree(s2.train.model.normalizer, state.train.model.normalizer)
@@ -553,9 +554,7 @@ class TestTransforms:
     def test_fit_vmaps_over_keys(self, fitted_pipeline):
         """Fit vmaps over keys."""
         q, p, pipe, _, _ = fitted_pipeline
-        states, info = eqx.filter_vmap(lambda k: pipe.fit(k, q, p))(
-            jax.random.split(KEY, 2)
-        )
+        states, info = eqx.filter_vmap(lambda k: pipe.fit(k, q, p))(jr.split(KEY, 2))
         assert states.train.done.shape == (2, 3)
         assert info.train.loss.shape == (2, 6)
 

@@ -239,8 +239,8 @@ def fill_ordering_gaps(
 
     Examples
     --------
-    >>> import jax
     >>> import jax.numpy as jnp
+    >>> import jax.random as jr
     >>> import phasecurvefit as pcf
 
     >>> pos = {"x": jnp.linspace(0, 5, 20), "y": jnp.zeros(20)}
@@ -248,7 +248,7 @@ def fill_ordering_gaps(
     >>> result = pcf.order(pos, vel)
     >>> trainer = pcf.nn.TrackTrainer()
     >>> plan = pcf.nn.Plan(encoder=10, decoder=10, joint=10)
-    >>> state = trainer.init(jax.random.key(0), pos, vel, result, plan=plan)
+    >>> state = trainer.init(jr.key(0), pos, vel, result, plan=plan)
     >>> state, _ = trainer.run(state, trainer.prepare(pos, vel, result))
     >>> filled = pcf.nn.fill_ordering_gaps(state.model, result)
 

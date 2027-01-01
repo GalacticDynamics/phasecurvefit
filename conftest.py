@@ -10,7 +10,7 @@ from typing import Any
 # tk.tcl"), failing doc examples that only draw a figure.
 os.environ.setdefault("MPLBACKEND", "Agg")
 
-import jax
+import jax.random as jr
 import pytest
 from jaxtyping import PRNGKeyArray
 from sybil import Document, Region, Sybil
@@ -66,7 +66,7 @@ if not OptDeps.JAXKD.installed:
 @pytest.fixture
 def rng_key() -> PRNGKeyArray:
     """Provide a JAX random key for tests."""
-    return jax.random.key(37)
+    return jr.key(37)
 
 
 # ---------------------------------------------------------------------------

@@ -44,6 +44,7 @@ if "google.colab" in sys.modules:
 ```{code-cell} ipython3
 import jax
 import jax.numpy as jnp
+import jax.random as jr
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.spatial import cKDTree
@@ -129,7 +130,7 @@ covers.
 ```{code-cell} ipython3
 trainer = pcf.nn.TrackTrainer(freeze_encoder=True, batch_size=1000)
 plan = pcf.nn.Plan(encoder=400, decoder=100, joint=200)
-state = trainer.init(jax.random.key(1), pos, vel, ordering, plan=plan)
+state = trainer.init(jr.key(1), pos, vel, ordering, plan=plan)
 state, _ = trainer.run(state, trainer.prepare(pos, vel, ordering))
 fitted = trainer.result(state, pos, vel, ordering, track_ends="mask")
 track = fitted(jnp.linspace(*fitted.track_range, 500))

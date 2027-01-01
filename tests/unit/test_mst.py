@@ -7,6 +7,7 @@ from typing import TypedDict
 
 import jax
 import jax.numpy as jnp
+import jax.random as jr
 import numpy as np
 import pytest
 
@@ -1230,7 +1231,7 @@ class TestMSTPureJax:
     def test_connect_kernel_folds_no_large_constants(self, connect):
         """No constant scatter updates or masks: XLA folds them to big literals."""
         n = 256
-        P = jax.random.normal(jax.random.key(0), (n, 2))
+        P = jr.normal(jr.key(0), (n, 2))
         nbr, _ = pcf.neighbors.BucketKDTree().knn(P, 5)
         fn = jax.jit(
             functools.partial(

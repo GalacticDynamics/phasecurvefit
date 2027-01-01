@@ -40,22 +40,23 @@ alt: >-
 ```python
 import jax
 import jax.numpy as jnp
+import jax.random as jr
 import phasecurvefit as pcf
 
 # A stand-in for your data: 400 noisy points along a spiral, with velocities
 t = jnp.linspace(0.5, 0.5 + 3 * jnp.pi, 400)
 r = 1 + 0.6 * t
-kx, ky, kp = jax.random.split(jax.random.key(0), 3)
+kx, ky, kp = jr.split(jr.key(0), 3)
 pos = {
-    "x": r * jnp.cos(t) + 0.2 * jax.random.normal(kx, t.shape),
-    "y": r * jnp.sin(t) + 0.2 * jax.random.normal(ky, t.shape),
+    "x": r * jnp.cos(t) + 0.2 * jr.normal(kx, t.shape),
+    "y": r * jnp.sin(t) + 0.2 * jr.normal(ky, t.shape),
 }
 vel = {"x": 0.6 * jnp.cos(t) - r * jnp.sin(t), "y": 0.6 * jnp.sin(t) + r * jnp.cos(t)}
-shuffle = jax.random.permutation(kp, t.size)  # hide the true order
+shuffle = jr.permutation(kp, t.size)  # hide the true order
 pos, vel = jax.tree.map(lambda a: a[shuffle], (pos, vel))
 
 pipe = pcf.TrackPipeline()  # order, then fit a smooth track
-state, info = pipe.fit(jax.random.key(1), pos, vel)
+state, info = pipe.fit(jr.key(1), pos, vel)
 fitted = pipe.result(state, pos, vel)
 track = fitted(jnp.linspace(*fitted.track_range, 300))  # the smooth mean track
 print(fitted.gamma.shape)  # an ordering coordinate for every sample: (400,)
@@ -80,6 +81,7 @@ alt: >-
 ```python
 import jax
 import jax.numpy as jnp
+import jax.random as jr
 import phasecurvefit as pcf
 
 # A stand-in for your data: the same spiral as an image, blurred across the curve
@@ -97,7 +99,7 @@ vel = jax.tree.map(jnp.zeros_like, pos)  # an image has no velocities
 weights = image.ravel()[keep]  # weighted by the density there
 
 pipe = pcf.TrackPipeline()
-state, info = pipe.fit(jax.random.key(1), pos, vel, weights=weights)
+state, info = pipe.fit(jr.key(1), pos, vel, weights=weights)
 fitted = pipe.result(state, pos, vel, weights=weights)
 track = fitted(jnp.linspace(*fitted.track_range, 300))  # the smooth mean track
 print(fitted.gamma.shape == weights.shape)  # a gamma for every pixel: True

@@ -7,6 +7,7 @@ from typing import Literal
 
 import jax
 import jax.numpy as jnp
+import jax.random as jr
 import numpy as np
 import pytest
 from scipy.spatial import cKDTree
@@ -366,7 +367,7 @@ class TestIndices:
         vel = {k: jnp.ones_like(v) for k, v in pos.items()}
         normalizer = pcf.nn.StandardScalerNormalizer(pos, vel)
         model = pcf.nn.PathAutoencoder.make(
-            normalizer=normalizer, gamma_range=(-1.0, 1.0), key=jax.random.key(0)
+            normalizer=normalizer, gamma_range=(-1.0, 1.0), key=jr.key(0)
         )
         return model, pos, vel
 

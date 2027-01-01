@@ -11,8 +11,8 @@ curve it needs rather than accepting one module's defaults.
 
 from typing import Any, NamedTuple
 
-import jax
 import jax.numpy as jnp
+import jax.random as jr
 import numpy as np
 import pytest
 from jaxtyping import Array
@@ -252,7 +252,7 @@ def _fit_arc():
     p = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
     plan = pcf.Plan(encoder=2, decoder=2, joint=2)
     pipe = pcf.TrackPipeline(trainer=pcf.nn.TrackTrainer(batch_size=10), plan=plan)
-    state, info = pipe.fit(jax.random.key(0), q, p)
+    state, info = pipe.fit(jr.key(0), q, p)
     return q, p, pipe, state, info
 
 

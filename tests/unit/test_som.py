@@ -2,6 +2,7 @@
 
 import jax
 import jax.numpy as jnp
+import jax.random as jr
 import numpy as np
 import pytest
 from scipy.stats import spearmanr
@@ -52,11 +53,11 @@ def test_init_prototypes_pca_fallback_is_monotone():
     monotone prototypes from that shuffle.
     """
     n = 100
-    noise_key, shuffle_key = jax.random.split(jax.random.key(0))
+    noise_key, shuffle_key = jr.split(jr.key(0))
     t = jnp.linspace(0.0, 10.0, n)
-    x = t + 0.01 * jax.random.normal(noise_key, (n,))
+    x = t + 0.01 * jr.normal(noise_key, (n,))
     y = 0.5 * t
-    perm = jax.random.permutation(shuffle_key, n)
+    perm = jr.permutation(shuffle_key, n)
     pos = {"x": x[perm], "y": y[perm]}
     vel = {"x": jnp.ones(n), "y": jnp.full(n, 0.5)}
     pq, _ = som.init_prototypes(pos, vel, n_prototypes=8)
@@ -735,11 +736,11 @@ class TestNumericalHazards:
         the centred matrix directly avoids the squaring that causes this.
         """
         n = 100
-        noise_key, shuffle_key = jax.random.split(jax.random.key(0))
+        noise_key, shuffle_key = jr.split(jr.key(0))
         t = scale * jnp.linspace(0.0, 10.0, n)
-        x = t + scale * 0.01 * jax.random.normal(noise_key, (n,))
+        x = t + scale * 0.01 * jr.normal(noise_key, (n,))
         y = 0.5 * t
-        perm = jax.random.permutation(shuffle_key, n)
+        perm = jr.permutation(shuffle_key, n)
         # Forced rather than left to the ambient dtype: with `jax_enable_x64`
         # on, `linspace`/`normal` would come back float64, whose ~1.8e308
         # ceiling never overflows at these scales, and the test would pass

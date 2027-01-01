@@ -15,12 +15,12 @@ each step, and [](tune-metric.md) covers `metric_scale`.
 The examples use 100 shuffled points on a three-dimensional helix:
 
 ```{code-cell} python
-import jax
 import jax.numpy as jnp
+import jax.random as jr
 
 import phasecurvefit as pcf
 
-t = jax.random.permutation(jax.random.key(0), jnp.linspace(0, 4 * jnp.pi, 100))
+t = jr.permutation(jr.key(0), jnp.linspace(0, 4 * jnp.pi, 100))
 position = {"x": jnp.cos(t), "y": jnp.sin(t), "z": t / (2 * jnp.pi)}
 velocity = {
     "x": -jnp.sin(t),

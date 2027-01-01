@@ -251,16 +251,16 @@ def compute_loss(
 
     Examples
     --------
-    >>> import jax
     >>> import jax.numpy as jnp
+    >>> import jax.random as jr
     >>> from phasecurvefit.nn import OrderingNet
 
-    >>> key = jax.random.key(0)
+    >>> key = jr.key(0)
     >>> net = OrderingNet(in_size=4, key=key)
-    >>> ws = jax.random.normal(key, (10, 4))
+    >>> ws = jr.normal(key, (10, 4))
     >>> gamma = jnp.linspace(-0.5, 0.5, 10)
     >>> weights = jnp.ones(10)
-    >>> rand_ws = jax.random.normal(key, (10, 4))
+    >>> rand_ws = jr.normal(key, (10, 4))
     >>> mask = jnp.ones(10, dtype=bool)
 
     >>> loss = compute_loss(net, ws, gamma, weights, rand_ws, mask, lambda_prob=1.0)

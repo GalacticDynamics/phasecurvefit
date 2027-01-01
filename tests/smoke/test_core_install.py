@@ -12,8 +12,8 @@ full test matrix doesn't repeat them.
 import importlib
 import os
 
-import jax
 import jax.numpy as jnp
+import jax.random as jr
 import numpy as np
 import pytest
 
@@ -69,7 +69,7 @@ def test_order_recovers_a_line(make_orderer):
 def test_autoencoder_trains():
     """The README quickstart pipeline runs end to end and gives finite losses."""
     pos, vel = _shuffled_line()
-    key = jax.random.key(0)
+    key = jr.key(0)
     result = pcf.order(pos, vel, pcf.orderers.LocalFlowOrderer(metric_scale=0.1))
 
     trainer = pcf.nn.TrackTrainer()
