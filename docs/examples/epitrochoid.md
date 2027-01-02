@@ -76,7 +76,7 @@ def curve(t):
 
 keys = jr.split(jr.key(0), 6)
 t = jr.uniform(keys[0], (N,), minval=0.09, maxval=6.2)
-q, p = jax.vmap(lambda t: jax.jvp(curve, (t,), (1.0,)))(t)
+q, p = jax.jvp(curve, (t,), (jnp.ones(N),))
 
 pos, vel = {}, {}
 for key, c in zip(keys[1:3], ("x", "y"), strict=True):
@@ -85,10 +85,9 @@ for key, c in zip(keys[1:3], ("x", "y"), strict=True):
     pos[c] = jnp.concat([q[c] + WIDTH * jr.normal(k[0], (N,)), field_q])
     vel[c] = jnp.concat([p[c], 450 * jr.normal(k[2], (N_FIELD,))])
 
-shuffle = jr.permutation(keys[3], N + N_FIELD)
-on_curve = shuffle < N
-t = jnp.concat([t, jnp.full(N_FIELD, jnp.nan)])[shuffle]
-pos, vel = jax.tree.map(lambda a: a[shuffle], (pos, vel))
+t = jnp.concat([t, jnp.full(N_FIELD, jnp.nan)])  # background points have no t
+t, pos, vel = jax.tree.map(lambda a: jr.permutation(keys[3], a), (t, pos, vel))
+on_curve = jnp.isfinite(t)
 ```
 
 ## Order the points
