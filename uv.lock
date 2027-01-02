@@ -1995,6 +1995,15 @@ wheels = [
 ]
 
 [[package]]
+name = "multipledispatch"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/fe/3e/a62c3b824c7dec33c4a1578bcc842e6c30300051033a4e5975ed86cc2536/multipledispatch-1.0.0.tar.gz", hash = "sha256:5c839915465c68206c3e9c473357908216c28383b425361e5d144594bf85a7e0", size = 12385, upload-time = "2023-06-27T16:45:11.074Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/51/c0/00c9809d8b9346eb238a6bbd5f83e846a4ce4503da94a4c08cb7284c325b/multipledispatch-1.0.0-py3-none-any.whl", hash = "sha256:0c53cd8b077546da4e48869f49b13164bebafd0c2a5afceb6bb6a316e7fb46e4", size = 12818, upload-time = "2023-06-27T16:45:09.418Z" },
+]
+
+[[package]]
 name = "mypy"
 version = "2.4.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2309,6 +2318,25 @@ wheels = [
 ]
 
 [[package]]
+name = "numpyro"
+version = "0.23.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "jax", version = "0.8.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
+    { name = "jax", version = "0.12.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
+    { name = "jaxlib", version = "0.8.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
+    { name = "jaxlib", version = "0.12.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
+    { name = "multipledispatch" },
+    { name = "numpy", version = "2.3.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
+    { name = "tqdm" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/15/29/010de1e52e470f1c1f0136ef7351073967e27ab08089926ff97af45fa1b0/numpyro-0.23.0.tar.gz", hash = "sha256:5feec292d6498b1ee357256116d8a05c0aa43d2bbb1634ef2ff6e4733ac6e7ab", size = 563956, upload-time = "2026-12-22T07:12:44.083Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/01/9a/cfca8dbe096fc80ba191cd6cf339138980f55fdf7666f0f15226e975b2f2/numpyro-0.23.0-py3-none-any.whl", hash = "sha256:52ff012d2e938e44c77ab98ae8bdaf0a44a1d62f2e8139a77846ebe9819022d5", size = 491324, upload-time = "2026-12-22T07:12:42.724Z" },
+]
+
+[[package]]
 name = "oncequinox"
 version = "0.1.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2369,14 +2397,14 @@ wheels = [
 
 [[package]]
 name = "optional-dependencies"
-version = "0.4.0"
+version = "0.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "packaging" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/fd/9a/01c2aaee8ec00abe3dd51368c8a8c341b4352c1b23859d862edd62bd7ae5/optional_dependencies-0.4.0.tar.gz", hash = "sha256:8c2a764021ec47466a9c0375608d6976aa7f0d87f9a611e511ae70861edbd921", size = 68226, upload-time = "2025-09-03T03:32:23.117Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cd/89/67e3cbc57a0869231b589b39f8606c98bba81b91f3b72bd56be99040aa78/optional_dependencies-0.5.0.tar.gz", hash = "sha256:05edd224eaf1b7531a6e2ead85de2698dbc2f5edba445533dd7722f160602251", size = 80533, upload-time = "2026-08-07T00:40:23.063Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/70/1c/c03aa5a23a3320f8b2875e1ddf6db679412533d95da2ebee15bfe611c1e3/optional_dependencies-0.4.0-py3-none-any.whl", hash = "sha256:aa5e4c2939681cf6b5f38de9ed7cdd60647526076452c29fbe170335fe34bf4a", size = 8551, upload-time = "2025-09-03T03:32:22.124Z" },
+    { url = "https://files.pythonhosted.org/packages/ba/81/aea272ab6faa04addb1045d54dece562a56e13200dd200d0cf71b034f7c9/optional_dependencies-0.5.0-py3-none-any.whl", hash = "sha256:320eb33710e5a38efc536141277c3d0da48a093aecfb15e3a7dc9491669c0821", size = 10102, upload-time = "2026-08-07T00:40:21.689Z" },
 ]
 
 [[package]]
@@ -2453,7 +2481,9 @@ dependencies = [
 [package.optional-dependencies]
 all = [
     { name = "jaxkd" },
+    { name = "numpyro" },
     { name = "unxt" },
+    { name = "unxts-interop-numpyro" },
 ]
 interop = [
     { name = "unxt" },
@@ -2461,12 +2491,18 @@ interop = [
 kdtree = [
     { name = "jaxkd" },
 ]
+numpyro = [
+    { name = "numpyro" },
+    { name = "unxts-interop-numpyro" },
+]
 tutorials = [
     { name = "galax" },
     { name = "jaxkd" },
     { name = "matplotlib", version = "3.10.8", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
     { name = "matplotlib", version = "3.11.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
+    { name = "numpyro" },
     { name = "unxt", extra = ["interop-mpl"] },
+    { name = "unxts-interop-numpyro" },
 ]
 
 [package.dev-dependencies]
@@ -2486,6 +2522,7 @@ dev = [
     { name = "myst-nb" },
     { name = "nox" },
     { name = "nox-uv" },
+    { name = "numpyro" },
     { name = "prek" },
     { name = "pytest" },
     { name = "pytest-codspeed" },
@@ -2505,6 +2542,7 @@ dev = [
     { name = "sphinxext-opengraph" },
     { name = "sybil", extra = ["pytest"] },
     { name = "unxt", extra = ["interop-mpl"] },
+    { name = "unxts-interop-numpyro" },
 ]
 docs = [
     { name = "galax" },
@@ -2514,6 +2552,7 @@ docs = [
     { name = "matplotlib", version = "3.10.8", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
     { name = "matplotlib", version = "3.11.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
     { name = "myst-nb" },
+    { name = "numpyro" },
     { name = "sphinx" },
     { name = "sphinx-autobuild" },
     { name = "sphinx-autodoc-typehints" },
@@ -2523,6 +2562,7 @@ docs = [
     { name = "sphinx-reredirects" },
     { name = "sphinxext-opengraph" },
     { name = "unxt", extra = ["interop-mpl"] },
+    { name = "unxts-interop-numpyro" },
 ]
 lint = [
     { name = "cz-conventional-gitmoji" },
@@ -2540,6 +2580,7 @@ test = [
     { name = "jaxkd" },
     { name = "matplotlib", version = "3.10.8", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
     { name = "matplotlib", version = "3.11.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
+    { name = "numpyro" },
     { name = "pytest" },
     { name = "pytest-codspeed" },
     { name = "pytest-cov" },
@@ -2550,6 +2591,7 @@ test = [
     { name = "pytest-timeout" },
     { name = "sybil", extra = ["pytest"] },
     { name = "unxt" },
+    { name = "unxts-interop-numpyro" },
 ]
 
 [package.metadata]
@@ -2564,6 +2606,9 @@ requires-dist = [
     { name = "jaxmore", extras = ["tqdm"], specifier = ">=0.7.0" },
     { name = "jaxtyping", specifier = ">=0.3.5" },
     { name = "matplotlib", marker = "extra == 'tutorials'", specifier = ">=3.10.8" },
+    { name = "numpyro", marker = "extra == 'all'", specifier = ">=0.22.0" },
+    { name = "numpyro", marker = "extra == 'numpyro'", specifier = ">=0.22.0" },
+    { name = "numpyro", marker = "extra == 'tutorials'", specifier = ">=0.22.0" },
     { name = "optax", specifier = ">=0.2.4" },
     { name = "optional-dependencies", specifier = ">=0.4.0" },
     { name = "plum-dispatch", specifier = ">=2.6.1" },
@@ -2573,10 +2618,13 @@ requires-dist = [
     { name = "unxt", marker = "extra == 'interop'", specifier = ">=2.0" },
     { name = "unxt", marker = "extra == 'tutorials'", specifier = ">=2.0" },
     { name = "unxt", extras = ["interop-mpl"], marker = "extra == 'tutorials'" },
+    { name = "unxts-interop-numpyro", marker = "extra == 'all'", specifier = ">=2.2.0" },
+    { name = "unxts-interop-numpyro", marker = "extra == 'numpyro'", specifier = ">=2.2.0" },
+    { name = "unxts-interop-numpyro", marker = "extra == 'tutorials'", specifier = ">=2.2.0" },
     { name = "wadler-lindig-parts", specifier = ">=0.3.0" },
     { name = "zeroth", specifier = ">=1.0.1" },
 ]
-provides-extras = ["all", "interop", "kdtree", "tutorials"]
+provides-extras = ["all", "interop", "kdtree", "numpyro", "tutorials"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -2595,6 +2643,7 @@ dev = [
     { name = "myst-nb", specifier = ">=1.3.0" },
     { name = "nox", specifier = ">=2024.10.9" },
     { name = "nox-uv", specifier = ">=0.6.3" },
+    { name = "numpyro", specifier = ">=0.22.0" },
     { name = "prek", specifier = ">=0.5.3" },
     { name = "pytest", specifier = ">=9.0.2" },
     { name = "pytest-codspeed", specifier = ">=4.2.0" },
@@ -2615,6 +2664,7 @@ dev = [
     { name = "sybil", extras = ["pytest"], specifier = ">=8.0.0" },
     { name = "unxt", specifier = ">=2.0" },
     { name = "unxt", extras = ["interop-mpl"], specifier = ">=2.0" },
+    { name = "unxts-interop-numpyro", specifier = ">=2.2.0" },
 ]
 docs = [
     { name = "galax", specifier = ">=0.1.0" },
@@ -2623,6 +2673,7 @@ docs = [
     { name = "jaxkd", specifier = ">=0.0.5" },
     { name = "matplotlib", specifier = ">=3.10.8" },
     { name = "myst-nb", specifier = ">=1.3.0" },
+    { name = "numpyro", specifier = ">=0.22.0" },
     { name = "sphinx", specifier = ">=8.1.3" },
     { name = "sphinx-autobuild", specifier = ">=2024.10.3" },
     { name = "sphinx-autodoc-typehints", specifier = ">=2.6.1" },
@@ -2632,6 +2683,7 @@ docs = [
     { name = "sphinx-reredirects", specifier = ">=1.1.0" },
     { name = "sphinxext-opengraph", specifier = ">=0.9.2" },
     { name = "unxt", extras = ["interop-mpl"], specifier = ">=2.0" },
+    { name = "unxts-interop-numpyro", specifier = ">=2.2.0" },
 ]
 lint = [
     { name = "cz-conventional-gitmoji", specifier = ">=0.6.1" },
@@ -2647,6 +2699,7 @@ test = [
     { name = "hypothesis", extras = ["numpy"], specifier = ">=6.138.14" },
     { name = "jaxkd", specifier = ">=0.0.5" },
     { name = "matplotlib", specifier = ">=3.8" },
+    { name = "numpyro", specifier = ">=0.22.0" },
     { name = "pytest", specifier = ">=9.0.2" },
     { name = "pytest-codspeed", specifier = ">=4.2.0" },
     { name = "pytest-cov", specifier = ">=6.2.1" },
@@ -2657,6 +2710,7 @@ test = [
     { name = "pytest-timeout", specifier = ">=2.3.1" },
     { name = "sybil", extras = ["pytest"], specifier = ">=8.0.0" },
     { name = "unxt", specifier = ">=2.0" },
+    { name = "unxts-interop-numpyro", specifier = ">=2.2.0" },
 ]
 
 [[package]]
@@ -3209,7 +3263,7 @@ wheels = [
 
 [[package]]
 name = "quaxed"
-version = "0.10.5"
+version = "0.10.7"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "equinox" },
@@ -3220,9 +3274,9 @@ dependencies = [
     { name = "plum-dispatch" },
     { name = "quax" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8c/9f/7fdd817ee42e53f7249eecc2bc6f93156a8846d05e2d69e5540a63630747/quaxed-0.10.5.tar.gz", hash = "sha256:97c8b96b46ae832afb83f9e845397738dcbacd61c165bbe9f6542b3bf6892593", size = 170089, upload-time = "2026-05-04T19:12:29.856Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/87/a4/b66f5a41cec0fc854d70073b1e80b89fc5944c911a9bcd6d9ef4f326db4b/quaxed-0.10.7.tar.gz", hash = "sha256:b63a02b65d5fc457b49713b5f4e158c02283e4933cdabfdfb23b36b1c3bf99bf", size = 172741, upload-time = "2026-10-20T02:17:50.835Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c2/71/69e5f77bebbac8db7315e26dbacdf21655c6a8992974276d4dff37c2a64a/quaxed-0.10.5-py3-none-any.whl", hash = "sha256:f5db02cbed3809b7ec349c287fc492ecef226c1ca7063118a7722b1e7a98284c", size = 45669, upload-time = "2026-05-04T19:12:28.146Z" },
+    { url = "https://files.pythonhosted.org/packages/9b/4a/4a06d62dfeac366b579c97a3e642833994d78d656400edf3c29e2064f760/quaxed-0.10.7-py3-none-any.whl", hash = "sha256:d955c5bc018392ae78fb3230a2a492ada82eac483340470c007d3e46c5fbb79c", size = 46733, upload-time = "2026-10-20T02:17:49.184Z" },
 ]
 
 [[package]]
@@ -3960,7 +4014,7 @@ wheels = [
 
 [[package]]
 name = "unxt"
-version = "2.0.6"
+version = "2.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "astropy" },
@@ -3973,7 +4027,6 @@ dependencies = [
     { name = "jaxlib", version = "0.12.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
     { name = "jaxtyping" },
     { name = "optional-dependencies" },
-    { name = "packaging" },
     { name = "plum-dispatch" },
     { name = "quax" },
     { name = "quax-blocks" },
@@ -3982,10 +4035,11 @@ dependencies = [
     { name = "unxt-api" },
     { name = "unxts-api" },
     { name = "wadler-lindig" },
+    { name = "wadler-lindig-parts" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/81/93/c80d393d42e810bdc1aedd8a58392afdfff746338c61d3e885b978aac76b/unxt-2.0.6.tar.gz", hash = "sha256:7c79c64c74bdfae6cb9e003c648bcd9b0ce6479f09de0ad6504c222917ed8838", size = 734571, upload-time = "2026-10-10T17:47:49.876Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/dc/47/1820ece7d8ce1ba859c0fff1fe52717bd574afc02ef307334537cc1a8cd9/unxt-2.2.0.tar.gz", hash = "sha256:3a01fd97ae94b35b149ae4d27575b8741a05899413b0c8e8b86ca94a84f8f49b", size = 802270, upload-time = "2026-11-18T20:04:00.287Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/89/c3/b09a2388d82dfd22ff55ec0e260a1d267e7042e01360fac5c7d150c56d5b/unxt-2.0.6-py3-none-any.whl", hash = "sha256:f1e54e686c5888593bb6688a6ab2d89cdca6bf59c7ad4cf31f4490e038a7a8dc", size = 122638, upload-time = "2026-10-10T17:47:48.155Z" },
+    { url = "https://files.pythonhosted.org/packages/07/ef/723cedb6b82041e7bc91d53617c14e5b01aa83c84ed491fbb45afbebd1a6/unxt-2.2.0-py3-none-any.whl", hash = "sha256:283e3c8cfa9a141a94065636afe5dd099f7bb3ea72d02b0cf596dbbe98889b09", size = 138621, upload-time = "2026-11-18T20:03:58.716Z" },
 ]
 
 [package.optional-dependencies]
@@ -4030,6 +4084,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/2e/0b/6fd951a76d21bd457510b402e138fe4e35f2a1e73274a32ac8d77307ffd1/unxts_interop_matplotlib-2.0.1.tar.gz", hash = "sha256:39b71795231f9f2ea1aefc89361cd15ecabbdb0ea5ecac060ac54aecf064068e", size = 7153, upload-time = "2026-10-10T17:40:31.605Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/6f/cd/8fbeeb44a404cd3d7f038a789bb845092e3b7e8ee403835ded8974026acc/unxts_interop_matplotlib-2.0.1-py3-none-any.whl", hash = "sha256:88a85d5e758acc1bff3c0a05757c3f5a6cbc88ce1d4c6b13fcb52eb32610f0d7", size = 5228, upload-time = "2026-10-10T17:40:30.46Z" },
+]
+
+[[package]]
+name = "unxts-interop-numpyro"
+version = "2.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpyro" },
+    { name = "plum-dispatch" },
+    { name = "unxt" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f2/1d/c69e556437e0883601d2ebf2267d8b974c19fb22a8a1c7a4eae9f78ff13e/unxts_interop_numpyro-2.2.0.tar.gz", hash = "sha256:527269ed7716071704e6f8aee44ca7e4ee2fda51120061e1c0e90113ccf6329b", size = 51999, upload-time = "2026-11-18T20:08:31.478Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7a/72/6eb2e9ab6125ed763191039c26a15f168cffb51b2b6d42080686bdaea09d/unxts_interop_numpyro-2.2.0-py3-none-any.whl", hash = "sha256:75889d8f9caf0f84d1d2ccc45e5fd6ddb542e682c3d028bd9ba21ee235af39af", size = 18835, upload-time = "2026-11-18T20:08:30.269Z" },
 ]
 
 [[package]]

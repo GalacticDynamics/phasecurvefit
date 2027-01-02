@@ -81,3 +81,45 @@ references:
     identifiers:
       - type: url
         value: 'https://arxiv.org/abs/1008.4686'
+  - type: article
+    title: >-
+      Composable Effects for Flexible and Accelerated Probabilistic Programming
+      in NumPyro
+    authors:
+      - family-names: Phan
+        given-names: Du
+      - family-names: Pradhan
+        given-names: Neeraj
+      - family-names: Jankowiak
+        given-names: Martin
+    year: 2019
+    notes: >-
+      Cite if you use a NumPyro model (phasecurvefit.numpyro).
+    identifiers:
+      - type: url
+        value: 'https://arxiv.org/abs/1912.11554'
+  - type: article
+    title: >-
+      Practical Hilbert space approximate Bayesian Gaussian processes for
+      probabilistic programming
+    authors:
+      - family-names: Riutort-Mayol
+        given-names: Gabriel
+      - family-names: Bürkner
+        given-names: Paul-Christian
+      - family-names: Andersen
+        given-names: Michael R.
+      - family-names: Solin
+        given-names: Arno
+      - family-names: Vehtari
+        given-names: Aki
+    journal: Statistics and Computing
+    volume: 33
+    issue: 1
+    year: 2023
+    doi: 10.1007/s11222-022-10167-2
+    notes: >-
+      Cite if you use the Hilbert-space Gaussian process track (HSGPTrack).
+    identifiers:
+      - type: url
+        value: 'https://arxiv.org/abs/2004.11408'

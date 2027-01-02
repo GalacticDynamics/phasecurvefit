@@ -62,21 +62,22 @@ repos:
       - id: check-dependabot
       - id: check-github-workflows
 
-  # The tutorials' source is MyST Markdown (docs/tutorials/*.md). Each .ipynb
+  # The source of the tutorials and examples is MyST Markdown
+  # (docs/tutorials/*.md and docs/examples/*.md). Each .ipynb
   # is generated from it, with no outputs and numbered cell ids, only so the
   # Colab badges have a notebook to open. Never edit the .ipynb by hand.
   # Runs before ruff, which then lints the generated code.
   - repo: local
     hooks:
       - id: tutorial-ipynb
-        name: generate tutorial .ipynb from .md
+        name: generate tutorial and example .ipynb from .md
         language: python
         additional_dependencies: [jupytext==1.19.6, nbstripout==0.9.1]
         entry:
           bash -c 'for md; do jupytext -q --to ipynb "$md" && nbstripout
           "${md%.md}.ipynb"; done' --
-        files: ^docs/tutorials/.*\.md$
-        exclude: ^docs/tutorials/index\.md$
+        files: ^docs/(tutorials|examples)/.*\.md$
+        exclude: ^docs/(tutorials|examples)/index\.md$
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: "v0.14.9"

@@ -102,10 +102,8 @@ def test_bootstrap_traces():
     # The same ensemble as the eager call, compared on each fit's track range.
     # Trained weights are left out: float rounding differs between the eager and
     # compiled runs, and training amplifies it.
-    assert len(out.members) == len(eager.members)
-    for got, want in zip(
-        (out.reference, *out.members), (eager.reference, *eager.members), strict=True
-    ):
+    assert len(out) == len(eager)
+    for got, want in zip((out.reference, *out), (eager.reference, *eager), strict=True):
         assert jnp.allclose(
             jnp.stack(got.track_range), jnp.stack(want.track_range), atol=1e-2
         )

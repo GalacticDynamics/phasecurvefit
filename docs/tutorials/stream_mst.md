@@ -160,8 +160,8 @@ backbone through them. Two properties make it safe to chain here:
 
 - **Rejected stars stay rejected.** The SOM works on exactly the set the
   previous stage visited, so the interlopers `edge_clip_sigma` cut do not come
-  back. This matters: the SOM has no outlier rejection of its own, and
-  contamination drags its backbone toward the interlopers.
+  back. This matters: we leave the SOM's own outlier rejection,
+  `outlier_mixture`, off here, and contamination drags its backbone toward the interlopers.
 - **The prior ordering seeds the lattice**, so the SOM refines it locally rather
   than re-deriving a global ordering. On this stream it leaves the MST ordering
   essentially untouched (rank correlation 0.998) and contributes the smooth
@@ -337,7 +337,7 @@ ax.legend()
 plt.show()
 ```
 
-**What to look for:** the interlopers are dark (low posterior), while the stream stays bright. When I ran it, the counts printed above gave 29 of 30 interlopers below 0.5 and 7976 of 8000 stream stars at or above it. The 24 genuine stars below 0.5 are the ones described in the paragraph above the figure.
+**What to look for:** the interlopers are dark (low posterior), while the stream stays bright. The counts printed above give 29 of 30 interlopers below 0.5 and 7976 of 8000 stream stars at or above it. The 24 genuine stars below 0.5 are the ones described in the paragraph above the figure.
 
 ## Takeaways
 

@@ -372,15 +372,16 @@ plt.show()
 Because each phase optimises a different objective, **loss values can only be
 compared within a phase**, never across a boundary:
 
-- **Phase 1** falls to about $10^{-4}$. This measures only how well the encoder
+- **Phase 1** falls steeply for about 200 epochs and then wanders between about $10^{-4}$
+  and $10^{-2}$. This measures only how well the encoder
   reproduces the walk's ordering; no track exists yet.
 - **The jump at the start of phase 2** is the loss switching to a different
   quantity (track error), computed by a freshly initialised decoder.
-- **The jump at the start of phase 3** is another switch, to an objective that
+- **The drop at the start of phase 3** is another switch, to an objective that
   adds a velocity-alignment term.
-- **Phase 3**, in the plot above, starts near 1 and falls by about two orders of
-  magnitude within about 50 epochs. After that the curve is noisy, and the last
-  epoch can read higher than earlier ones. The weight on the velocity term,
+- **Phase 3**, in the plot above, stays near $10^{-2}$ from its first epochs, with
+  spikes above it. It does not fall further, and the last epoch can read higher than
+  earlier ones. The weight on the velocity term,
   $\lambda_p$, ramps from 0.1 to 0.5 over the phase. The exact loss values depend
   on the seed and the data.
 

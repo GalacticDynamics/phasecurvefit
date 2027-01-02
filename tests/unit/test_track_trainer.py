@@ -131,6 +131,18 @@ def test_init_calls_a_decoder_callable_with_a_key_from_its_own():
     assert not _same(a.model.decoder, c.model.decoder)
 
 
+def test_init_calls_a_partial_net_with_the_key_by_name():
+    pos, vel, ordering = _data()
+    make = ft.partial(pcf.nn.FourierTrackNet, out_size=2, width_size=8, depth=1)
+    a = _trainer().init(jr.key(0), pos, vel, ordering, plan=PLAN, decoder=make)
+    b = _trainer().init(jr.key(1), pos, vel, ordering, plan=PLAN, decoder=make)
+    # The key a default decoder gets: the second half of the networks' key.
+    key = jr.split(jr.split(jr.key(0))[0])[1]
+    direct = pcf.nn.FourierTrackNet(out_size=2, width_size=8, depth=1, key=key)
+    assert _same(a.model.decoder, direct)
+    assert not _same(a.model.decoder, b.model.decoder)
+
+
 def test_init_refuses_a_decoder_that_is_neither_a_net_nor_callable():
     pos, vel, ordering = _data()
     with pytest.raises(TypeError, match="decoder"):

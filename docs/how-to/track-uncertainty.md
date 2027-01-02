@@ -12,6 +12,8 @@ This guide shows how to fit a track together with fits to bootstrap resamples of
 data, and draw a band whose width is the track's uncertainty.
 [](../explanation/track-uncertainty.md) explains what the band includes, how well it
 is calibrated, and why it is a bootstrap and not a Bayesian neural network.
+[](choose-uncertainty.md) helps you decide between this and a posterior, and the
+[tutorial](../tutorials/bootstrap_band.md) takes you through a first band step by step.
 
 ## Fit the ensemble
 
@@ -23,6 +25,7 @@ keep the example fast. On real data, keep the default epochs and use at least 20
 resamples, since the band's 95% level comes from the tails of the members.
 
 ```{code-cell} python
+import jax
 import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
@@ -39,63 +42,72 @@ vel = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
 plan = pcf.Plan(encoder=100, decoder=50, joint=50)
 pipe = pcf.TrackPipeline(plan=plan)
 ensemble = pcf.bootstrap(pipe, jr.key(0), pos, vel, n_samples=5)
-len(ensemble.members)
+len(ensemble)
 ```
 
 `ensemble.reference` is the fit to all the data, an
 {class}`~phasecurvefit.TrackResult` like the one `pipe.result` returns.
-`ensemble.members` are the fits to the resamples, each applied to all the data, so
-every member has a $\gamma$ for every sample.
+`ensemble[i]` is the fit to resample `i`, applied to all the data, so every member has a
+$\gamma$ for every sample.
 
 ## Draw the band
 
-{meth}`~phasecurvefit.TrackEnsemble.radius` gives, at points on the reference track,
-the radius of the tube about it that holds a given fraction of the members. Each fit
+{meth}`~phasecurvefit.TrackEnsemble.band_radius` gives, at points on the reference
+track, the distance from it that holds a given fraction of the members. Each fit
 has its own $\gamma$, so the members are compared with the reference in space, across
-the track, and not at equal $\gamma$.
+the track, and not at equal $\gamma$. Each member is followed along the reference, so
+where the track crosses itself it is compared on the same branch. On such a track, a
+member that covers only a small part of it can still be matched to the wrong part.
 
 ```{code-cell} python
 import matplotlib.pyplot as plt
 
 ref = ensemble.reference
 gamma = jnp.linspace(*ref.track_range, 200)
-track = ref(gamma)
-r68 = ensemble.radius(gamma, 0.68)
+r68 = ensemble.band_radius(gamma, 0.68)
 
-# the normal to the track, to draw the radius on either side of it
-tangent = jnp.stack(jnp.gradient(jnp.stack([track["x"], track["y"]]), axis=1))
-tangent = tangent / jnp.linalg.norm(tangent, axis=0)
-nx, ny = -tangent[1], tangent[0]
+# the normal to the track, to draw the band on either side of it
+track, slope = jax.jvp(ref, (gamma,), (jnp.ones_like(gamma),))
+x, y = track.values()
+dx, dy = slope.values()
+nx, ny = -dy / jnp.hypot(dx, dy), dx / jnp.hypot(dx, dy)
 
 # draw the band only where enough members reach to define it
 ok = jnp.isfinite(r68)
-x, y, r68, nx, ny = track["x"][ok], track["y"][ok], r68[ok], nx[ok], ny[ok]
 
 fig, ax = plt.subplots()
 ax.scatter(pos["x"], pos["y"], s=2, c="0.6")
-ax.plot(track["x"], track["y"], c="C0")
+ax.plot(x, y, c="C0")
 ax.fill(
-    jnp.concat([x + r68 * nx, (x - r68 * nx)[::-1]]),
-    jnp.concat([y + r68 * ny, (y - r68 * ny)[::-1]]),
+    jnp.concat([(x + r68 * nx)[ok], (x - r68 * nx)[ok][::-1]]),
+    jnp.concat([(y + r68 * ny)[ok], (y - r68 * ny)[ok][::-1]]),
     color="C0",
     alpha=0.3,
 )
 ax.set_aspect("equal")
 ```
 
-The radius is NaN where fewer than the requested fraction of members reach that far,
-usually just inside the ends of the track. A member that stops short counts as outside
-the tube, so the band never rests on the few members that happen to reach.
+The band's radius is NaN where fewer than the requested fraction of members reach that
+far, usually just inside the ends of the track. A member that stops short counts as
+outside the band, so the band never rests on the few members that happen to reach.
 
 ## Use the offsets directly
 
 {meth}`~phasecurvefit.TrackEnsemble.offsets` returns each member's offset vector from
-the reference, with shape `(n_members, len(gamma), n_spatial_dims)`. Use it for bands
+the reference, with shape `(len(ensemble), len(gamma), n_spatial_dims)`. Use it for bands
 of a different shape, such as a separate width in each direction across a 3-D track.
 
 ```{code-cell} python
 ensemble.offsets(gamma).shape
 ```
+
+## Use draws from your own model
+
+The members do not have to come from a bootstrap.
+{meth}`TrackEnsemble.from_draws <phasecurvefit.TrackEnsemble.from_draws>` takes a
+function that builds a track from one draw, the draws, and a reference track to measure
+from. The result has the same `band_radius` and `offsets`.
+[](numpyro.md#draw-the-band) does this for the posterior of a NumPyro model.
 
 ## With measurement errors
 

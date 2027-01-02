@@ -9,8 +9,8 @@ order: by default an MST backbone ([](mst.md)) refined by a self-organizing map
 ([](som.md)), or the local-flow walk ([](walk.md)). An autoencoder then gives every
 sample an ordering coordinate and fits a smooth track ([](autoencoder.md)). A
 mixture model of the stream and a background can make that fit reject interlopers
-([](outliers.md)). Refitting bootstrap resamples gives the track's uncertainty
-([](track-uncertainty.md)). Data given as an image rather than a list of samples, such as a
+([](outliers.md)). Refitting bootstrap resamples gives the track's uncertainty, and so do
+posterior draws from a NumPyro model of your own ([](track-uncertainty.md)). Data given as an image rather than a list of samples, such as a
 density map, goes through the same stages with each pixel weighted by its value
 ([](density-fields.md)).
 

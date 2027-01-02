@@ -32,7 +32,7 @@ import dataclasses
 import operator
 import zlib
 from collections.abc import Callable, Mapping
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 import equinox as eqx
 import jax
@@ -48,7 +48,7 @@ from phasecurvefit._src.custom_types import VectorComponents
 from phasecurvefit._src.nn.normalize import AbstractNormalizer
 from phasecurvefit._src.nn.plan import Plan
 from phasecurvefit._src.nn.result import TrackResult
-from phasecurvefit._src.nn.track_net import AbstractTrackNet
+from phasecurvefit._src.nn.track_net import Decoder
 from phasecurvefit._src.nn.track_trainer import (
     AlreadyDoneError,
     Projection,
@@ -67,12 +67,11 @@ from phasecurvefit._src.orderers.base import (
 from phasecurvefit._src.orderers.defaults import default_orderer
 from phasecurvefit._src.orderers.result import OrderingResult
 from phasecurvefit._src.som import SOMMixture
+from phasecurvefit._src.tracks.track import AbstractTrack, NNTrack
 
 type Stage = Literal["order", "encoder", "decoder", "joint"]
 
 _STAGES: tuple[Stage, ...] = ("order", *_PHASES)
-
-Decoder = AbstractTrackNet | Callable[[PRNGKeyArray], AbstractTrackNet] | None
 
 # --- hashing -----------------------------------------------------------------
 
@@ -388,7 +387,9 @@ class TrackPipeline(ReprMixin, eqx.Module):
         decoder
             The track net: ``None`` (a q-only `~phasecurvefit.nn.TrackNet`), a
             module such as a `~phasecurvefit.nn.PhaseSpaceTrackNet`, or a
-            callable from a key to one, for fresh weights per key.
+            callable that returns one from ``decoder(key=...)``, such as
+            ``functools.partial(FourierTrackNet, out_size=2)``, for fresh
+            weights per key.
         from_params
             `FitParams` of an earlier fit to start the networks from: their
             weights and normalizer are copied, with fresh optimizer states and
@@ -775,6 +776,15 @@ class TrackPipeline(ReprMixin, eqx.Module):
             _nn(state), q, p, None, weights=weights, track_ends=track_ends
         )
 
+    def track(self, state: FitState | FitParams, /) -> NNTrack:
+        """Return the fitted track as a value, for a NumPyro model or for plotting.
+
+        It holds the decoder, the fitted width and the frame of the normalizer, and no
+        data. See `phasecurvefit.tracks`.
+        """
+        params = self.params(state) if isinstance(state, FitState) else state
+        return NNTrack.from_params(params, lambda_v=self.trainer.lambda_v)
+
 
 def _nn(state: FitState | FitParams, /) -> TrainState | TrainParams:
     return state.train if isinstance(state, FitState) else state.nn
@@ -793,34 +803,167 @@ def _member(tree: Any, i: int, /) -> Any:
     return jax.tree.map(lambda v: v[i] if eqx.is_array(v) else v, tree)
 
 
+# Points the reference is followed at, and draws compared at once, in `offsets`.
+_N_REFERENCE: Final = 400
+_N_DRAWS: Final = 100
+
+
+def _first_lap(c: Float[Array, "K D"], /) -> Int[Array, ""]:
+    """Return the index at which ``c`` is about to come back to its start.
+
+    A ring of a little more than one turn ends by retracing its first points. This
+    finds the length of the end that lies on the start, up to a tenth of ``c``, and
+    stops two points before it. A curve that only crosses itself, or closes, has no
+    such end. The ends of a fitted ring do not meet exactly, so they may be 2% of its
+    length apart. The limit of a tenth keeps out a tight spiral of several turns.
+    """
+    k = len(c)
+    start = jnp.arange(k // 10)
+
+    def apart(m: Array, /) -> Array:
+        end = c[jnp.minimum(k - 1 - m + start, k - 1)]
+        return jnp.mean(jnp.linalg.norm(c[start] - end, axis=-1), where=start <= m)
+
+    d = jax.vmap(apart)(start)
+    length = jnp.sum(jnp.linalg.norm(jnp.diff(c, axis=0), axis=-1))
+    m = jnp.argmin(d)
+    return k - 3 - jnp.where(d[m] < 0.02 * length, m, 0)
+
+
+def _follow(
+    c: Float[Array, "K D"], v: Float[Array, "N D"], first_lap: Int[Array, ""], /
+) -> tuple[Float[Array, ""], Int[Array, " K"]]:
+    """Match each point of ``c`` to one of ``v``, never going back along ``v``.
+
+    Returns the cost of the best such match and its indices into ``v`` laid end to end
+    twice, since a ring may start elsewhere than ``c``. An open ``v`` could then stand
+    for two parts of a ``c`` that crosses itself. So if the points of ``c`` up to
+    ``first_lap`` take more than one length of ``v``, the best match to a single ``v``
+    is returned instead. The first two points of ``c`` do not count, since ``c`` may
+    start where it crosses itself. A dynamic program: ``best[j]`` is the least cost of
+    the points of ``c`` so far, with the last of them matched at ``j`` or before.
+    """
+    n = len(v)
+    index = jnp.arange(2 * n)
+    # The log keeps the points a short ``v`` does not reach from outweighing the
+    # ones it does. The spacing of ``v`` only keeps it finite.
+    spacing = jnp.mean(jnp.sum(jnp.square(jnp.diff(v, axis=0)), axis=-1))
+
+    def forward(best: Array, point: Array, /) -> tuple[Array, Array]:
+        d2 = jnp.sum(jnp.square(v - point), axis=-1)
+        cost = best + jnp.tile(jnp.log(d2 + spacing), 2)
+        best = jax.lax.cummin(cost)
+        return best, cost <= best
+
+    def backward(j: Array, is_best: Array, /) -> tuple[Array, Array]:
+        j = jnp.max(jnp.where(is_best & (index <= j), index, 0))
+        return j, j
+
+    best, is_best = jax.lax.scan(forward, jnp.zeros(2 * n, v.dtype), c)
+    last = index[jnp.array([n - 1, -1])]
+    _, match = jax.lax.scan(jax.vmap(backward, (0, None)), last, is_best, reverse=True)
+    twice = (match[first_lap, 1] - match[2, 1] <= n).astype(int)
+    return best[last[twice]], match[:, twice]
+
+
+def _identity(track: Any, /) -> Any:
+    """Make a track from a draw that already is one."""
+    return track
+
+
 class TrackEnsemble(ReprMixin, eqx.Module):
-    r"""A fit to the data and fits to bootstrap resamples of it.
+    r"""A reference track and draws of it, whose spread is the track's uncertainty.
 
-    Made by `bootstrap`, or from params by `TrackEnsemble.from_params`.
-    ``reference`` is the track fitted to all the data, and ``members`` are the
-    tracks fitted to resamples. The spread of the members about the reference
-    is the track's uncertainty.
+    The draws come from anywhere: `bootstrap` gives fits to resamples of the data,
+    and `from_draws` takes the posterior draws of a model, such as one written with
+    `phasecurvefit.numpyro`. ``len(ensemble)`` is the number of draws, and
+    ``ensemble[i]`` is the track of draw ``i``, called a member below.
 
-    Each fit has its own $\gamma$, so members are compared with the reference
+    Each member has its own $\gamma$, so members are compared with the reference
     in space: at a point on the reference, a member's offset is the vector
     from that point to the member's nearest point, minus its component along
-    the reference's tangent.
+    the reference's tangent. The member is followed along the reference, in
+    whichever direction fits, so where a track crosses itself the nearest point is
+    looked for on the same branch. A member that covers only a small part of a track
+    that crosses itself can still be matched to the wrong part.
 
-    :meth:`offsets` and :meth:`radius` only call each track on $\gamma$ and
-    read its ``track_range``, so code that uses the band should not depend on
-    the members being :class:`~phasecurvefit.TrackResult`.
+    A ring may start elsewhere than the reference. On a reference of more than one turn,
+    a member that starts where the ends overlap can be NaN at one end, for up to the
+    length of the overlap. Past 1.1 turns, members are NaN along a longer stretch. The
+    finite offsets are right in both cases. On a tight spiral of a little more than one
+    turn, whose turns lie within about 2% of its length of each other, a member that
+    stops short can get finite offsets where it does not reach.
 
     Attributes
     ----------
-    reference : TrackResult
-        The track fitted to all the data.
-    members : tuple[TrackResult, ...]
-        The tracks fitted to the resamples.
+    reference : TrackResult | AbstractTrack
+        The track that offsets are measured from. For `bootstrap` it is the fit to
+        all the data.
+    draws : Any
+        The draws, a pytree stacked along a leading axis. For `bootstrap` they are the
+        members themselves, as one stacked `~phasecurvefit.TrackResult`.
+    make : Callable
+        Builds the track of one draw.
 
     """
 
-    reference: TrackResult
-    members: tuple[TrackResult, ...]
+    reference: TrackResult | AbstractTrack
+    draws: Any
+    make: Callable[[Any], Any]
+
+    @classmethod
+    def from_draws(
+        cls,
+        make: Callable[[Any], Any],
+        draws: Any,
+        /,
+        *,
+        reference: TrackResult | AbstractTrack,
+    ) -> "TrackEnsemble":
+        r"""Build an ensemble from draws of a track's parameters.
+
+        Parameters
+        ----------
+        make
+            Builds a track from one draw, for example the code that builds it in
+            your model. It is called under ``vmap``, so it may return a
+            `~phasecurvefit.tracks.FunctionTrack` that closes over the draw.
+        draws
+            Any pytree whose arrays all have the draws along their first axis, such
+            as the dict of posterior samples from NumPyro.
+        reference
+            The track to measure offsets from, such as ``make`` of the posterior
+            median, or ``pipe.track(state)``.
+
+        Examples
+        --------
+        >>> import jax.numpy as jnp
+        >>> import jax.random as jr
+        >>> import phasecurvefit as pcf
+        >>> from phasecurvefit.tracks import Frame, FunctionTrack
+
+        >>> q = {"x": jnp.array([-5.0, 5.0]), "y": jnp.array([-5.0, 5.0])}
+        >>> frame = Frame.from_data(q)
+        >>> def circle(radius):
+        ...     fn = lambda g: {"x": radius * jnp.cos(g), "y": radius * jnp.sin(g)}
+        ...     return FunctionTrack(fn, frame)
+
+        >>> radii = 5 + 0.1 * jr.normal(jr.key(0), (500,))
+        >>> ens = pcf.TrackEnsemble.from_draws(circle, radii, reference=circle(5.0))
+        >>> len(ens)
+        500
+        >>> bool(jnp.allclose(ens.band_radius(jnp.zeros(1)), 0.1, rtol=0.1))
+        True
+
+        """
+        shapes = {jnp.shape(x)[:1] for x in jax.tree.leaves(draws) if eqx.is_array(x)}
+        if len(shapes) != 1 or shapes <= {(), (0,)}:
+            msg = (
+                "the arrays in draws need one leading axis, over at least one draw; "
+                f"they start with {sorted(shapes)}."
+            )
+            raise ValueError(msg)
+        return cls(reference=reference, draws=draws, make=make)
 
     @classmethod
     def from_params(
@@ -840,15 +983,23 @@ class TrackEnsemble(ReprMixin, eqx.Module):
         `TrackPipeline.result`. ``member_params`` is what an
         ``eqx.filter_vmap`` of ``pipe.params(pipe.fit(...)[0])`` returns.
         """
-        arrays = jax.tree.leaves(eqx.filter(member_params, eqx.is_array))
-        n = int(arrays[0].shape[0])
-        kw: dict[str, Any] = {"weights": weights}
-        return cls(
-            reference=pipe.result(reference, q, p, **kw),
-            members=tuple(
-                pipe.result(_member(member_params, i), q, p, **kw) for i in range(n)
-            ),
-        )
+
+        def result(params: FitState | FitParams, /) -> TrackResult:
+            return pipe.result(params, q, p, weights=weights)
+
+        members = eqx.filter_vmap(result)(member_params)
+        return cls.from_draws(_identity, members, reference=result(reference))
+
+    def __len__(self) -> int:
+        """Return the number of draws."""
+        arrays = jax.tree.leaves(eqx.filter(self.draws, eqx.is_array))
+        return int(arrays[0].shape[0])
+
+    def __getitem__(self, i: int, /) -> Any:
+        """Return the track of draw ``i``."""
+        # JAX clamps an index that is out of range, so iteration would never end.
+        i = range(len(self))[operator.index(i)]
+        return self.make(_member(self.draws, i))
 
     def offsets(
         self, gamma: Float[Array, " G"], /, *, n_dense: int = 1000
@@ -872,7 +1023,10 @@ class TrackEnsemble(ReprMixin, eqx.Module):
             components. With Quantity tracks they are a Quantity in the unit
             of the first position component. NaN where a member's nearest
             point is one of its ends, which means its track stops short of
-            that reference point.
+            that reference point. The nearest point is the one found by following
+            the member along the reference. That is the nearest of the whole member,
+            unless it crosses itself, folds back or strays so far that its nearest
+            points come out of order.
 
         """
         values, wrap = self._offsets(gamma, n_dense)
@@ -904,30 +1058,56 @@ class TrackEnsemble(ReprMixin, eqx.Module):
         dc = jax.vmap(jax.jacfwd(lambda g: stack(ref(g))))(gamma)
         t = dc / jnp.linalg.norm(dc, axis=-1, keepdims=True)
 
-        def one(member: TrackResult, /) -> Float[Array, "G D"]:
-            if member.track_range is None:  # pragma: no cover - training sets it
-                msg = "every member needs a track_range."
+        def along(track: Any, n: int, /) -> Float[Array, " {n}"]:
+            if track.track_range is None:
+                msg = "the reference and every member need a track_range."
                 raise ValueError(msg)
-            lo, hi = member.track_range
-            v = stack(member(jnp.linspace(lo, hi, n_dense)))
-            i = jnp.argmin(jnp.sum((v[None] - c[:, None]) ** 2, axis=-1), axis=1)
+            lo, hi = track.track_range
+            return jnp.linspace(lo, hi, n)
+
+        # Follow the reference on a grid of its own, so that the offset at one gamma
+        # does not depend on which others are asked for.
+        grid = along(ref, _N_REFERENCE)
+        c_grid = stack(ref(grid))
+        first_lap = _first_lap(c_grid)
+        after = jnp.searchsorted(grid, gamma)
+        index = jnp.arange(2 * n_dense)
+
+        def one(draw: Any, /) -> Float[Array, "G D"]:
+            member = self.make(draw)
+            v = stack(member(along(member, n_dense)))
+            # Its gamma may run the other way.
+            v = jnp.stack([v, v[::-1]])
+            cost, match = jax.vmap(_follow, (None, 0, None))(c_grid, v, first_lap)
+            way = jnp.argmin(cost)
+            v = jnp.tile(v[way], (2, 1))
+            # The nearest point between the matches two grid points either side.
+            match = jnp.pad(match[way], 2, mode="edge")
+            near = (index >= match[after, None]) & (index <= match[after + 3, None])
+            d2 = jnp.sum((v[None] - c[:, None]) ** 2, axis=-1)
+            i = jnp.argmin(jnp.where(near, d2, jnp.inf), axis=1)
             d = v[i] - c
             d = d - jnp.sum(d * t, axis=-1, keepdims=True) * t
-            stops_short = (i == 0) | (i == n_dense - 1)
+            stops_short = (i % n_dense == 0) | (i % n_dense == n_dense - 1)
             return jnp.where(stops_short[:, None], jnp.nan, d)
 
-        return jnp.stack([one(m) for m in self.members]), wrap
+        arrays, static = eqx.partition(self.draws, eqx.is_array)
+        values = jax.lax.map(
+            lambda draw: one(eqx.combine(draw, static)), arrays, batch_size=_N_DRAWS
+        )
+        return values, wrap
 
-    def radius(
+    def band_radius(
         self, gamma: Float[Array, " G"], /, level: float = 0.68, *, n_dense: int = 1000
     ) -> Float[Array, " G"] | Any:
-        r"""Radius of the tube about the reference that holds ``level`` of the members.
+        r"""Distance from the reference track that holds ``level`` of the members.
 
         At each point it is the ``level`` quantile of the members' distances
-        from the reference (the norms of :meth:`offsets`). A member whose
-        track stops short of that point counts as outside the tube, so the
-        radius is NaN where fewer than ``level`` of the members reach. Plot
-        the reference with this radius on either side of it.
+        from the reference (the norms of :meth:`offsets`), and so the radius of
+        the band about it. A member whose track stops short of that point counts
+        as outside the band, so the result is NaN where fewer than ``level`` of
+        the members reach. Plot the reference with this distance on either side
+        of it.
 
         It measures the variance of the fit and not its bias, so where the
         track bends the true curve can lie outside it more often than
@@ -987,8 +1167,9 @@ def bootstrap(
     n_samples
         Number of resamples. Each costs one fit.
     decoder
-        As for `TrackPipeline.init`. A callable gives each member fresh
-        weights.
+        As for `TrackPipeline.init`. A callable, such as
+        ``functools.partial(FourierTrackNet, out_size=2)``, is called as
+        ``decoder(key=...)`` and gives each member fresh weights.
     weights, position_errors, velocity_errors, metadata
         As for `TrackPipeline.init`; resampled with the tracers.
     exclude
@@ -1011,7 +1192,7 @@ def bootstrap(
     >>> p = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
     >>> pipe = pcf.TrackPipeline(plan=pcf.Plan(encoder=5, decoder=5, joint=5))
     >>> ens = pcf.bootstrap(pipe, jr.key(0), q, p, n_samples=2)
-    >>> len(ens.members)
+    >>> len(ens)
     2
     >>> gamma = jnp.linspace(*ens.reference.track_range, 5)
     >>> ens.offsets(gamma).shape

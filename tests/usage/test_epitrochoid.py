@@ -1,6 +1,7 @@
 """Matplotlib tests for epitrochoid autoencoder fitting."""
 
 from collections.abc import Mapping
+from functools import partial
 from typing import TYPE_CHECKING
 
 import jax
@@ -147,7 +148,7 @@ def test_epitrochoid_autoencoder_fit() -> "Figure":
         ps,
         walkresult,
         plan=pcf.nn.Plan(),
-        decoder=lambda k: pcf.nn.TrackNet(out_size=2, width_size=128, depth=4, key=k),
+        decoder=partial(pcf.nn.TrackNet, out_size=2, width_size=128, depth=4),
     )
     state, _ = trainer.run(state, trainer.prepare(qs, ps, walkresult))
     result = trainer.result(state, qs, ps, walkresult)
@@ -168,8 +169,9 @@ def test_epitrochoid_autoencoder_fit() -> "Figure":
     # Extract values from Quantities for plotting
     qs_x_vals = jnp.asarray(u.ustrip(qs["x"]))
     qs_y_vals = jnp.asarray(u.ustrip(qs["y"]))
-    qs_pred_x_vals = jnp.asarray(u.ustrip(qs_pred["x"]))
-    qs_pred_y_vals = jnp.asarray(u.ustrip(qs_pred["y"]))
+    # These are Quantities, typed as the arrays of a bare result.
+    qs_pred_x_vals = jnp.asarray(u.ustrip(qs_pred["x"]))  # type: ignore[call-overload]
+    qs_pred_y_vals = jnp.asarray(u.ustrip(qs_pred["y"]))  # type: ignore[call-overload]
 
     # Plot all points with gradient coloring
     ax.scatter(

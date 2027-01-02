@@ -10,6 +10,7 @@ full test matrix doesn't repeat them.
 """
 
 import importlib
+import importlib.util
 import os
 
 import jax.numpy as jnp
@@ -26,11 +27,19 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.mark.parametrize(
-    "name", ["metrics", "neighbors", "nn", "orderers", "strats", "w"]
+    "name", ["metrics", "neighbors", "nn", "orderers", "strats", "tracks", "w"]
 )
 def test_public_submodules_import(name):
     """Each public submodule imports with core dependencies only."""
     importlib.import_module(f"phasecurvefit.{name}")
+
+
+def test_numpyro_module_names_its_extra():
+    """Without NumPyro, the module says which extra to install."""
+    if importlib.util.find_spec("numpyro") is not None:
+        pytest.skip("NumPyro is installed")
+    with pytest.raises(ImportError, match=r"phasecurvefit\[numpyro\]"):
+        importlib.import_module("phasecurvefit.numpyro")
 
 
 def _shuffled_line(n=20):

@@ -136,13 +136,14 @@ or background mixture ([](../how-to/som.md)).
 | `weights` | `None` | per-sample weights, passed to the orderer and on to training |
 | `position_errors` | `None` | 1σ position error of each sample, a dict with the positions' keys; used in the joint phase of training (see [](../how-to/track-uncertainty.md)) |
 | `velocity_errors` | `None` | 1σ velocity error of each sample, a dict with the velocities' keys; used by a phase-space decoder |
-| `decoder` | `None` | the track net: `None` (a position-only `TrackNet`), a module such as a `PhaseSpaceTrackNet`, or a function from a key to one |
+| `decoder` | `None` | the track net: `None` (a position-only `TrackNet`), a module such as a `PhaseSpaceTrackNet`, or a callable that returns one from `decoder(key=...)`, such as `functools.partial(FourierTrackNet, out_size=2)` |
 | `from_params` | `None` | the `FitParams` of an earlier fit to start the networks from |
 | `normalizer` | `"auto"` | `"auto"` fits it to the data or keeps the one of `from_params`, `"refit"` always fits it, or pass a normalizer |
+| `exclude` | `None` | `fit` only: a boolean per sample, `True` to keep it out of the track fit |
 
 `run(state, q, p, num_epochs=...)` takes `num_epochs`: `None` runs what the plan has
 left, and a mapping such as `{"joint": 100}` runs that many more steps of each stage
-it names. `result` takes `track_ends` (see `TrackTrainer.result` below).
+it names. It takes `exclude` as `fit` does. `result` takes `track_ends` (see `TrackTrainer.result` below).
 
 ## `bootstrap`
 
@@ -154,17 +155,39 @@ track's uncertainty ([](../how-to/track-uncertainty.md)). It takes a
 |---|---|---|
 | `key` | required | random key, split for the reference fit and for each member |
 | `n_samples` | `20` | number of resamples; each costs one `pipe.fit` |
-| `decoder` | `None` | as for `TrackPipeline.init`; a function from a key gives each member fresh weights |
+| `decoder` | `None` | as for `TrackPipeline.init`; a callable gives each member fresh weights |
 | `weights` | `None` | per-sample weights, resampled with the samples |
 | `position_errors`, `velocity_errors` | `None` | per-sample errors, resampled with their samples |
+| `exclude` | `None` | a boolean per sample, `True` to keep it out of the track fits; resampled with the samples |
 | `metadata` | `None` | a `StateMetadata` with the unit system of Quantity data |
 
-{class}`~phasecurvefit.TrackEnsemble`, which it returns:
+{class}`~phasecurvefit.TrackEnsemble`, which it returns. `len(ensemble)` is the number of
+members and `ensemble[i]` is one of them:
 
 | Method | Option | Default | Meaning |
 |---|---|---|---|
+| `from_draws(make, draws)` | `reference` | required | the track that offsets are measured from, for draws from your own model |
 | `offsets(gamma)` | `n_dense` | `1000` | points per member track searched for the nearest one |
-| `radius(gamma, level)` | `level` | `0.68` | fraction of members inside the tube |
+| `band_radius(gamma, level)` | `level` | `0.68` | fraction of members inside the band |
+| `band_radius(gamma, level)` | `n_dense` | `1000` | as for `offsets` |
+
+## `stream`
+
+{func}`phasecurvefit.numpyro.stream`: a stream in a NumPyro model
+([](../how-to/numpyro.md)). It is called as `stream(name, track, w, ...)`. `w` holds the
+stars as `track.frame.stack` returns them, or is `None` to draw stars instead.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `f` | required | prior probability that a star belongs to the stream |
+| `bg` | required | NumPyro distribution of the stars that do not |
+| `n` | `None` | number of stars to draw when `w` is `None` |
+| `mask` | `None` | a boolean per star, `False` to leave it out; its row may be NaN |
+| `weights` | `None` | counts: a star of weight 2 is two stars, and one of weight 0 is absent |
+| `err`, `verr` | `None` | 1σ errors of each star's position and velocity, dicts like the data |
+| `tie` | `None` | a `VelocityTie`, which ties the velocities to the tangent of a track that has no velocity curve |
+| `n_grid` | `64` | number of $\gamma$ values the stream sums over |
+| `plate_dim` | `None` | dimension of the plate over the stars; `None` takes the next free one |
 
 ## `TrackTrainer`
 

@@ -85,8 +85,12 @@ Querying it is cheaper and more accurate than grepping. The rules:
   default orderer adds a `SOMMixture`. `Plan.order` sets the orderer's steps.
 - `bootstrap(pipe, key, q, p, n_samples=...)` refits the track on resampled data
   (one `filter_vmap` program) and returns a `TrackEnsemble` whose members are
-  applied to all the data (`offsets`, `radius`); `combine_results` merges
-  results.
+  applied to all the data; `combine_results` merges results.
+- `TrackEnsemble` is a reference track, a pytree of draws with a leading axis
+  and a function `make` from one draw to a track (`offsets`, `band_radius`,
+  `len(ens)`, `ens[i]`). `TrackEnsemble.from_draws(make, draws, reference=...)`
+  builds it from any draws, such as a NumPyro posterior; `make` runs inside the
+  `vmap`.
 - `fit_track`, `bootstrap_track` and `default_pipeline` were **removed** in
   v0.5; `AutoencoderResult` is now `TrackResult`.
 - `walk_local_flow` was **removed** in v0.4; use `order()` with
@@ -95,6 +99,20 @@ Querying it is cheaper and more accurate than grepping. The rules:
   strategy.
 - Phase-space data: Two dicts with matching keys, e.g.,
   `{"x": array, "y": array}` for positions and velocities.
+
+### Tracks and NumPyro (`phasecurvefit.tracks`, `phasecurvefit.numpyro`)
+
+- `phasecurvefit.tracks` (no NumPyro import): `Frame` (data ↔ model
+  coordinates), `AbstractTrack` and its `NNTrack` (from `pipe.track(state)`),
+  `HSGPTrack` (started from `hsgp_start`), `FunctionTrack`; `VelocityTie`
+- `phasecurvefit.numpyro` (extra `numpyro`, never imported by
+  `import phasecurvefit`): `StreamDist`, `stream`, `uniform_background`,
+  `bayes_module`, `from_numpyro`. `StreamDist` wraps NumPyro's mixtures. Use
+  NumPyro's own functions where it has them: `eqx_module` for weights as params,
+  `init_to_mean` to start at trained weights
+- The library sets no priors on track parameters, except on network weights in
+  `bayes_module`. Track-level terms (coupling, your own) stay out of the
+  per-star `log_prob`; the user's model adds them once
 
 ### Neighbor Search (`phasecurvefit.neighbors`)
 
@@ -186,6 +204,8 @@ back on the result (see "Units in the orderers" below).
   - `metrics.py`: Distance metric classes
   - `strats.py`: Query strategy classes
   - `nn.py`: Neural network module
+  - `tracks.py`, `numpyro.py`: tracks as values, streams as NumPyro
+    distributions
   - `w.py`: Phase-space utilities (distances, directions, similarities)
 - `/src/phasecurvefit/_src/`: Private implementation
   - `orderers/`: `base.py` (`order()`, `AbstractOrderer`), `localflow.py`,
@@ -201,6 +221,8 @@ back on the result (see "Units in the orderers" below).
     `bootstrap`, `TrackEnsemble`
   - `nn/`: Neural networks, training, and membership (Equinox), including
     `track_net.py`, `phase_space_track_net.py`, and `coupling.py`
+  - `tracks/`: `frame.py`, `track.py` (no NumPyro); `stream.py`, `modules.py`
+    (NumPyro)
   - `metrics.py`: Metric base classes and implementations
   - `strategies.py`: Query strategy classes
   - `query_config.py`: `WalkConfig`
@@ -209,7 +231,8 @@ back on the result (see "Units in the orderers" below).
   - `interop_unxt.py`: `unxt` Quantity support: the orderers' unit-stripping
     dispatches, plus plum and Quax dispatches for the phase-space utilities
 - `/docs/`: Diátaxis layout. `start/` (what it does, is it right, install,
-  quickstart), `tutorials/` (executed notebooks), `how-to/` (one task per page),
+  quickstart), `tutorials/` (lessons, executed notebooks), `examples/` (whole
+  analyses, executed notebooks), `how-to/` ("Guides", one task per page),
   `explanation/` ("How it works"), `reference/` (API, options, result, citation;
   `reference/migration/` records API changes per version). Old `guides/*` URLs
   redirect via `redirects` in `docs/conf.py`

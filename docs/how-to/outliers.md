@@ -99,9 +99,9 @@ explains why).
 
 ## What to expect
 
-These numbers were measured with v0.4, whose default `lambda_p` ramp was
-`(1.0, 5.0)` and whose velocity term had no gradient. I have not repeated them with
-v0.5 ([](../reference/migration/v0.4-to-v0.5.md)).
+These numbers are for v0.4 with its default settings: a `lambda_p` ramp of
+`(1.0, 5.0)`, and a velocity term without a gradient
+([](../reference/migration/v0.4-to-v0.5.md)).
 
 On a synthetic arc of 400 members with width $\sigma = 0.15$, plus 30 outliers
 displaced across the track, thresholding the posterior at 0.5 gave:
@@ -149,3 +149,9 @@ every pixel on the curve. It
 rejected every pixel of the two blobs 2.0 and 3.2 from the curve. The third blob's
 centre is 0.59 from the curve, inside its half-width of 0.63 there, and the blob
 stayed a member.
+
+## Use a background of your own
+
+The mixture here has a uniform background. If you can write down a better one, put the
+stream into a NumPyro model, where {func}`~phasecurvefit.numpyro.stream` takes the
+background as `bg=` and the prior membership probability as `f=` ([](numpyro.md)).

@@ -25,6 +25,8 @@ the ordering needs the SOM paper and no other:
 | **momentum-weighted ordering**: {class}`~phasecurvefit.orderers.LocalFlowOrderer`, the default {class}`~phasecurvefit.metrics.AlignedMomentumDistanceMetric` | Nibauer et al. (2022) |
 | the **autoencoder**: {class}`~phasecurvefit.nn.PathAutoencoder`, {class}`~phasecurvefit.nn.TrackTrainer`, {class}`~phasecurvefit.TrackPipeline` | Nibauer et al. (2022) |
 | **mixture-model membership** for outlier rejection: {class}`~phasecurvefit.nn.MixtureMembershipConfig` (see [](../explanation/outliers.md)) | Hogg, Bovy & Lang (2010) |
+| a NumPyro model: anything in {mod}`phasecurvefit.numpyro` | Phan, Pradhan & Jankowiak (2019) |
+| the **Hilbert-space Gaussian process track**: {class}`~phasecurvefit.tracks.HSGPTrack` | Riutort-Mayol et al. (2023) |
 | {class}`~phasecurvefit.orderers.MSTOrderer` alone | nothing beyond the package |
 
 These add up. A {class}`~phasecurvefit.TrackPipeline` with its default orderer runs
@@ -91,5 +93,38 @@ The method implemented is in §2.2 and Appendix A of the paper; see the
   eprint={1008.4686},
   archivePrefix={arXiv},
   primaryClass={astro-ph.IM}
+}
+```
+
+### Phan, Pradhan & Jankowiak (2019): NumPyro
+
+```bibtex
+@article{phan2019composable,
+  title={Composable Effects for Flexible and Accelerated Probabilistic Programming
+         in NumPyro},
+  author={Phan, Du and Pradhan, Neeraj and Jankowiak, Martin},
+  journal={arXiv preprint arXiv:1912.11554},
+  year={2019},
+  eprint={1912.11554},
+  archivePrefix={arXiv}
+}
+```
+
+### Riutort-Mayol et al. (2023): the Hilbert-space Gaussian process
+
+```bibtex
+@article{riutortmayol2023practical,
+  title={Practical Hilbert space approximate Bayesian Gaussian processes for
+         probabilistic programming},
+  author={Riutort-Mayol, Gabriel and B{\"u}rkner, Paul-Christian and
+          Andersen, Michael R. and Solin, Arno and Vehtari, Aki},
+  journal={Statistics and Computing},
+  volume={33},
+  number={1},
+  pages={17},
+  year={2023},
+  doi={10.1007/s11222-022-10167-2},
+  eprint={2004.11408},
+  archivePrefix={arXiv}
 }
 ```

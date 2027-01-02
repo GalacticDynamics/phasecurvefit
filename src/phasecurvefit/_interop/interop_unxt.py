@@ -50,6 +50,7 @@ from phasecurvefit._src.checks import check_matching_keys
 from phasecurvefit._src.nn.normalize import StandardScalerNormalizer
 from phasecurvefit._src.nn.order_net import _chord_values
 from phasecurvefit._src.orderers import base as _base
+from phasecurvefit._src.tracks import frame as _frame
 
 RQSz0: TypeAlias = Real[AbcQ, " "]  # noqa: UP040
 ScalarQComponents: TypeAlias = Mapping[str, RQSz0]  # noqa: UP040
@@ -233,7 +234,7 @@ def transform_velocity_errors(
 def _chord_values_quantity(chord: AbcQ, /) -> Float[Array, " N"]:
     # Training uses only ratios of the chord (s / s_total), so any one length
     # unit gives the same target. unxt 2 refuses ``jnp.asarray`` on a Quantity.
-    return u.ustrip(chord.unit, chord)  # type: ignore[return-value]  # unxt.ustrip returns an Array here
+    return u.ustrip(chord.unit, chord)
 
 
 # ==============================================================================
@@ -348,3 +349,36 @@ def attach_units(
             _chord_unit(positions, usys), u.Q(chord, length_unit)
         )
     return dataclasses.replace(result, **changes)
+
+
+# ==============================================================================
+# Track frames
+# ==============================================================================
+
+_NO_USYS = (
+    "the data are Quantities and the frame has no unit system; pass usys=, or fit "
+    "with metadata=StateMetadata(usys=...)."
+)
+
+
+@_frame.component_unit.dispatch  # type: ignore[attr-defined, untyped-decorator]  # plum Function, typed as the def
+def component_unit(x: AbcQ, usys: u.AbstractUnitSystem, /) -> object:
+    """Return the unit of ``usys`` with the dimension of ``x``."""
+    return usys[u.dimension_of(x)]
+
+
+@_frame.strip_unit.dispatch
+def strip_unit(x: AbcQ, unit: u.AbstractUnit, /) -> object:
+    """Convert to ``unit``; a Quantity of another dimension raises."""
+    return u.ustrip(unit, x)
+
+
+@_frame.strip_unit.dispatch
+def strip_unit(x: AbcQ, unit: None, /) -> object:
+    raise TypeError(_NO_USYS)
+
+
+@_frame.attach_unit.dispatch  # type: ignore[attr-defined, untyped-decorator]  # plum Function, typed as the def
+def attach_unit(x: object, unit: u.AbstractUnit, /) -> object:
+    """Return ``x`` as a Quantity in ``unit``."""
+    return u.Q(x, unit)

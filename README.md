@@ -39,8 +39,8 @@ Or with uv:
 uv add phasecurvefit --extra all
 ```
 
-The `all` extra adds the optional `unxt` (physical units) and `jaxkd` (KD-tree
-query strategy) dependencies. The
+The `all` extra adds the optional `unxt` (physical units), `jaxkd` (KD-tree
+query strategy) and `numpyro` (streams in NumPyro models) dependencies. The
 [install page](https://galacticdynamics.github.io/phasecurvefit/latest/start/install.html)
 lists every extra, and covers GPU installs and installing from source.
 
@@ -93,6 +93,8 @@ autoencoder, see:
 - [Restrict the walk with a KD-tree](https://galacticdynamics.github.io/phasecurvefit/latest/how-to/kdtree.html)
   and
   [write a custom query strategy](https://galacticdynamics.github.io/phasecurvefit/latest/how-to/custom-strategy.html)
+- [Put an uncertainty band on the track](https://galacticdynamics.github.io/phasecurvefit/latest/tutorials/bootstrap_band.html)
+- [Write a NumPyro stream model](https://galacticdynamics.github.io/phasecurvefit/latest/tutorials/numpyro_stream.html)
 - [Use physical units](https://galacticdynamics.github.io/phasecurvefit/latest/how-to/units.html)
 - [API reference](https://galacticdynamics.github.io/phasecurvefit/latest/reference/index.html)
 
