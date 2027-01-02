@@ -18,6 +18,28 @@ with matching keys, one array per coordinate, in any number of dimensions:
   $\gamma$. {class}`~phasecurvefit.TrackPipeline` runs the ordering and the fit together.
 - **Membership.** A stream-plus-background mixture model gives each sample a
   probability of belonging to the curve, for data with interlopers.
+- **An uncertainty.** Refits to resampled data, or draws from a NumPyro model of your
+  own, give a band around the track.
+
+(pipeline-map)=
+
+## From data to an answer
+
+In this table `pipe` is a {class}`~phasecurvefit.TrackPipeline`, and `pnp` is {mod}`phasecurvefit.numpyro`.
+
+| Call | Gives you | Go next |
+|---|---|---|
+| `pcf.order(q, p)` | an `OrderingResult`: the order of the samples, and positions along it at any $\gamma$ | [](../how-to/choose-orderer.md) |
+| `state, info = pipe.fit(key, q, p)` | a `FitState`: the trained fit, without the data | [](../how-to/autoencoder.md) |
+| `pipe.result(state, q, p)` | a `TrackResult`: the track, and $\gamma$ and membership for every sample | [](../reference/result.md) |
+| `pcf.bootstrap(pipe, key, q, p)` | a `TrackEnsemble`: a band from refits | [](../tutorials/bootstrap_band.md) |
+| `pipe.track(state)` | the track as a value, with its `frame` | [](../how-to/numpyro.md) |
+| `pnp.stream(name, track, w, ...)` in a model of yours | the likelihood of the stars, and each star's membership probability | [](../tutorials/numpyro_stream.md) |
+| `pcf.TrackEnsemble.from_draws(make_track, draws, reference=...)` | a `TrackEnsemble`: a band from draws | [](../tutorials/numpyro_stream.md) |
+
+`pipe.fit` runs the ordering itself, so you call `pcf.order` only when the order is all
+you want. Stop at `pipe.result` if a track is enough, and at `pcf.bootstrap` if you also
+need its uncertainty. The last three rows are for a model of your own.
 
 ## The default pipeline
 
@@ -28,8 +50,9 @@ self-organizing map then averages over many samples along that backbone, which
 smooths the ordering against local noise. The map needs at least 15 samples, so for fewer,
 pass `pcf.orderers.MSTOrderer()` as the orderer. Both stages weigh position against
 velocity: two nearby samples moving in different directions are kept apart, so where
-a curve crosses itself the ordering crosses straight over. The velocities also set
-the direction, so that $\gamma$ increases along the flow. On a curve that crosses
+a curve crosses itself the ordering usually crosses straight over. It can still take the
+wrong branch, so plot the order to check it ([](../how-to/choose-orderer.md)). The
+velocities also set the direction, so that $\gamma$ increases along the flow. On a curve that crosses
 itself many times, a walk that follows the velocity does better. {class}`~phasecurvefit.TrackPipeline` adds the
 autoencoder on top.
 
@@ -40,8 +63,9 @@ crosses itself. [](is-it-right.md) matches your data to an orderer.
 ## Built on JAX
 
 The orderers, distance metrics and neural networks are written in JAX and are
-[Equinox](https://docs.kidger.site/equinox/) modules. The local-flow walk and the
-MST orderer work under `jit`, `vmap` and `grad`, and everything runs on CPU or GPU.
+[Equinox](https://docs.kidger.site/equinox/) modules. The orderers work under `jit`,
+`vmap` and `grad`, a whole fit works under `jit` and `vmap`, and everything runs on CPU
+or GPU. [](../how-to/jax.md) lists the exceptions.
 Inputs may carry physical units through [`unxt`](https://unxt.readthedocs.io).
 
 ## Read next

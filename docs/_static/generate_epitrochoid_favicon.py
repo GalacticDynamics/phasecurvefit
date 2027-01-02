@@ -11,6 +11,7 @@ This script:
 
 import sys
 from collections.abc import Mapping
+from functools import partial
 from pathlib import Path
 
 import jax
@@ -158,7 +159,7 @@ def main(
         ps,
         walkresult,
         plan=pcf.nn.Plan(),
-        decoder=lambda k: pcf.nn.TrackNet(out_size=2, width_size=128, depth=4, key=k),
+        decoder=partial(pcf.nn.TrackNet, out_size=2, width_size=128, depth=4),
     )
     state, info = trainer.run(state, trainer.prepare(qs, ps, walkresult))
     losses = info.loss

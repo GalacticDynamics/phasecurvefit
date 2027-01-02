@@ -106,9 +106,10 @@ exclude_patterns = [
     "superpowers",  # local design notes, git-ignored
     "_build",
     "**.ipynb_checkpoints",
-    # Each tutorial's source is its MyST Markdown file. The .ipynb is generated
-    # from it, only for the Colab badges.
+    # The source of each tutorial and example is its MyST Markdown file. The
+    # .ipynb is generated from it, only for the Colab badges.
     "tutorials/*.ipynb",
+    "examples/*.ipynb",
     "Thumbs.db",
     ".DS_Store",
     ".env",
@@ -127,6 +128,7 @@ intersphinx_mapping = {
     "jaxtyping": ("https://docs.kidger.site/jaxtyping/", None),
     "equinox": ("https://docs.kidger.site/equinox/", None),
     "numpy": ("https://numpy.org/doc/stable/", None),
+    "numpyro": ("https://num.pyro.ai/en/stable/", None),
 }
 
 # -- Napoleon settings ---------------------------------------------------
@@ -184,6 +186,8 @@ nitpick_ignore_regex: Final[list[tuple[str, str]]] = [
     # ``eqx.Module`` as a base class (``Plan``, ``TrainState``): its inventory entry
     # is ``equinox.Module``, and docs.kidger.site is not always reachable
     ("py:class", r"^equinox\._module\..*"),
+    # NumPyro's private alias, in the signatures of its distributions
+    ("py:class", r"^numpyro\._typing\..*"),
     # unxt / Python typing names missing from their projects' inventories
     ("py:class", r"^(?:unxt\.)?(?:AbstractQuantity|Quantity)$"),
     ("py:data", r"^typing\.Union$"),

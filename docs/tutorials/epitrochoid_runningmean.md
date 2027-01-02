@@ -102,7 +102,7 @@ def make_self_intersecting_stream(
     t_end = 355.0 * jnp.pi / 180.0
     t = jnp.linspace(t_start, t_end, n)
 
-    ratio = (R + r) / r  # = 5 internal rotations per outer rotation
+    ratio = (R + r) / r  # internal rotations per outer rotation
     x0 = scale * ((R + r) * jnp.cos(t) - d * jnp.cos(ratio * t)) / 5.0
     y0 = scale * ((R + r) * jnp.sin(t) - d * jnp.sin(ratio * t)) / 5.0
 

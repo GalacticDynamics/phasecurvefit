@@ -8,7 +8,7 @@ __all__: tuple[str, ...] = (
 
 import abc
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import equinox as eqx
 import jax
@@ -58,6 +58,17 @@ class AbstractTrackNet(ReprMixin, eqx.Module):
     ) -> Float[Array, " {self.out_size}"]:
         """Reconstruct the position at ordering parameter ``gamma``."""
         ...
+
+
+@runtime_checkable
+class DecoderFactory(Protocol):
+    """A callable that builds a track net from a key, passed by name."""
+
+    def __call__(self, *, key: PRNGKeyArray) -> AbstractTrackNet: ...
+
+
+# What the ``decoder`` argument of the trainer and the pipeline accepts.
+Decoder = AbstractTrackNet | DecoderFactory | None
 
 
 class TrackNet(AbstractTrackNet):

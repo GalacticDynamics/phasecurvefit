@@ -13,6 +13,8 @@ kernelspec:
 
 # Outlier rejection with mixture-model membership
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/GalacticDynamics/phasecurvefit/blob/main/docs/tutorials/outlier_rejection.ipynb)
+
 The MST (or phase-flow walk) orders every tracer it is given. It is a *spanning*
 structure — it has no reject option, so an outlier simply gets attached by its
 cheapest edge and inherits a $\gamma$ like everyone else.

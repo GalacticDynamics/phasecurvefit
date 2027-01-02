@@ -123,6 +123,12 @@ $\gamma$, and the membership head keeps training on the frozen features, so the 
 can still learn which stars to reject. On the same data and seeds, none of the fits
 collapsed, and every one rejected all 25 interlopers (also measured with v0.4).
 
+## The same mixture in NumPyro
+
+{func}`phasecurvefit.numpyro.stream` is this mixture with each star's $\gamma$ summed
+out instead of taken from the encoder ([](../how-to/numpyro.md)). Its background and the
+prior membership probability are yours to choose.
+
 ## What it does not fix
 
 The encoder's negatives are still uniform in the box, so its prior $\pi_n$ remains a

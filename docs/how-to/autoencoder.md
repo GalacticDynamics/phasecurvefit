@@ -111,6 +111,11 @@ within a phase. The
 [stream autoencoder tutorial](../tutorials/stream_autoencoder.md) shows how to
 read the loss curve and check the final model.
 
+With a {class}`~phasecurvefit.TrackPipeline` you can go on from here.
+{func}`~phasecurvefit.bootstrap` puts a band on the track ([](track-uncertainty.md)), and
+`pipe.track(state)` gives the track as a value for a model of your own
+([](numpyro.md)).
+
 ## Change the training settings
 
 The {class}`~phasecurvefit.Plan` sets the epochs of each phase, and the
@@ -193,9 +198,7 @@ trainer = pcf.nn.TrackTrainer(
     lambda_v=100.0,
 )
 plan = pcf.nn.Plan(encoder=100, decoder=50, joint=100)
-state = trainer.init(
-    jr.key(1), pos, vel, ordering, plan=plan, decoder=make_decoder
-)
+state = trainer.init(jr.key(1), pos, vel, ordering, plan=plan, decoder=make_decoder)
 state, info = trainer.run(state, trainer.prepare(pos, vel, ordering))
 result = trainer.result(state, pos, vel, ordering)
 
@@ -205,8 +208,8 @@ theta = result.misalignment(gamma)  # radians, in [0, pi]
 kappa = result.coupling_kappa(gamma)  # fitted strength along the track
 ```
 
-`decoder=` takes the decoder itself or, as here, a function from a key to a decoder,
-which gives fresh weights for each key.
+`decoder=` takes the decoder itself or, as here, a function that is called as
+`make_decoder(key=...)` and returns a decoder, which gives fresh weights for each key.
 
 `track_pos` and `track_vel` are dicts of components in physical units, with the keys of
 the data you trained on. `track_pos` equals `result(gamma)`.
@@ -227,9 +230,7 @@ decoder has about half the parameters of two networks of the same width and dept
 options:
 
 ```{code-cell} python
-decoder = pcf.nn.SharedPhaseSpaceTrackNet(
-    2, width_size=32, depth=2, key=jr.key(0)
-)
+decoder = pcf.nn.SharedPhaseSpaceTrackNet(2, width_size=32, depth=2, key=jr.key(0))
 ```
 
 Use it when the position and the velocity curves have the same structure, for example
@@ -315,10 +316,8 @@ units.
 The learned strength also needs a long phase 3 to show contrast along the track. The
 validation stream has a stretch where the velocity is tilted off the track. There the
 strength stayed near its starting value, `kappa_init` (10 by default), and over the
-aligned stretches it rose. The ratio of the mean strength off the tilted stretch to the
-mean strength on it was close to 1 after 300 epochs with a batch size of 100, and
-above 10 after 1000 epochs (about 84 with a batch size of 32; the integration test
-checks it is above 10). A few epochs, as in the example above, leave the strength
+aligned stretches it rose. [](../explanation/autoencoder.md) gives the contrast measured
+for three training lengths. A few epochs, as in the example above, leave the strength
 within a factor of two of its starting value everywhere.
 
 ### Weight by the velocity errors

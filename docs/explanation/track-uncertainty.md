@@ -4,7 +4,8 @@ A fitted track comes from one draw of the data, and a different draw from the sa
 stream would give a slightly different track. This page explains where that
 uncertainty comes from, why phasecurvefit estimates it with a bootstrap of the whole
 pipeline, and how well the resulting bands are calibrated.
-[](../how-to/track-uncertainty.md) shows how to compute them.
+[](../how-to/track-uncertainty.md) shows how to compute them, and
+[](../how-to/choose-uncertainty.md) helps you pick between a bootstrap and a posterior.
 
 ## Where the uncertainty enters
 
@@ -20,9 +21,10 @@ The track passes through four stages, and each adds its own uncertainty.
 - The decoder. Even with the ordering, membership and $\gamma$ fixed, the track is
   fitted to noisy positions.
 
-The first three are discrete choices or come from networks trained on them, so no
-likelihood connects them to the data. A posterior over the decoder's weights alone
-holds them fixed.
+In the pipeline the first three are discrete choices or come from networks trained on
+them, so no likelihood connects them to the data. A posterior over the decoder's weights
+alone holds them fixed. A model that sums over $\gamma$ and membership does not, and
+[the section below](#a-posterior-from-your-own-model) compares it with the bootstrap.
 
 ## Methods considered
 
@@ -38,8 +40,8 @@ holds them fixed.
 | SWAG (Maddox et al. 2019) | about one fit | decoder, near one optimum | no |
 | Gaussian process on the residuals | about one fit | decoder, with $\gamma$ fixed | no |
 
-Every method below the bootstrap puts a posterior on the decoder only, given one
-ordering, one membership and one set of $\gamma$. A posterior also needs a likelihood.
+Every method below the bootstrap in this table puts a posterior on the decoder only,
+given one ordering, one membership and one set of $\gamma$. A posterior also needs a likelihood.
 The default joint loss is a weighted sum of a squared distance and a velocity-alignment
 term, with no noise model, so a Gaussian noise level has to be added for any of them.
 The mixture model of [](outliers.md) supplies one, $\sigma(\gamma)$, but only when it
@@ -49,10 +51,28 @@ the weighted loss is a pseudo-likelihood and its curvature isn't an uncertainty
 
 The decoder's last layer is linear, so with a Gaussian likelihood and prior the
 posterior over it is Gaussian, and the Laplace approximation is exact. HMC on the
-last layer would sample the same distribution, so it was not run separately.
-Full-network HMC, VI, MC dropout, SWAG and a GP on the residuals were not run. They
-all leave the ordering, membership and $\gamma$ fixed, and the v0.4 measurements
+last layer would sample the same distribution.
+Full-network HMC, VI, MC dropout, SWAG and a GP on the residuals all
+leave the ordering, membership and $\gamma$ fixed, and the v0.4 measurements
 below show that the decoder alone carries only part of the variance.
+
+## A posterior from your own model
+
+You can also write the stream as a likelihood, with
+{func}`phasecurvefit.numpyro.stream`, and sample the track's posterior
+([](../how-to/numpyro.md)). The two answer different questions.
+
+- The bootstrap refits every stage on resampled data, the ordering included. It needs no
+  likelihood, no priors and no NumPyro.
+- The posterior is conditional on the model you write: its priors, the shape of its
+  width and its background. Its likelihood sums over each star's $\gamma$ and over
+  whether the star is a member, so neither is held fixed. The ordering is not refitted.
+  It chooses where the inference starts, and with
+  {func}`~phasecurvefit.numpyro.bayes_module` it also set the trained weights that the
+  priors are centred on.
+
+Both give a {class}`~phasecurvefit.TrackEnsemble`, so the band is drawn and compared in
+the same way. The measurements below are for the bootstrap.
 
 ## Measured calibration
 
@@ -60,11 +80,10 @@ The test data are a sine-shaped arc, $x = 10 s$, $y = 2 \sin(1.5 \pi s)$, with 4
 samples, a Gaussian width of 0.2 across the track, and velocities along it. There
 were 12 independent datasets and 20 members per ensemble, with the default
 `TrainingConfig` of v0.4, whose `lambda_p` ramp was
-`(1.0, 5.0)`. In v0.4 the velocity term had no gradient, and v0.5 changes both that and
-the default ramp (see [](../reference/migration/v0.4-to-v0.5.md)), so I have not
-re-measured these numbers with v0.5. At 46 points along the true curve, I took
-each member's signed offset along the true normal, and counted the true curve as
-covered when the offset 0 lay inside the central 68% or 95% of the members.
+`(1.0, 5.0)`. These numbers were measured with v0.4, which used a different default ramp
+and whose velocity term had no gradient ([](../reference/migration/v0.4-to-v0.5.md)).
+At 46 points along the true curve, the test compares each member's signed offset along
+the true normal with 0. The true curve counts as covered when the offset 0 lay inside the central 68% or 95% of the members.
 
 | method | 68% coverage | 95% coverage | 68% half-width | cost per member |
 |---|---|---|---|---|
@@ -80,8 +99,8 @@ rows were measured on an earlier version of the pipeline, before the fit used a
 and 0.85, so the comparison between methods holds.
 
 The error of a single fit was 0.038 rms. The tube about the reference fit that
-{meth}`~phasecurvefit.TrackEnsemble.radius` returns covered the truth 0.58 and 0.88 of
-the time, with a median 68% radius of 0.032.
+{meth}`~phasecurvefit.TrackEnsemble.band_radius` returns covered the truth 0.58 and 0.88 of
+the time, with a median 68% band radius of 0.032.
 
 Training randomness alone gives about 30% of the bootstrap's variance, and the
 last-layer posterior about the same. Most of the variance comes from the data and the
@@ -102,8 +121,7 @@ uncertainty where the track curves sharply.
 On the earlier pipeline, with 4% interlopers spread over the field, the bands were
 wider (68% half-width 0.048) and covered 0.77 and 0.97 of the time, because which
 interlopers are drawn and clipped changes from member to member. That run changed two
-things at once, so it doesn't separate the two effects, and it has not been repeated
-with the {class}`~phasecurvefit.som.SOMMixture` default.
+things at once, so it doesn't separate the two effects.
 
 ## Measurement errors
 

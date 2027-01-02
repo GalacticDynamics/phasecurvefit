@@ -49,6 +49,8 @@ if "google.colab" in sys.modules:
 ```
 
 ```{code-cell} ipython3
+from functools import partial
+
 import jax
 import jax.random as jr
 import matplotlib.pyplot as plt
@@ -98,7 +100,7 @@ def make_self_intersecting_stream(
     t_end = 355.0 * jnp.pi / 180.0
     t = jnp.linspace(t_start, t_end, n)
 
-    ratio = (R + r) / r  # = 5 internal rotations per outer rotation
+    ratio = (R + r) / r  # internal rotations per outer rotation
     x0 = scale * ((R + r) * jnp.cos(t) - d * jnp.cos(ratio * t)) / 5.0
     y0 = scale * ((R + r) * jnp.sin(t) - d * jnp.sin(ratio * t)) / 5.0
 
@@ -301,7 +303,7 @@ The autoencoder's decoder has to bend sharply around five tight loops, so we giv
 it more capacity and time than the defaults: one more hidden layer
 (`depth=4` on the `TrackNet`, default 3) and twice as many decoder-only epochs
 (`Plan(decoder=200)`, default 100). To keep this page fast we halve the joint
-phase (`joint=100`, default 200). With v0.4 this left the track the same, and I have not repeated that comparison with v0.5.
+phase (`joint=100`, default 200). With v0.4 this left the track the same.
 
 ```{code-cell} ipython3
 key, train_key = jr.split(key)
@@ -313,7 +315,7 @@ state = trainer.init(
     ps,
     walkresult,
     plan=plan,
-    decoder=lambda k: pcf.nn.TrackNet(out_size=2, width_size=128, depth=4, key=k),
+    decoder=partial(pcf.nn.TrackNet, out_size=2, width_size=128, depth=4),
 )
 state, info = trainer.run(state, trainer.prepare(qs, ps, walkresult))
 result = trainer.result(state, qs, ps, walkresult)
@@ -414,7 +416,7 @@ faster to fit but cuts inside the loops.
   strand: here through `FullPhaseSpaceDistanceMetric` in the walk.
 - An `MSTOrderer` chained in front of the walk (`tipfinder | walk`) finds the
   starting tip automatically.
-- Harder shapes need a more capable decoder; `track_depth` and the epoch counts
-  are the first things to raise. The
+- Harder shapes need a more capable decoder; the `depth` of the `TrackNet` and the epoch
+  counts are the first things to raise. The
   [epitrochoid MST tutorial](epitrochoid_mst.md) swaps in a Fourier-feature
   decoder for the same curve.

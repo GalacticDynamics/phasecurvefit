@@ -52,6 +52,11 @@ phasecurvefit.som : module
     Self-Organizing Map refinement.
 phasecurvefit.nn : module
     Neural network for interpolating skipped tracers.
+phasecurvefit.tracks : module
+    Tracks as values: functions of the ordering parameter, in one frame.
+phasecurvefit.numpyro : module
+    Streams as NumPyro distributions. Needs the ``numpyro`` extra; import it
+    yourself.
 
 Examples
 --------
@@ -100,6 +105,7 @@ __all__: tuple[str, ...] = (
     "strats",
     "neighbors",
     "orderers",
+    "tracks",
     # Algorithm
     "combine_results",
     "WalkLocalFlowResult",
@@ -122,7 +128,7 @@ __all__: tuple[str, ...] = (
     "order_w",
 )
 
-from . import metrics, neighbors, nn, orderers, som, strats, w
+from . import metrics, neighbors, nn, orderers, som, strats, tracks, w
 from ._src.algorithm import (
     StateMetadata,
     WalkLocalFlowResult,

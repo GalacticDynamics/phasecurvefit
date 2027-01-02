@@ -105,6 +105,7 @@ The weighted sum gives the best-fitting track, which is all the training uses. I
 curvature gives the uncertainty of that track only when the weights are counts, such
 as numbers of stars per pixel. For image intensities or segmentation probabilities,
 an uncertainty would need a noise model for the pixel values.
+[](../how-to/choose-uncertainty.md) says which method suits which data.
 
 ## Why order along the ridge
 

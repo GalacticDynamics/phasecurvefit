@@ -168,8 +168,10 @@ stream has a stretch where the velocity is tilted off the track. Over that stret
 $\kappa$ stayed near its starting value, `kappa_init` (10 by default), and over the
 aligned stretches it rose, so it ends loose over the misaligned stretch relative to the
 rest. The ratio of the mean $\kappa$ off the tilted stretch to the mean $\kappa$ on it
-was close to 1 after 300 epochs with a batch size of 100, and above 10 after 1000
-epochs (about 84 with a batch size of 32, which the integration test checks is above 10).
+was about 1.07 after 300 epochs with a batch size of 100, about 15 after 1000 epochs
+with the same batch size, and about 84 after 1000 epochs with a batch size of 32. Those
+are the measurements recorded in `tests/integration/test_phase_space_recovery.py`, which
+runs the last of the three.
 
 ## A faster alternative
 
@@ -211,9 +213,8 @@ Two things guard against this.
   it leaves out none of the 1071 pixels (also measured with v0.4).
 
 The table gives the largest distance from the track over `track_range` to the true
-curve, for two training seeds, with the default training settings of v0.4 (not
-re-measured with v0.5, see [](../reference/migration/v0.4-to-v0.5.md)), measured with
-and without `outlier_mixture`. The last three rows are
+curve, for two training seeds, with the default training settings of v0.4
+([](../reference/migration/v0.4-to-v0.5.md)), with and without `outlier_mixture`. The last three rows are
 one sine-shaped stream of 420 samples with 4% interlopers, at three widths.
 
 | stream | without the outlier mixture | with it (default) | interlopers left out |

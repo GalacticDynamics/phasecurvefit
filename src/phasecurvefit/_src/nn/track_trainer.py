@@ -27,8 +27,8 @@ __all__: tuple[str, ...] = (
 
 import dataclasses
 import operator
-from collections.abc import Callable, Mapping
-from typing import Any, Literal
+from collections.abc import Mapping
+from typing import Any, Literal, cast
 
 import equinox as eqx
 import jax
@@ -45,7 +45,7 @@ from .order_net import _chord_values
 from .phase_space_track_net import AbstractPhaseSpaceTrackNet
 from .plan import Plan
 from .result import TrackResult, _encode_to_result
-from .track_net import AbstractTrackNet
+from .track_net import AbstractTrackNet, Decoder, DecoderFactory
 from .train_state import (
     _PHASES,
     Phase,
@@ -305,9 +305,7 @@ class TrackTrainer(eqx.Module):
         /,
         *,
         plan: Plan,
-        decoder: AbstractTrackNet
-        | Callable[[PRNGKeyArray], AbstractTrackNet]
-        | None = None,
+        decoder: Decoder = None,
         normalizer: Literal["auto", "refit"] | AbstractNormalizer = "auto",
         from_params: TrainParams | None = None,
     ) -> TrainState:
@@ -333,8 +331,10 @@ class TrackTrainer(eqx.Module):
         decoder
             The track net. ``None`` (the default) is a q-only `TrackNet`. A
             module, such as a `PhaseSpaceTrackNet`, is used with its weights as
-            the start. A callable is called with a key derived from ``key`` and
-            returns the module, so each key gets fresh weights.
+            the start. A callable, such as
+            ``functools.partial(FourierTrackNet, out_size=2)``, is called as
+            ``decoder(key=...)`` with a key derived from ``key`` and returns the
+            module, so each key gets fresh weights.
         normalizer
             ``"auto"`` (the default) fits a `StandardScalerNormalizer` to
             ``q`` and ``p``, or keeps the one of ``from_params``. ``"refit"``
@@ -383,12 +383,16 @@ class TrackTrainer(eqx.Module):
         if decoder is not None and not isinstance(decoder, AbstractTrackNet):
             if not callable(decoder):
                 msg = (  # type: ignore[unreachable]  # runtime check of the annotation
-                    "decoder must be None, a track net, or a callable that takes "
-                    f"a key and returns one; got {type(decoder).__name__}."
+                    "decoder must be None, a track net, or a callable that returns "
+                    "one from `decoder(key=...)`, such as "
+                    "`functools.partial(FourierTrackNet, out_size=2)`; "
+                    f"got {type(decoder).__name__}."
                 )
                 raise TypeError(msg)
-            # The key `PathAutoencoder.make` would give a default decoder.
-            decoder = decoder(jr.split(key_model)[1])
+            # The key `PathAutoencoder.make` would give a default decoder. The cast
+            # is for mypy, which does not exclude the net after the check above.
+            make = cast("DecoderFactory", decoder)
+            decoder = make(key=jr.split(key_model)[1])
         model = PathAutoencoder.make(
             norm, gamma_range=ordering.gamma_range, decoder=decoder, key=key_model
         )

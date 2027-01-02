@@ -18,7 +18,7 @@ the stars of a stellar stream, but not the order they come in along it. Or you h
 an image of the curve, such as a density map of a stream, and each pixel becomes a
 sample weighted by its density. phasecurvefit finds the order, gives every sample an
 ordering coordinate $\gamma$, and fits a smooth mean track $x(\gamma)$. Its default
-needs no known start point, and velocity-aware orderers keep the ordering on the
+needs no known start point, and velocity-aware orderers help to keep the ordering on the
 right strand where a curve crosses itself. It is built on JAX: its orderers and
 networks work with `jit`, `vmap` and `grad`, and everything runs on CPU or GPU.
 
@@ -127,8 +127,10 @@ simulated data to a result.
 - **A stream with a known progenitor or start point.** Walk along the flow from it
   and fit the track: [the stream autoencoder tutorial](tutorials/stream_autoencoder.md),
   the best first tutorial.
-- **A curve that crosses itself.** The default pipeline orders by position and cuts
-  across the crossings, so use a velocity-aware orderer instead:
+- **A curve that crosses itself.** The default pipeline uses the velocities and usually
+  goes straight over a crossing. Plot the order to check it, and
+  [choose another orderer](how-to/choose-orderer.md) if it takes the wrong branch. For a
+  curve that crosses itself many times, tune the orderer:
   [the epitrochoid autoencoder tutorial](tutorials/epitrochoid_autoencoder.md).
 - **Contaminated data.** A stream-plus-background mixture model gives each sample
   a membership probability: [the outlier-rejection tutorial](tutorials/outlier_rejection.md).
@@ -136,6 +138,10 @@ simulated data to a result.
   step of an MCMC: [the training-free running-mean track](tutorials/stream_runningmean.md).
 - **An image or density map, not a list of samples.** Each pixel becomes a sample
   weighted by its value: [the density-field tutorial](tutorials/density_fields.md).
+- **An uncertainty on the track.** Refit the pipeline to resampled data and draw a band:
+  [the bootstrap tutorial](tutorials/bootstrap_band.md).
+- **A model of your own**, with priors, a background or a curve of your own: put the stream into
+  NumPyro, as in [the NumPyro tutorial](tutorials/numpyro_stream.md).
 
 ## The documentation
 
@@ -153,21 +159,30 @@ What the library does, whether it suits your data, installation, and a first fit
 :link: tutorials/index
 :link-type: doc
 
-Complete analyses from simulated data to a result, grouped by the kind of data.
+Learn the pipeline one step at a time, from simulated data to a result.
 :::
 
-:::{grid-item-card} How-to guides
+:::{grid-item-card} Examples
+:link: examples/index
+:link-type: doc
+
+Whole analyses of one data set each: a curve that crosses itself, and a stellar stream.
+:::
+
+:::{grid-item-card} Guides
 :link: how-to/index
 :link-type: doc
 
-One task each: choose an orderer, tune the metric, fill gaps, reject outliers, use JAX.
+One task each: choose an orderer, reject outliers, put a band on the track, write a
+NumPyro model, use JAX.
 :::
 
 :::{grid-item-card} How it works
 :link: explanation/index
 :link-type: doc
 
-The local-flow walk, the MST backbone, the SOM, the autoencoder and the mixture model.
+The local-flow walk, the MST backbone, the SOM, the autoencoder, the mixture model and
+the track's uncertainty.
 :::
 
 :::{grid-item-card} Reference
@@ -198,7 +213,8 @@ matter:
   calibrated membership probability, so interlopers can be down-weighted or removed.
 - **Use inside larger models.** The orderers and networks work with `jit`, `vmap`
   and `grad`, and a training-free running-mean track is available when speed matters
-  more than accuracy.
+  more than accuracy. {mod}`phasecurvefit.numpyro` puts a stream into a NumPyro model
+  of your own ([tutorial](tutorials/numpyro_stream.md)).
 
 phasecurvefit was built for stellar streams and applies to any ordered phase-space
 data.
@@ -225,7 +241,15 @@ tutorials/index
 ```{toctree}
 :maxdepth: 1
 :hidden:
-:caption: How-to guides
+:caption: Examples
+
+examples/index
+```
+
+```{toctree}
+:maxdepth: 1
+:hidden:
+:caption: Guides
 
 how-to/index
 ```

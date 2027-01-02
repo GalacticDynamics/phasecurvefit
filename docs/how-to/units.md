@@ -75,3 +75,27 @@ mst = pcf.orderers.MSTOrderer(k=2, jump_cap=3.0)  # 3 kpc in the galactic system
 result = pcf.order(pos, vel, mst, metadata=meta)
 result.backbone["x"].unit
 ```
+
+## Read a band and a frame with units
+
+{func}`~phasecurvefit.bootstrap` takes the same `metadata`, and the band radii and
+offsets of its ensemble are Quantities. The [stream example](../examples/stream.md) runs
+this:
+
+```python
+def band(pipe, key, pos, vel):
+    ensemble = pcf.bootstrap(pipe, key, pos, vel, metadata=meta)
+    gamma = jnp.linspace(*ensemble.reference.track_range, 100)
+    return ensemble.band_radius(gamma)  # a Quantity, in the units of the positions
+```
+
+For a NumPyro model, a {class}`~phasecurvefit.tracks.Frame` with a unit system takes the
+Quantities and returns plain numbers in scaled units ([](numpyro.md)). The frame of a
+fitted track, `pipe.track(state).frame`, does the same:
+
+```{code-cell} python
+from phasecurvefit.tracks import Frame
+
+frame = Frame.from_data(pos, usys=u.unitsystems.galactic)
+frame.stack(pos).shape
+```

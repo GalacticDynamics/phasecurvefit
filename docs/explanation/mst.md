@@ -56,7 +56,7 @@ near-closed loops best.
 and by default a disconnected graph raises. The default pipeline instead has to work
 on any data without tuning. It sets `jump_cap=inf`, so no edge is cut whatever the
 data's scale; `velocity_factor=30`, so where a stream crosses itself the tree
-crosses straight over instead of turning onto the other branch;
+usually crosses straight over instead of turning onto the other branch;
 `orient_by_velocity=True`, so $\gamma$ follows the flow; and
 `on_disconnected="connect"`, so a gap in a stream that splits the neighbour graph is
 bridged along the shortest links instead of losing one side. Because the MST used

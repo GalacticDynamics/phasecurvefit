@@ -58,3 +58,31 @@ indices = [3, 7, 1, 5, -1, -1]
 | `track_range` | the range of $\gamma$ the track covers, for drawing it. By default each end is where the weighted number of members per unit length along the track falls below half its value just inside; with `track_ends="mask"` each end is read from the cap of a mask. Inside `gamma_range`, which still accepts every sample's $\gamma$ |
 
 Calling it, `result(gamma)`, evaluates the fitted track ([](../how-to/autoencoder.md)).
+
+## The ensemble
+
+{func}`~phasecurvefit.bootstrap` and
+{meth}`TrackEnsemble.from_draws <phasecurvefit.TrackEnsemble.from_draws>` return a
+{class}`~phasecurvefit.TrackEnsemble`.
+
+| Accessor | Returns |
+|---|---|
+| `reference` | the track that offsets are measured from; for a bootstrap, the `TrackResult` of the fit to all the data |
+| `len(ensemble)` | the number of members |
+| `ensemble[i]` | member `i`, a track |
+| `offsets(gamma)` | each member's offset vector from the reference, of shape `(members, len(gamma), dimensions)`; NaN where a member does not reach |
+| `band_radius(gamma, level)` | the distance from the reference that holds that fraction of the members, which is the radius of the band; NaN where too few reach |
+
+## A track as a value
+
+{meth}`~phasecurvefit.TrackPipeline.track` returns an
+{class}`~phasecurvefit.tracks.NNTrack`. The tracks you build yourself,
+{class}`~phasecurvefit.tracks.HSGPTrack` and {class}`~phasecurvefit.tracks.FunctionTrack`,
+have the same accessors.
+
+| Accessor | Returns |
+|---|---|
+| `track(gamma)` | positions at $\gamma$, a dict in the units of the frame |
+| `frame` | the {class}`~phasecurvefit.tracks.Frame` that maps the data to the array a model uses |
+| `mean(gamma)` | the track at one $\gamma$ in the frame: the positions, then any velocities |
+| `track_range` | the range of $\gamma$ the track covers |

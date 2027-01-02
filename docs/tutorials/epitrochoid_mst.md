@@ -47,6 +47,8 @@ if "google.colab" in sys.modules:
 ```
 
 ```{code-cell} ipython3
+from functools import partial
+
 import jax
 import jax.random as jr
 import matplotlib.pyplot as plt
@@ -311,26 +313,23 @@ Two choices matter for a self-intersecting curve like this one:
 - **The joint phase.** The joint ("both") phase optimises a *different*
   composite objective (membership + velocity alignment). With v0.4, on this hard
   topology, it inflated the reported loss without improving the geometry. v0.5 changed
-  that phase's velocity term and I have not repeated the comparison. We set
+  that phase's velocity term. We set
   `Plan(joint=0)` and stop after the decoder phase, whose spatial
   reconstruction was best here with v0.4.
 
 ```{code-cell} ipython3
 key, tkey = jr.split(key)
 
-
 # Fourier-feature decoder: high-frequency capacity for the sharp petal excursions
 # (a plain TrackNet over-smooths a 5-fold self-intersection).
-def make_decoder(key):
-    return pcf.nn.FourierTrackNet(
-        out_size=2, n_frequencies=12, width_size=256, depth=4, key=key
-    )
-
+decoder = partial(
+    pcf.nn.FourierTrackNet, out_size=2, n_frequencies=12, width_size=256, depth=4
+)
 
 # Stop after the decoder phase (see above): no joint phase on this hard topology.
 trainer = pcf.nn.TrackTrainer()
 plan = pcf.nn.Plan(encoder=400, decoder=600, joint=0)
-state = trainer.init(tkey, qs, ps, res_vel, plan=plan, decoder=make_decoder)
+state = trainer.init(tkey, qs, ps, res_vel, plan=plan, decoder=decoder)
 state, info = trainer.run(state, trainer.prepare(qs, ps, res_vel))
 result = trainer.result(state, qs, ps, res_vel)
 losses = info.loss

@@ -624,7 +624,7 @@ class TestExclude:
         """Bootstrap resamples exclude with the tracers."""
         q, p, mask = self._data()
         ens = pcf.bootstrap(self._pipe(), KEY, q, p, n_samples=2, exclude=mask)
-        assert len(ens.members) == 2
+        assert len(ens) == 2
 
     def test_exclude_with_a_zero_weight(self):
         """Exclude keeps a tracer in the ordering, weight 0 removes it everywhere.
@@ -721,7 +721,7 @@ class TestAbsentRowsThroughThePipeline:
 
         ens = pcf.bootstrap(Spy(plan=self.PIPE.plan), KEY, q, p, n_samples=3, weights=w)
         jax.effects_barrier()
-        assert len(ens.members) == 3
+        assert len(ens) == 3
         draws = [(x, wt) for x, wt in seen if not np.any(np.isnan(x))]
         assert len(draws) == 3
         for x, wt in draws:
@@ -738,13 +738,11 @@ class TestAbsentRowsThroughThePipeline:
             orderer=pcf.orderers.LocalFlowOrderer(start_idx=last, direction="both")
         )
         ens = pcf.bootstrap(pipe, KEY, q, p, n_samples=2, weights=w)
-        assert len(ens.members) == 2
+        assert len(ens) == 2
 
     def test_bootstrap_positive_weights_unchanged(self):
         """Weights of 1 give the ensemble of no weights' resamples."""
         q, p, _ = self._data(nan=False)
         a = pcf.bootstrap(self.PIPE, KEY, q, p, n_samples=2, weights=jnp.ones(40))
         b = pcf.bootstrap(self.PIPE, KEY, q, p, n_samples=2)
-        np.testing.assert_allclose(
-            a.members[0].gamma, b.members[0].gamma, rtol=1e-3, atol=1e-3
-        )
+        np.testing.assert_allclose(a[0].gamma, b[0].gamma, rtol=1e-3, atol=1e-3)

@@ -15,7 +15,7 @@ autoencoder, and `bootstrap` refits it on resamples for an uncertainty band.
 ```
 
 ```{autoclass} TrackPipeline
-:members: init, fit, run, step, restart, params, project, encode, result, replace
+:members: init, fit, run, step, restart, params, project, encode, result, track, replace
 ```
 
 ```{autoclass} FitState
@@ -31,7 +31,7 @@ autoencoder, and `bootstrap` refits it on resamples for an uncertainty band.
 ```
 
 ```{autoclass} TrackEnsemble
-:members: from_params, offsets, radius
+:members: from_draws, from_params, offsets, band_radius
 ```
 
 ```{autoclass} TrackResult
@@ -270,6 +270,74 @@ position = {
 ```
 ````
 
+## Tracks
+
+A fitted curve with a width, as a plain value. See the
+[NumPyro guide](../how-to/numpyro.md).
+
+```{eval-rst}
+.. module:: phasecurvefit.tracks
+   :no-index-entry:
+```
+
+```{autoclass} Frame
+:members: from_normalizer, from_data, n_q, stack, unstack, sigma_to_model
+```
+
+```{autoclass} AbstractTrack
+:members: mean, tangent, velocity, has_velocity, n_dims, log_sigma, log_density, track_range, with_width, with_width_scale, with_velocity_width
+:special-members: __call__
+```
+
+```{autoclass} NNTrack
+:members: from_params, coupling_log_prior
+:show-inheritance:
+```
+
+```{autoclass} HSGPTrack
+:show-inheritance:
+```
+
+```{autofunction} hsgp_start
+```
+
+```{autoclass} FunctionTrack
+:show-inheritance:
+```
+
+```{autoclass} VelocityTie
+:members: mean_and_sigma
+```
+
+## Streams in NumPyro
+
+Needs the `numpyro` extra. See the [NumPyro guide](../how-to/numpyro.md).
+
+```{eval-rst}
+.. module:: phasecurvefit.numpyro
+   :no-index-entry:
+```
+
+```{autofunction} stream
+```
+
+```{autoclass} StreamDist
+:members: log_prob, posterior, membership, sample
+:no-inherited-members:
+```
+
+```{autofunction} uniform_background
+```
+
+```{autofunction} bayes_module
+```
+
+```{autofunction} from_numpyro
+```
+
+```{currentmodule} phasecurvefit
+```
+
 ## Autoencoder Module
 
 Neural network for interpolating skipped tracers. See [Autoencoder Guide](../how-to/autoencoder.md) for details.
@@ -501,10 +569,10 @@ an Apple M2 Pro (10 cores, under load, so treat these as rough):
 |---|---|---|---|
 | ~2,000 | ~8–9 s | ~3× slower | ~2× slower |
 | 10,000–100,000 | ~11–13 s | ~6.5–8.5× slower | ~1.6–2.8× slower (20,000–100,000) |
-| 1,000,000 | ~27 s | ~6× slower | not measured |
+| 1,000,000 | ~27 s | ~6× slower | — |
 
 `SciPy` queries with every core (`workers=-1`); the kd-tree query is only
-partly parallel on CPU. GPU was not measured.
+partly parallel. The table is for CPU.
 
 ```{py:module} phasecurvefit.neighbors
 ```

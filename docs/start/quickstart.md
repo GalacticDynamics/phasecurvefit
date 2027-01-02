@@ -126,6 +126,7 @@ print(abs(np.corrcoef(rank(fitted.gamma), rank(t))[0, 1]))
 You ordered 400 shuffled points without a start point, gave each a value of
 $\gamma$, and fitted a smooth track you can evaluate anywhere along the curve.
 
+- [](../tutorials/bootstrap_band.md): the next lesson, a band around a track like this one.
 - [](../tutorials/index.md): complete analyses of simulated stellar streams and of a
   curve that crosses itself.
 - [](is-it-right.md): which orderer suits your data.

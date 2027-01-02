@@ -44,7 +44,7 @@ Thank you for your interest in contributing! This guide covers the essentials.
 ```bash
 uv run nox -s test      # the test suite, including the README and docs examples
 uv run nox -s lint      # pre-commit hooks and mypy
-uv run nox -s docs      # build the documentation (executes the tutorials)
+uv run nox -s docs      # build the documentation (executes every page)
 ```
 
 `nox -s test` runs everything in `testpaths` in `pyproject.toml`: `README.md`, `docs`,
@@ -185,8 +185,9 @@ Open pull requests against the `main` branch. A pull request includes:
 - **Code**: the code you are adding.
 - **Tests**: tests for a bug that you fixed, or tests that cover as much as possible
   of the new functionality. The tests run on many platforms and configurations.
-- **Documentation**: a description of new functionality in `docs/`. A tutorial's
-  source is its MyST Markdown file in `docs/tutorials/`. Edit only the `.md`: a
+- **Documentation**: a description of new functionality in `docs/`. The source of
+  a tutorial or an example is its MyST Markdown file in `docs/tutorials/` or
+  `docs/examples/`. Edit only the `.md`: a
   pre-commit hook generates the `.ipynb` next to it, with no outputs, for the Colab
   badge, and you commit both.
 - **A benchmark** in `tests/benchmarks/`, if the change affects performance.
