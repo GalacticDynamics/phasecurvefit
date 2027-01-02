@@ -74,9 +74,9 @@ With the default metric, `metric_scale=0` switches the direction term off and gi
 a plain nearest-neighbour walk:
 
 ```{code-cell} python
-import jax
+import jax.random as jr
 
-t = jax.random.permutation(jax.random.key(0), jnp.linspace(0, 4 * jnp.pi, 100))
+t = jr.permutation(jr.key(0), jnp.linspace(0, 4 * jnp.pi, 100))
 position = {"x": jnp.cos(t), "y": jnp.sin(t), "z": t / (2 * jnp.pi)}
 velocity = {"x": -jnp.sin(t), "y": jnp.cos(t), "z": jnp.ones_like(t) / (2 * jnp.pi)}
 start = int(jnp.argmin(position["z"]))

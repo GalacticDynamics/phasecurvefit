@@ -20,6 +20,7 @@ from pathlib import Path
 
 import jax
 import jax.numpy as jnp
+import jax.random as jr
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.cm import ScalarMappable
@@ -32,17 +33,17 @@ OUT = Path(__file__).parent
 # --- the landing-page example: point cloud -----------------------------------
 t = jnp.linspace(0.5, 0.5 + 3 * jnp.pi, 400)  # 1.5 turns of a spiral
 r = 1 + 0.6 * t
-kx, ky, kp = jax.random.split(jax.random.key(0), 3)
+kx, ky, kp = jr.split(jr.key(0), 3)
 pos = {
-    "x": r * jnp.cos(t) + 0.2 * jax.random.normal(kx, t.shape),
-    "y": r * jnp.sin(t) + 0.2 * jax.random.normal(ky, t.shape),
+    "x": r * jnp.cos(t) + 0.2 * jr.normal(kx, t.shape),
+    "y": r * jnp.sin(t) + 0.2 * jr.normal(ky, t.shape),
 }
 vel = {"x": 0.6 * jnp.cos(t) - r * jnp.sin(t), "y": 0.6 * jnp.sin(t) + r * jnp.cos(t)}
-shuffle = jax.random.permutation(kp, t.size)  # hide the true order
+shuffle = jr.permutation(kp, t.size)  # hide the true order
 pos, vel = jax.tree.map(lambda a: a[shuffle], (pos, vel))
 
 pipe = pcf.TrackPipeline()
-state, info = pipe.fit(jax.random.key(1), pos, vel)
+state, info = pipe.fit(jr.key(1), pos, vel)
 fitted = pipe.result(state, pos, vel)
 track = fitted(jnp.linspace(*fitted.track_range, 300))
 # ------------------------------------------------------------------------------
@@ -61,7 +62,7 @@ fpos = {"x": X.ravel()[keep], "y": Y.ravel()[keep]}
 fvel = jax.tree.map(jnp.zeros_like, fpos)  # an image has no velocities
 weights = image.ravel()[keep]  # weighted by the density there
 
-fstate, finfo = pipe.fit(jax.random.key(1), fpos, fvel, weights=weights)
+fstate, finfo = pipe.fit(jr.key(1), fpos, fvel, weights=weights)
 ffitted = pipe.result(fstate, fpos, fvel, weights=weights)
 ftrack = ffitted(jnp.linspace(*ffitted.track_range, 300))
 # ------------------------------------------------------------------------------

@@ -248,8 +248,8 @@ class TrackTrainer(eqx.Module):
 
     Examples
     --------
-    >>> import jax
     >>> import jax.numpy as jnp
+    >>> import jax.random as jr
     >>> import phasecurvefit as pcf
 
     >>> ang = jnp.linspace(0.0, jnp.pi, 40)
@@ -259,7 +259,7 @@ class TrackTrainer(eqx.Module):
 
     >>> trainer = pcf.nn.TrackTrainer()
     >>> plan = pcf.nn.Plan(encoder=2, decoder=2, joint=2)
-    >>> state = trainer.init(jax.random.key(0), pos, vel, ordering, plan=plan)
+    >>> state = trainer.init(jr.key(0), pos, vel, ordering, plan=plan)
     >>> data = trainer.prepare(pos, vel, ordering)
     >>> state, info = trainer.run(state, data)
     >>> info.loss.shape
@@ -650,8 +650,8 @@ class TrackTrainer(eqx.Module):
 
         Examples
         --------
-        >>> import jax
         >>> import jax.numpy as jnp
+        >>> import jax.random as jr
         >>> import phasecurvefit as pcf
 
         >>> ang = jnp.linspace(0.0, jnp.pi, 40)
@@ -660,10 +660,10 @@ class TrackTrainer(eqx.Module):
         >>> ordering = pcf.order(pos, vel)
         >>> trainer = pcf.nn.TrackTrainer()
         >>> plan = pcf.nn.Plan(encoder=2, decoder=2, joint=2)
-        >>> state = trainer.init(jax.random.key(0), pos, vel, ordering, plan=plan)
+        >>> state = trainer.init(jr.key(0), pos, vel, ordering, plan=plan)
         >>> state, _ = trainer.run(state, trainer.prepare(pos, vel, ordering))
         >>> longer = plan.replace(joint=4)
-        >>> state = trainer.restart(state, jax.random.key(1), at="joint", plan=longer)
+        >>> state = trainer.restart(state, jr.key(1), at="joint", plan=longer)
         >>> state.done.tolist(), state.planned.tolist()
         ([2, 2, 0], [2, 2, 4])
 

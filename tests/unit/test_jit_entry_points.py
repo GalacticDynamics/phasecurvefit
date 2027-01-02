@@ -3,6 +3,7 @@
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import jax.random as jr
 import pytest
 from jax.extend.source_info_util import summarize
 
@@ -62,7 +63,7 @@ def _fit(q, p, key):
 
 
 def test_pipeline_fit_traces_and_matches_eager():
-    key = jax.random.key(0)
+    key = jr.key(0)
     _, eager, _ = _fit(POS, VEL, key)
     _, traced, _ = eqx.filter_jit(_fit)(POS, VEL, key)
     assert jnp.allclose(traced.membership_prob, eager.membership_prob, atol=1e-4)
@@ -87,7 +88,7 @@ def test_pipeline_fit_traces_and_matches_eager():
 
 
 def test_bootstrap_traces():
-    key = jax.random.key(1)
+    key = jr.key(1)
 
     def run(q, p, k):
         pipe = pcf.TrackPipeline(trainer=TRAINER, plan=PLAN)
@@ -120,7 +121,7 @@ def test_pipeline_fit_traces_with_quantities():
     def run(q, p, key):
         return _fit_track(q, p, key, metadata=meta)
 
-    key = jax.random.key(0)
+    key = jr.key(0)
     _, eager, _ = run(q, p, key)
     _, traced, _ = eqx.filter_jit(run)(q, p, key)
     assert jnp.allclose(
@@ -140,7 +141,7 @@ def test_pipeline_fit_traces_with_a_mixture_membership(epochs):
     def run(q, p, key):
         return _fit_track(q, p, key, trainer=trainer, plan=plan)
 
-    key = jax.random.key(0)
+    key = jr.key(0)
     _, eager, _ = run(POS, VEL, key)
     _, traced, _ = eqx.filter_jit(run)(POS, VEL, key)
     assert jnp.allclose(
@@ -230,7 +231,7 @@ def test_pipeline_fit_has_no_host_callbacks():
     """A traced fit adds no callback (no progress bar, no host check)."""
     opts = _fit_options()
     jaxpr, *_ = eqx.filter_make_jaxpr(lambda q, p, k: _fit_track(q, p, k, **opts))(
-        POS, VEL, jax.random.key(0)
+        POS, VEL, jr.key(0)
     )
     assert _callbacks(jaxpr.jaxpr) == []
 
@@ -238,7 +239,7 @@ def test_pipeline_fit_has_no_host_callbacks():
 def test_pipeline_fit_vmapped_has_no_host_callbacks():
     """A batched fit adds no callback either: its error branches stay a ``cond``."""
     opts = _fit_options()
-    keys = jax.random.split(jax.random.key(0), 2)
+    keys = jr.split(jr.key(0), 2)
     jaxpr, *_ = eqx.filter_make_jaxpr(
         eqx.filter_vmap(lambda k: _fit_track(POS, VEL, k, **opts))
     )(keys)
@@ -249,7 +250,7 @@ def test_bootstrap_has_no_host_callbacks():
     opts = _fit_options()
     jaxpr, *_ = eqx.filter_make_jaxpr(
         lambda q, p, k: pcf.bootstrap(pcf.TrackPipeline(**opts), k, q, p, n_samples=2)
-    )(POS, VEL, jax.random.key(0))
+    )(POS, VEL, jr.key(0))
     assert _callbacks(jaxpr.jaxpr) == []
 
 
@@ -278,7 +279,7 @@ def _check_batch(out, n, /):
 @pytest.mark.parametrize("membership", MEMBERSHIPS)
 def test_pipeline_fit_vmaps_over_keys(membership):
     opts = _fit_options(membership)
-    keys = jax.random.split(jax.random.key(0), 2)
+    keys = jr.split(jr.key(0), 2)
 
     def run(k):
         return _fit_track(POS, VEL, k, **opts)
@@ -295,8 +296,8 @@ def test_pipeline_fit_vmaps_over_keys(membership):
 def test_pipeline_fit_vmaps_over_bootstrap_resamples(membership):
     """Resamples of the data, stacked on a leading axis, fit in one program."""
     opts = _fit_options(membership)
-    key = jax.random.key(0)
-    draws = jax.random.randint(jax.random.key(5), (2, N), 0, N)
+    key = jr.key(0)
+    draws = jr.randint(jr.key(5), (2, N), 0, N)
 
     def run(rows):
         q = {k: v[rows] for k, v in POS.items()}
@@ -309,7 +310,7 @@ def test_pipeline_fit_vmaps_over_bootstrap_resamples(membership):
 @pytest.mark.heavy
 def test_bootstrap_vmaps_over_keys():
     opts = _fit_options()
-    keys = jax.random.split(jax.random.key(1), 2)
+    keys = jr.split(jr.key(1), 2)
 
     def run(k):
         return pcf.bootstrap(pcf.TrackPipeline(**opts), k, POS, VEL, n_samples=2)

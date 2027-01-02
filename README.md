@@ -47,8 +47,8 @@ lists every extra, and covers GPU installs and installing from source.
 ## Quick Start
 
 ```python
-import jax
 import jax.numpy as jnp
+import jax.random as jr
 import phasecurvefit as pcf
 
 # Create phase-space observations as dictionaries (Cartesian coordinates)
@@ -71,7 +71,7 @@ trainer = pcf.nn.TrackTrainer()
 plan = pcf.nn.Plan(encoder=100, decoder=100, joint=50)
 
 # Step 3: Build the autoencoder, train it, and read the fit
-key = jax.random.key(0)
+key = jr.key(0)
 state = trainer.init(key, pos, vel, result, plan=plan)
 data = trainer.prepare(pos, vel, result)
 state, info = trainer.run(state, data)

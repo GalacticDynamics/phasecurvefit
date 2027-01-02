@@ -11,8 +11,8 @@ The autoencoder consists of:
 
 Examples
 --------
->>> import jax
 >>> import jax.numpy as jnp
+>>> import jax.random as jr
 >>> import phasecurvefit as pcf
 
 >>> pos = {"x": jnp.linspace(0, 5, 20), "y": jnp.zeros(20)}
@@ -21,7 +21,7 @@ Examples
 
 >>> trainer = pcf.nn.TrackTrainer()
 >>> plan = pcf.nn.Plan(encoder=20, decoder=20, joint=20)
->>> state = trainer.init(jax.random.key(0), pos, vel, result, plan=plan)
+>>> state = trainer.init(jr.key(0), pos, vel, result, plan=plan)
 >>> data = trainer.prepare(pos, vel, result)
 >>> state, info = trainer.run(state, data)
 >>> fit = trainer.result(state, pos, vel, result)

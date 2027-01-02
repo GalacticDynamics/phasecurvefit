@@ -309,15 +309,15 @@ class TrackPipeline(ReprMixin, eqx.Module):
 
     Examples
     --------
-    >>> import jax
     >>> import jax.numpy as jnp
+    >>> import jax.random as jr
     >>> import phasecurvefit as pcf
 
     >>> ang = jnp.linspace(0.0, jnp.pi, 60)
     >>> q = {"x": 5.0 * jnp.cos(ang), "y": 5.0 * jnp.sin(ang)}
     >>> p = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
     >>> pipe = pcf.TrackPipeline(plan=pcf.Plan(encoder=5, decoder=5, joint=5))
-    >>> state, info = pipe.fit(jax.random.key(0), q, p)
+    >>> state, info = pipe.fit(jr.key(0), q, p)
     >>> info.train.loss.shape
     (15,)
     >>> fit = pipe.result(state, q, p)
@@ -1003,14 +1003,14 @@ def bootstrap(
 
     Examples
     --------
-    >>> import jax
     >>> import jax.numpy as jnp
+    >>> import jax.random as jr
     >>> import phasecurvefit as pcf
     >>> ang = jnp.linspace(0.0, jnp.pi, 60)
     >>> q = {"x": 5.0 * jnp.cos(ang), "y": 5.0 * jnp.sin(ang)}
     >>> p = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
     >>> pipe = pcf.TrackPipeline(plan=pcf.Plan(encoder=5, decoder=5, joint=5))
-    >>> ens = pcf.bootstrap(pipe, jax.random.key(0), q, p, n_samples=2)
+    >>> ens = pcf.bootstrap(pipe, jr.key(0), q, p, n_samples=2)
     >>> len(ens.members)
     2
     >>> gamma = jnp.linspace(*ens.reference.track_range, 5)

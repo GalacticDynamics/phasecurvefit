@@ -40,6 +40,7 @@ from typing import ClassVar, Final, NamedTuple
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import jax.random as jr
 import jax.tree as jt
 from jaxtyping import Array, Bool, Float, PRNGKeyArray
 
@@ -1122,18 +1123,19 @@ def bootstrap_weights(key: PRNGKeyArray, n_obs: int, /) -> Float[Array, " N"]:
     --------
     >>> import jax
     >>> import jax.numpy as jnp
+    >>> import jax.random as jr
     >>> import phasecurvefit as pcf
     >>> from phasecurvefit import som
 
     >>> pos = {"x": jnp.linspace(0.0, 9.0, 50), "y": jnp.zeros(50)}
     >>> vel = {"x": jnp.ones(50), "y": jnp.zeros(50)}
-    >>> w = som.bootstrap_weights(jax.random.key(0), 50)
+    >>> w = som.bootstrap_weights(jr.key(0), 50)
     >>> w.shape, float(w.sum())
     ((50,), 50.0)
 
     An ensemble maps over the weights, not over copies of the data:
 
-    >>> keys = jax.random.split(jax.random.key(0), 4)
+    >>> keys = jr.split(jr.key(0), 4)
     >>> ws = jax.vmap(lambda k: som.bootstrap_weights(k, 50))(keys)
     >>> pq, pp = som.init_prototypes(pos, vel, n_prototypes=6)
     >>> metric = pcf.metrics.SpatialDistanceMetric()
@@ -1147,7 +1149,7 @@ def bootstrap_weights(key: PRNGKeyArray, n_obs: int, /) -> Float[Array, " N"]:
     if n_obs < 1:
         msg = f"n_obs must be >= 1, got {n_obs}."
         raise ValueError(msg)
-    drawn = jax.random.randint(key, (n_obs,), 0, n_obs)
+    drawn = jr.randint(key, (n_obs,), 0, n_obs)
     return jnp.bincount(drawn, length=n_obs).astype(float)
 
 

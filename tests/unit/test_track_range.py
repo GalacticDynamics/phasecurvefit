@@ -9,6 +9,7 @@ import dataclasses
 
 import jax
 import jax.numpy as jnp
+import jax.random as jr
 import numpy as np
 import pytest
 
@@ -88,7 +89,7 @@ class TestTrackRangeFallbacks:
         vel = jax.tree.map(jnp.ones_like, pos)
         normalizer = pcf.nn.StandardScalerNormalizer(pos, vel)
         model = pcf.nn.PathAutoencoder.make(
-            normalizer=normalizer, gamma_range=(-1.0, 1.0), key=jax.random.key(0)
+            normalizer=normalizer, gamma_range=(-1.0, 1.0), key=jr.key(0)
         )
         return model, pos
 
@@ -198,7 +199,7 @@ class TestMaskTrackEnds:
             pcf.nn.TrackTrainer(batch_size=500),
             pcf.Plan(encoder=200, decoder=150, joint=0),
         )
-        state, _ = pipe.fit(jax.random.key(0), pos, vel)
+        state, _ = pipe.fit(jr.key(0), pos, vel)
         fitted = pipe.result(state, pos, vel, track_ends="mask")
         ends = np.sort(np.asarray(fitted(jnp.asarray(fitted.track_range))["x"]))
         np.testing.assert_allclose(ends, [0.0, 4.0], atol=0.1)
@@ -220,7 +221,7 @@ class TestMaskTrackEnds:
         model = pcf.nn.PathAutoencoder.make(
             normalizer=pcf.nn.StandardScalerNormalizer(pos, vel),
             gamma_range=(-1.0, 1.0),
-            key=jax.random.key(0),
+            key=jr.key(0),
         )
         gamma = jnp.linspace(-0.9, 0.9, pos["x"].shape[0])
         member = jnp.ones(gamma.shape, dtype=bool)
@@ -251,7 +252,7 @@ class TestTrackRangeFit:
             trainer=pcf.nn.TrackTrainer(batch_size=500),
             plan=pcf.Plan(encoder=200, decoder=150, joint=0),
         )
-        state, _ = pipe.fit(jax.random.key(0), pos, vel, weights=w)
+        state, _ = pipe.fit(jr.key(0), pos, vel, weights=w)
         return pipe.result(state, pos, vel, weights=w)
 
     def test_track_range_reaches_the_ends(self, fitted):

@@ -6,6 +6,7 @@ Python branching on a traced value -- fix the core, not the test.
 
 import jax
 import jax.numpy as jnp
+import jax.random as jr
 import numpy as np
 import pytest
 
@@ -30,10 +31,10 @@ def _ensemble_inits(pos, vel, key):
     broadcast over the batch axis.
     """
     n = next(iter(pos.values())).shape[0]
-    keys = jax.random.split(key, N_ENSEMBLE)
+    keys = jr.split(key, N_ENSEMBLE)
 
     def one(k):
-        ordering = jax.random.permutation(k, n)
+        ordering = jr.permutation(k, n)
         return som.init_prototypes(
             pos, vel, n_prototypes=N_PROTOTYPES, ordering=ordering
         )
@@ -44,7 +45,7 @@ def _ensemble_inits(pos, vel, key):
 def test_fit_vmaps_over_an_ensemble(helix):
     pos, vel, _ = helix()
     metric = pcf.metrics.SpatialDistanceMetric()
-    eq, ep = _ensemble_inits(pos, vel, jax.random.key(0))
+    eq, ep = _ensemble_inits(pos, vel, jr.key(0))
 
     result = jax.vmap(lambda a, b: som.fit(a, b, pos, vel, metric=metric, n_epochs=10))(
         eq, ep
@@ -67,7 +68,7 @@ def test_fit_vmaps_over_an_ensemble(helix):
 def test_chord_vmaps_to_a_posterior_of_orderings(helix):
     pos, vel, _ = helix()
     metric = pcf.metrics.SpatialDistanceMetric()
-    eq, ep = _ensemble_inits(pos, vel, jax.random.key(0))
+    eq, ep = _ensemble_inits(pos, vel, jr.key(0))
 
     def one(a, b):
         result = som.fit(a, b, pos, vel, metric=metric, n_epochs=10)
@@ -113,7 +114,7 @@ class TestBootstrapWeights:
 
     def test_counts_sum_to_n(self):
         """N draws with replacement, so the counts total N."""
-        w = som.bootstrap_weights(jax.random.key(0), 300)
+        w = som.bootstrap_weights(jr.key(0), 300)
         assert w.shape == (300,)
         assert float(w.sum()) == pytest.approx(300.0)
 
@@ -123,7 +124,7 @@ class TestBootstrapWeights:
         A sampler that quietly returned all-ones would satisfy the sum check
         above and produce a dead ensemble, so pin the omissions too.
         """
-        w = som.bootstrap_weights(jax.random.key(0), 2000)
+        w = som.bootstrap_weights(jr.key(0), 2000)
         left_out = float((w == 0).mean())
         assert left_out == pytest.approx(1 / np.e, abs=0.05)
 
@@ -136,11 +137,11 @@ class TestBootstrapWeights:
         ``fit`` and only surface there as a shape mismatch.
         """
         with pytest.raises(ValueError, match="n_obs must be >= 1"):
-            som.bootstrap_weights(jax.random.key(0), n_obs)
+            som.bootstrap_weights(jr.key(0), n_obs)
 
     def test_vmaps_over_keys(self):
         """An ensemble maps over keys, so the draw must vmap and differ per key."""
-        keys = jax.random.split(jax.random.key(0), 5)
+        keys = jr.split(jr.key(0), 5)
         ws = jax.vmap(lambda k: som.bootstrap_weights(k, 120))(keys)
         assert ws.shape == (5, 120)
         assert not jnp.array_equal(ws[0], ws[1])
@@ -176,14 +177,12 @@ class TestEnsembleDiversityComesFromTheData:
         pos, vel, pq, pp, metric = self._setup()
 
         def jittered(key):
-            noisy = {
-                k: v + jax.random.normal(key, v.shape) * 0.05 for k, v in pq.items()
-            }
+            noisy = {k: v + jr.normal(key, v.shape) * 0.05 for k, v in pq.items()}
             return som.fit(
                 noisy, pp, pos, vel, metric=metric, n_epochs=10
             ).prototype_positions
 
-        fitted = jax.vmap(jittered)(jax.random.split(jax.random.key(0), 8))
+        fitted = jax.vmap(jittered)(jr.split(jr.key(0), 8))
         spread = jnp.abs(fitted["x"][:, None, :] - fitted["x"][None, :, :]).max()
         assert float(spread) == 0.0
 
@@ -193,7 +192,7 @@ class TestEnsembleDiversityComesFromTheData:
         n = next(iter(pos.values())).shape[0]
 
         weights = jax.vmap(lambda k: som.bootstrap_weights(k, n))(
-            jax.random.split(jax.random.key(0), 8)
+            jr.split(jr.key(0), 8)
         )
         fitted = jax.vmap(
             lambda w: som.fit(pq, pp, pos, vel, metric=metric, n_epochs=10, weights=w)
@@ -220,7 +219,7 @@ class TestEnsembleDiversityComesFromTheData:
             return som.chord(bq, bp, pos, vel, metric=metric)
 
         weights = jax.vmap(lambda k: som.bootstrap_weights(k, n))(
-            jax.random.split(jax.random.key(0), 8)
+            jr.split(jr.key(0), 8)
         )
         chords = jax.vmap(member)(weights)
 

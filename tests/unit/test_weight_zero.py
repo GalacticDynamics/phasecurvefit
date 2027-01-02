@@ -12,6 +12,7 @@ from typing import Any, ClassVar
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import jax.random as jr
 import numpy as np
 import pytest
 
@@ -284,7 +285,7 @@ class TestMSTZeroWeight:
         orderer = pcf.orderers.MSTOrderer(
             k=5, neighbors=Recorder(), sever_cos_threshold=0.0 if stationary else None
         )
-        jax.jit(lambda w: orderer.init(jax.random.key(0), q, p, weights=w).visited)(w)
+        jax.jit(lambda w: orderer.init(jr.key(0), q, p, weights=w).visited)(w)
         jax.effects_barrier()
         assert len(seen) == (3 if stationary else 1)
         assert [len(np.unique(x, axis=0)) for x in seen] == [n] * len(seen)
@@ -334,9 +335,7 @@ class TestDensityOrderersZeroWeight:
     def test_zero_weight_unvisited(self, orderer):
         """The absent tracers come out as ``-1``."""
         q, p = _line(far=True)
-        result = pcf.order(
-            q, p, orderer, weights=_zero_weights(), key=jax.random.key(0)
-        )
+        result = pcf.order(q, p, orderer, weights=_zero_weights(), key=jr.key(0))
         assert not _visited(result.indices)[list(ABSENT)].any()
 
     def test_som_seed_ignores_absent(self):
@@ -698,9 +697,7 @@ class TestNormalizer:
         q, p = _jnp(data)
         w = None if w is None else jnp.asarray(w)
         ordering = pcf.order(q, p, ORDERERS["mst"], weights=w)
-        return trainer.init(
-            jax.random.key(0), q, p, ordering, plan=self.PLAN, decoder=decoder
-        )
+        return trainer.init(jr.key(0), q, p, ordering, plan=self.PLAN, decoder=decoder)
 
     @staticmethod
     def _stats(state):
@@ -758,7 +755,7 @@ class TestNormalizer:
     def test_background_velocity(self, absent):
         """An absent tracer's velocity does not reach the velocity background."""
         q, p, w = _arc_with("random")
-        net = pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=jax.random.key(1))
+        net = pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=jr.key(1))
         kw = {
             "membership": pcf.nn.MixtureMembershipConfig(velocity_membership=True),
             "decoder": pcf.nn.PhaseSpaceTrackNet(net, net),
@@ -932,9 +929,7 @@ class TestTrainingIgnoresAbsent:
 
     def _fit(self, trainer, ordering, w, decoder=None, **errors):
         q, p = ordering.positions, ordering.velocities
-        state = trainer.init(
-            jax.random.key(0), q, p, ordering, plan=self.PLAN, decoder=decoder
-        )
+        state = trainer.init(jr.key(0), q, p, ordering, plan=self.PLAN, decoder=decoder)
         data = trainer.prepare(q, p, ordering, weights=w, **errors)
         state, info = trainer.run(state, data)
         assert bool(jnp.all(jnp.isfinite(info.loss)))
@@ -956,7 +951,7 @@ class TestTrainingIgnoresAbsent:
         elif kind == "v_width":  # a fitted width warns at the default lambda_q
             trainer = pcf.nn.TrackTrainer(member_threshold=0.0, lambda_q=100.0)
         if kind.startswith("v"):
-            k1, k2, k3 = jax.random.split(jax.random.key(1), 3)
+            k1, k2, k3 = jr.split(jr.key(1), 3)
             decoder = pcf.nn.PhaseSpaceTrackNet(
                 pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=k1),
                 pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=k2),
@@ -988,7 +983,7 @@ class TestTrainingIgnoresAbsent:
         """`train_track_net` ignores the target of a tracer of weight 0."""
         gamma = jnp.linspace(0.0, 1.0, 20)
         w = jnp.ones(20).at[4].set(0.0)
-        net = pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=jax.random.key(0))
+        net = pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=jr.key(0))
         nets = [
             train_track_net(
                 net,
@@ -997,7 +992,7 @@ class TestTrainingIgnoresAbsent:
                 jnp.ones(20, bool),
                 config=TrackTrainingConfig(n_epochs=3, show_pbar=False),
                 weights=w,
-                key=jax.random.key(1),
+                key=jr.key(1),
             )[0]
             for target in (0.0, jnp.nan)
         ]
@@ -1007,7 +1002,7 @@ class TestTrainingIgnoresAbsent:
         """`train_track_net` puts no tracer of weight 0 in a batch."""
         gamma = jnp.linspace(0.0, 1.0, 20)
         w = jnp.ones(20).at[jnp.array([1, 4, 5, 9, 13, 16])].set(0.0)
-        net = pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=jax.random.key(0))
+        net = pcf.nn.TrackNet(out_size=2, width_size=8, depth=1, key=jr.key(0))
         nets = [
             train_track_net(
                 net,
@@ -1016,7 +1011,7 @@ class TestTrainingIgnoresAbsent:
                 mask,
                 config=TrackTrainingConfig(n_epochs=3, batch_size=4, show_pbar=False),
                 weights=w,
-                key=jax.random.key(1),
+                key=jr.key(1),
             )[0]
             for mask in (jnp.ones(20, bool), w > 0)
         ]
@@ -1049,7 +1044,7 @@ class TestTrainingIgnoresAbsent:
         q, p, w = _jnp(_arc_with("random"))
         norm = pcf.nn.StandardScalerNormalizer(q, p)
         model = pcf.nn.PathAutoencoder.make(
-            norm, gamma_range=(-1.0, 1.0), key=jax.random.key(0)
+            norm, gamma_range=(-1.0, 1.0), key=jr.key(0)
         )
         ws = jnp.concat(norm.transform(q, p), axis=1)
         errors = jnp.where(w[:, None] > 0, 0.1, 1e-3) * jnp.ones((1, 2))
@@ -1064,7 +1059,7 @@ class TestTrainingIgnoresAbsent:
                 config=config,
                 weights=w,
                 position_errors=errors,
-                key=jax.random.key(2),
+                key=jr.key(2),
             )[0]
             for mask in (jnp.ones(len(w), bool), w > 0)
         ]
@@ -1084,7 +1079,7 @@ class TestJointLossCountsPresent:
         )
         norm = pcf.nn.StandardScalerNormalizer(q, p)
         model = pcf.nn.PathAutoencoder.make(
-            norm, gamma_range=(-1.0, 1.0), key=jax.random.key(0)
+            norm, gamma_range=(-1.0, 1.0), key=jr.key(0)
         )
         return model, jnp.concat(norm.transform(q, p), axis=1)
 
@@ -1109,7 +1104,7 @@ class TestJointLossCountsPresent:
                 lambda_q=1.0,
                 lambda_p=1.0,
                 member_threshold=threshold,
-                key=jax.random.key(1),
+                key=jr.key(1),
             )
 
         rows = jnp.repeat(ws[:1], n_absent, axis=0)
@@ -1128,7 +1123,7 @@ class TestJointLossCountsPresent:
         config = EncoderDecoderTrainingConfig(
             n_epochs=3, batch_size=32, show_pbar=False, member_threshold=0.0
         )
-        kw: dict[str, Any] = {"config": config, "key": jax.random.key(2)}
+        kw: dict[str, Any] = {"config": config, "key": jr.key(2)}
         padded = train_ordering_and_track_net(model, ws, mask, **kw)[0]
         absent = train_ordering_and_track_net(
             model,
@@ -1158,7 +1153,7 @@ class TestRunningMeanDecoder:
             width_size=8,
             depth=1,
             gamma_range=(0.0, 1.0),
-            key=jax.random.key(0),
+            key=jr.key(0),
         )
         make: Any = pcf.nn.RunningMeanDecoder.make
         kw = {"weights": jnp.asarray(w), "member_threshold": 0.0, **kw}
@@ -1218,7 +1213,7 @@ class TestInputTypes:
     """The training calls take NumPy data with traced weights, and list weights."""
 
     PIPE = pcf.TrackPipeline(MST, plan=pcf.Plan(encoder=1, decoder=1, joint=1))
-    KEY = jax.random.key(0)
+    KEY = jr.key(0)
 
     def _calls(self) -> dict[str, Any]:
         """Each call as a function of the weights, on NumPy data."""
@@ -1228,9 +1223,7 @@ class TestInputTypes:
         ordering: Any = pcf.order(qj, pj, MST)
         state, _ = pipe.fit(self.KEY, qj, pj)
         norm = pcf.nn.StandardScalerNormalizer(qj, pj)
-        encoder = pcf.nn.OrderingNet(
-            in_size=4, width_size=8, depth=1, key=jax.random.key(0)
-        )
+        encoder = pcf.nn.OrderingNet(in_size=4, width_size=8, depth=1, key=jr.key(0))
 
         def init(w):
             o = dataclasses.replace(ordering, weights=w)

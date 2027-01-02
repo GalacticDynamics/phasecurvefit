@@ -12,6 +12,7 @@ import abc
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
 from .coupling import AbstractCoupling
@@ -351,7 +352,7 @@ class SharedPhaseSpaceTrackNet(AbstractPhaseSpaceTrackNet):
                 "normalizing constant is only implemented in 2 and 3 dimensions."
             )
             raise ValueError(msg)
-        k_trunk, k_q, k_v = jax.random.split(key, 3)
+        k_trunk, k_q, k_v = jr.split(key, 3)
         # The features are the last hidden layer, so the MLP has one fewer; its
         # activation is applied in `_features`, as an MLP of depth 0 skips it.
         self.trunk = eqx.nn.MLP(
