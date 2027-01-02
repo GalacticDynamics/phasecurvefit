@@ -555,6 +555,7 @@ draw the image ourselves as a band around a curve we know, so at the end we can 
 <div class="cell_input docutils container">
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">jax</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">jax.random</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jr</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.pyplot</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">scipy.spatial</span><span class="w"> </span><span class="kn">import</span> <span class="n">cKDTree</span>
@@ -659,7 +660,7 @@ covers.</p>
 <div class="cell_input docutils container">
 <div class="highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">trainer</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">TrackTrainer</span><span class="p">(</span><span class="n">freeze_encoder</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">batch_size</span><span class="o">=</span><span class="mi">1000</span><span class="p">)</span>
 <span class="n">plan</span> <span class="o">=</span> <span class="n">pcf</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">Plan</span><span class="p">(</span><span class="n">encoder</span><span class="o">=</span><span class="mi">400</span><span class="p">,</span> <span class="n">decoder</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">joint</span><span class="o">=</span><span class="mi">200</span><span class="p">)</span>
-<span class="n">state</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">init</span><span class="p">(</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">ordering</span><span class="p">,</span> <span class="n">plan</span><span class="o">=</span><span class="n">plan</span><span class="p">)</span>
+<span class="n">state</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">init</span><span class="p">(</span><span class="n">jr</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="mi">1</span><span class="p">),</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">ordering</span><span class="p">,</span> <span class="n">plan</span><span class="o">=</span><span class="n">plan</span><span class="p">)</span>
 <span class="n">state</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">trainer</span><span class="o">.</span><span class="n">prepare</span><span class="p">(</span><span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">ordering</span><span class="p">))</span>
 <span class="n">fitted</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">result</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">pos</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="n">ordering</span><span class="p">,</span> <span class="n">track_ends</span><span class="o">=</span><span class="s2">&quot;mask&quot;</span><span class="p">)</span>
 <span class="n">track</span> <span class="o">=</span> <span class="n">fitted</span><span class="p">(</span><span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="o">*</span><span class="n">fitted</span><span class="o">.</span><span class="n">track_range</span><span class="p">,</span> <span class="mi">500</span><span class="p">))</span>
@@ -672,7 +673,7 @@ covers.</p>
 </div>
 </div>
 <div class="cell_output docutils container">
-<img alt="../_images/72c079275005016cb1676d0943ab5621b48fab4d483a1921986dc7acc511e796.png" src="../_images/72c079275005016cb1676d0943ab5621b48fab4d483a1921986dc7acc511e796.png" />
+<img alt="../_images/4031fe64a04388f4689550ca05defb1d8c79ce517d03d47cbf5ea3dd14120fd5.png" src="../_images/4031fe64a04388f4689550ca05defb1d8c79ce517d03d47cbf5ea3dd14120fd5.png" />
 </div>
 </div>
 <p>Notice that the wiggle is gone, and that the track stops near each end of the band.</p>
@@ -704,7 +705,7 @@ left end 0.11 from the true left end
 right end 0.06 from the true right end
 </pre></div>
 </div>
-<img alt="../_images/2769f42fa8f6caa633d36abc813ddd53d3acab68bbe4e895920a70dec4477513.png" src="../_images/2769f42fa8f6caa633d36abc813ddd53d3acab68bbe4e895920a70dec4477513.png" />
+<img alt="../_images/c5364e23cd57a0e6e1f222c3aee7eaa5735f52426084003b765f5c1d2901d019.png" src="../_images/c5364e23cd57a0e6e1f222c3aee7eaa5735f52426084003b765f5c1d2901d019.png" />
 </div>
 </div>
 <p>The track lies close to the curve along its whole length, and each end stops about

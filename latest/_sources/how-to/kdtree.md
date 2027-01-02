@@ -23,13 +23,13 @@ per `order` or `run` call, but a call to `step` builds it again, so a Python loo
 Set the strategy in the {class}`~phasecurvefit.WalkConfig`:
 
 ```{code-cell} python
-import jax
 import jax.numpy as jnp
+import jax.random as jr
 
 import phasecurvefit as pcf
 from phasecurvefit.metrics import AlignedMomentumDistanceMetric
 
-t = jax.random.permutation(jax.random.key(0), jnp.linspace(0, 4 * jnp.pi, 100))
+t = jr.permutation(jr.key(0), jnp.linspace(0, 4 * jnp.pi, 100))
 position = {"x": jnp.cos(t), "y": jnp.sin(t), "z": t / (2 * jnp.pi)}
 velocity = {"x": -jnp.sin(t), "y": jnp.cos(t), "z": jnp.ones_like(t) / (2 * jnp.pi)}
 start = int(jnp.argmin(position["z"]))

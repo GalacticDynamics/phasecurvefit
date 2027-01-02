@@ -39,12 +39,13 @@ follows their average:
 
 ```{code-cell} python
 import jax
+import jax.random as jr
 import matplotlib.pyplot as plt
 
-k1, k2 = jax.random.split(jax.random.key(1))
+k1, k2 = jr.split(jr.key(1))
 noisy = {
-    "x": pos["x"] + 0.2 * jax.random.normal(k1, (120,)),
-    "y": pos["y"] + 0.2 * jax.random.normal(k2, (120,)),
+    "x": pos["x"] + 0.2 * jr.normal(k1, (120,)),
+    "y": pos["y"] + 0.2 * jr.normal(k2, (120,)),
 }
 mst = pcf.orderers.MSTOrderer(k=8, jump_cap=3.0)
 
@@ -125,13 +126,13 @@ off the curve while the ordering still looks good. Pass a
 drawn either from the curve or from a flat background:
 
 ```{code-cell} python
-k1, k2, k3 = jax.random.split(jax.random.key(2), 3)
+k1, k2, k3 = jr.split(jr.key(2), 3)
 bg = {
-    "x": jax.random.uniform(k1, (30,), minval=-5.0, maxval=5.0),
-    "y": jax.random.uniform(k2, (30,), minval=0.0, maxval=5.0),
+    "x": jr.uniform(k1, (30,), minval=-5.0, maxval=5.0),
+    "y": jr.uniform(k2, (30,), minval=0.0, maxval=5.0),
 }
 mixed_pos = {k: jnp.concat([noisy[k], bg[k]]) for k in noisy}
-mixed_vel = {k: jnp.concat([vel[k], jax.random.normal(k3, (30,))]) for k in vel}
+mixed_vel = {k: jnp.concat([vel[k], jr.normal(k3, (30,))]) for k in vel}
 
 som = pcf.orderers.SOMOrderer(n_prototypes=25, outlier_mixture=pcf.som.SOMMixture())
 result = pcf.order(mixed_pos, mixed_vel, som)
@@ -225,7 +226,7 @@ arc_vel = {"x": -jnp.sin(t), "y": jnp.cos(t)}
 metric = pcf.metrics.SpatialDistanceMetric()
 proto_q, proto_p = som.init_prototypes(arc, arc_vel, n_prototypes=20)
 
-keys = jax.random.split(jax.random.key(0), 8)
+keys = jr.split(jr.key(0), 8)
 weights = jax.vmap(lambda k: som.bootstrap_weights(k, 300))(keys)
 
 

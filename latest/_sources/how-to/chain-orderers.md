@@ -109,11 +109,11 @@ MST ordering, which is an end. On a shuffled 400-point arc, the rank correlation
 index 0 to 1.00 walking from the MST's end:
 
 ```{code-cell} python
-import jax
+import jax.random as jr
 import matplotlib.pyplot as plt
 import numpy as np
 
-ang = jax.random.permutation(jax.random.key(0), jnp.linspace(0.0, jnp.pi, 400))
+ang = jr.permutation(jr.key(0), jnp.linspace(0.0, jnp.pi, 400))
 arc = {"x": 5.0 * jnp.cos(ang), "y": 5.0 * jnp.sin(ang)}
 arc_vel = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
 

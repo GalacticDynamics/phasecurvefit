@@ -23,8 +23,8 @@ keep the example fast. On real data, keep the default epochs and use at least 20
 resamples, since the band's 95% level comes from the tails of the members.
 
 ```{code-cell} python
-import jax
 import jax.numpy as jnp
+import jax.random as jr
 import numpy as np
 import phasecurvefit as pcf
 
@@ -38,7 +38,7 @@ vel = {"x": -jnp.sin(ang), "y": jnp.cos(ang)}
 
 plan = pcf.Plan(encoder=100, decoder=50, joint=50)
 pipe = pcf.TrackPipeline(plan=plan)
-ensemble = pcf.bootstrap(pipe, jax.random.key(0), pos, vel, n_samples=5)
+ensemble = pcf.bootstrap(pipe, jr.key(0), pos, vel, n_samples=5)
 len(ensemble.members)
 ```
 
@@ -114,7 +114,7 @@ orderers do not use them yet.
 err = {"x": jnp.full(200, 0.2), "y": jnp.full(200, 0.2)}
 trainer = pcf.nn.TrackTrainer(membership=pcf.nn.MixtureMembershipConfig())
 pipe_err = pcf.TrackPipeline(trainer=trainer, plan=plan)
-state, _ = pipe_err.fit(jax.random.key(0), pos, vel, position_errors=err)
+state, _ = pipe_err.fit(jr.key(0), pos, vel, position_errors=err)
 fitted = pipe_err.result(state, pos, vel)
 fitted.model.width(jnp.array(0.0))
 ```

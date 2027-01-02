@@ -25,13 +25,13 @@ with 10 interlopers scattered around it. The epoch counts are small to keep the
 example fast; use the defaults, or more, on real data.
 
 ```{code-cell} python
-import jax
 import jax.numpy as jnp
+import jax.random as jr
 import phasecurvefit as pcf
 
 ang = jnp.linspace(0.0, jnp.pi, 200)
-k_bg, k_train = jax.random.split(jax.random.key(0))
-bg = jax.random.uniform(k_bg, (2, 10), minval=-6.0, maxval=6.0)
+k_bg, k_train = jr.split(jr.key(0))
+bg = jr.uniform(k_bg, (2, 10), minval=-6.0, maxval=6.0)
 pos = {
     "x": jnp.concat([5 * jnp.cos(ang), bg[0]]),
     "y": jnp.concat([5 * jnp.sin(ang), jnp.abs(bg[1])]),
